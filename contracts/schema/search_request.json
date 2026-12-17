@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cubby.local/schema/search_request.json",
+  "title": "SearchRequest",
+  "type": "object",
+  "properties": {
+    "query": { "type": "string", "maxLength": 1000 },
+    "media_type": { "type": "string", "enum": ["image", "video", "audio"] },
+    "category": { "type": "string", "enum": ["clip", "raw", "bgm", "voice", "sfx"] },
+    "tags": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+    },
+    "exclude_tags": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+    },
+    "status": { "type": "string", "enum": ["active", "archived"] },
+    "owner": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "batch_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "duration_min": { "type": "number", "minimum": 0 },
+    "duration_max": { "type": "number", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "offset": { "type": "integer", "minimum": 0 },
+    "sort": { "type": "string", "enum": ["relevance", "created_at_desc", "created_at_asc"] }
+  },
+  "additionalProperties": false
+}

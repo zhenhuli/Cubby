@@ -284,3 +284,13 @@
 - 决策：`description` 不以“据描述还原原片”为目标，改为“让检索后的剪辑 Agent 无需抽帧/重新检测即可判断素材内容、拍法、质量与用法”；采用两层写法：首段约 100–200 字检索摘要（主体+核心动作/状态+场景+关键属性+景别/风格/用途，进文本向量），后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）；只写可观察事实，不编造不可见内容。各媒体（图片、视频、音频 bgm/voice/sfx）在 `ingest` 指南给出模板与正反例。
 - 原因：用户明确下游目标是剪辑复用而非生成原片；Agent 检索后若无需再次看片/听音即可做取舍，能显著减少重复检测并提升检索-剪辑链路效率。
 - 影响：04 §2.1 第 4 点与 `ingest` 指南要求更新；03 §2.3 增加指引；`contracts/guides/ingest.md` 必须包含两层写法、剪辑可用性字段清单、分媒体模板与正反例；契约测试覆盖。
+
+## D-042 阶段 1 契约与存储基础落地约定
+- 日期：2026-12-17
+- 决策：
+  1. `contracts/schema/` 落地 8 个必含 Schema：`asset_create.json` 以 `if/then` 约束分媒体必填、条件必填与禁用字段（图片不接受 `technical` 与非空 `preview_key/proxy_key/transcript`；视频必传 `technical{duration,width,height}` 与 `preview_key`；音频必传 `category` 与 `technical{duration}`，`voice` 必传 `transcript`）；`asset_update.json` 仅允许可写字段与 `if_revision`；`asset.json` 为完整输出（全部字段 required，含 `technical` 与派生 `vector_status`）；`asset_list.json` 为 `{items,total,limit,offset}`（`limit` 1–100）；`search_request.json` 按 04 §4 过滤字段，`sort` 取值 `relevance|created_at_desc|created_at_asc`；`search_response.json` 为 `{items,total,limit,offset,notes,zero_hit,hint}` 且每条 item 带 `match_reason`；`vocabulary.json` 与 `config.json` 对应 03 §3，`config.server.public_host` 允许 string/null 且默认 null。
+  2. 校验顺序遵循 03 §7：先 JSON Schema（类型/枚举/长度/数量/条件必填/未知字段），再执行规范化、可配置上下限、`duration` 最多两位小数及媒体语义校验；错误统一 `INVALID_ARGUMENT` + `details.errors[{field,code,message,hint}]`。
+  3. 对象存储 `ObjectStore` 统一以 `.part` 原子写入并计算 SHA-256；超限 `PAYLOAD_TOO_LARGE`、已存在 `CONFLICT`、缺失 `NOT_FOUND`；对象 key 校验与 realpath 防穿越沿用 03 §1。
+  4. 审计 `record_audit` / `list_audit` 在调用方连接上读写（可参与调用方事务），`detail_json` 损坏读取时报 `STORAGE_ERROR`。
+- 原因：为阶段 1 的契约形状与存储基础建立可追溯约定，后续鉴权、资产服务与接口层复用同一份 Schema、校验与存储实现。
+- 影响：阶段 2–3 直接复用这些 Schema、`ObjectStore`、`record_audit` 与迁移/备份能力；后续调整分页上限、排序枚举或响应字段须先修改契约并追加决策。

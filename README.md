@@ -1,6 +1,6 @@
 # Cubby（素材小屋）
 
-> 状态：阶段 0 治理与脚手架完成；后续阶段按 `docs/08` 推进。
+> 状态：阶段 1（配置、契约、存储与校验）完成；后续阶段按 `docs/08` 推进。
 > 更新：2026-12-17
 
 Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能素材库：以 Agent（MCP）为主要入口，库端专注严格入库校验、存储、向量计算与检索；程序与运行数据同目录（`CUBBY_HOME`），支持 Windows 与 macOS。
@@ -12,7 +12,7 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 - 环境要求：Python 3.11+。
 - 安装依赖：由 Agent 执行 `pip install .`（网络慢时可使用 PyPI 国内镜像，如 `https://pypi.tuna.tsinghua.edu.cn/simple`）。
 - 启动当前最小服务：`cubby serve` 或 `python -m cubby_library serve`（当前仅提供 `GET /health` 与内嵌首页）。
-- 模型不随仓库携带；完整入库、检索、Web UI 与模型拉取在阶段 1–5 按 `docs/08` 落实。
+- 当前已具备配置加载（`config/cubby.json` / `CUBBY_*`）、完整契约 Schema、SQLite 迁移与备份、对象存储、严格字段校验与审计基础；完整 MCP、入库检索、Web UI 与模型拉取在阶段 2–5 按 `docs/08` 落实。
 
 ## 文档索引
 

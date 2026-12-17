@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cubby.local/schema/search_response.json",
+  "title": "SearchResponse",
+  "type": "object",
+  "required": ["items", "total", "limit", "offset", "notes", "zero_hit", "hint"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/search_item" }
+    },
+    "total": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "offset": { "type": "integer", "minimum": 0 },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "zero_hit": { "type": "boolean" },
+    "hint": { "type": "string", "maxLength": 1000 }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "match_reason": {
+      "type": "object",
+      "required": ["routes"],
+      "properties": {
+        "routes": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["tag", "fulltext", "text", "visual"] }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "fulltext_terms": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "text_sim": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "visual_sim": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "exact": {
+          "type": ["string", "null"],
+          "enum": ["caption", "extra_keywords", "attributes", null]
+        }
+      },
+      "additionalProperties": false
+    },
+    "search_item": {
+      "type": "object",
+      "required": [
+        "asset_id",
+        "asset_key",
+        "file_hash",
+        "media_type",
+        "category",
+        "caption",
+        "description",
+        "tags",
+        "extra_keywords",
+        "attributes",
+        "transcript",
+        "technical",
+        "preview_key",
+        "proxy_key",
+        "owner",
+        "batch_id",
+        "status",
+        "revision",
+        "created_at",
+        "updated_at",
+        "archived_at",
+        "vector_status",
+        "match_reason"
+      ],
+      "properties": {
+        "asset_id": { "type": "string", "pattern": "^as_[0-9a-f]{12}$" },
+        "asset_key": {
+          "type": "string",
+          "pattern": "^(images|videos|audios)/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+        },
+        "file_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "media_type": { "type": "string", "enum": ["image", "video", "audio"] },
+        "category": { "type": "string", "maxLength": 16 },
+        "caption": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "extra_keywords": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "attributes": {
+          "type": "object",
+          "maxProperties": 20,
+          "propertyNames": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+        },
+        "transcript": { "type": "string", "maxLength": 20000 },
+        "technical": { "type": "object" },
+        "preview_key": {
+          "type": ["string", "null"],
+          "pattern": "^previews/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+        },
+        "proxy_key": {
+          "type": ["string", "null"],
+          "pattern": "^proxies/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+        },
+        "owner": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "batch_id": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "revision": { "type": "integer", "minimum": 1 },
+        "created_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "updated_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "archived_at": {
+          "type": ["string", "null"],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
+        "vector_status": {
+          "type": "object",
+          "required": ["text", "image"],
+          "properties": {
+            "text": { "type": "string", "enum": ["pending", "ready", "failed", "unavailable"] },
+            "image": { "type": "string", "enum": ["pending", "ready", "failed", "unavailable"] }
+          },
+          "additionalProperties": false
+        },
+        "match_reason": { "$ref": "#/$defs/match_reason" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "image" } } },
+          "then": {
+            "properties": {
+              "asset_key": {
+                "type": "string",
+                "pattern": "^images/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+              },
+              "category": { "const": "" },
+              "transcript": { "const": "" },
+              "preview_key": { "type": "null" },
+              "proxy_key": { "type": "null" },
+              "technical": {
+                "type": "object",
+                "required": ["mime", "size_bytes", "source_filename", "width", "height"],
+                "properties": {
+                  "mime": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+                  "size_bytes": { "type": "integer", "minimum": 1 },
+                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
+                  "width": { "type": "integer", "minimum": 1 },
+                  "height": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "video" } } },
+          "then": {
+            "properties": {
+              "asset_key": {
+                "type": "string",
+                "pattern": "^videos/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+              },
+              "category": { "type": "string", "enum": ["clip", "raw"] },
+              "preview_key": {
+                "type": "string",
+                "pattern": "^previews/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+              },
+              "technical": {
+                "type": "object",
+                "required": ["mime", "size_bytes", "source_filename", "duration", "width", "height"],
+                "properties": {
+                  "mime": {
+                    "type": "string",
+                    "enum": ["video/mp4", "video/webm", "video/quicktime"]
+                  },
+                  "size_bytes": { "type": "integer", "minimum": 1 },
+                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
+                  "duration": { "type": "number", "exclusiveMinimum": 0 },
+                  "width": { "type": "integer", "minimum": 1 },
+                  "height": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "audio" } } },
+          "then": {
+            "properties": {
+              "asset_key": {
+                "type": "string",
+                "pattern": "^audios/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+              },
+              "category": { "type": "string", "enum": ["bgm", "voice", "sfx"] },
+              "technical": {
+                "type": "object",
+                "required": ["mime", "size_bytes", "source_filename", "duration"],
+                "properties": {
+                  "mime": {
+                    "type": "string",
+                    "enum": ["audio/mpeg", "audio/wav", "audio/mp4", "audio/flac", "audio/ogg"]
+                  },
+                  "size_bytes": { "type": "integer", "minimum": 1 },
+                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
+                  "duration": { "type": "number", "exclusiveMinimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

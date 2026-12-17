@@ -22,6 +22,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE_GROUPS = ("validation", "storage", "retrieval", "embedding", "auth")
 OVERALL_COVERAGE_MIN = 85.0
 CORE_COVERAGE_MIN = 90.0
+REQUIRED_SCHEMAS = (
+    "asset_create.json",
+    "asset_update.json",
+    "asset.json",
+    "asset_list.json",
+    "search_request.json",
+    "search_response.json",
+    "vocabulary.json",
+    "config.json",
+)
 ALLOWED_RUNTIME_DEPS = {"jsonschema", "starlette", "uvicorn", "onnxruntime", "numpy", "pillow", "tokenizers", "mcp"}
 ALLOWED_DEV_DEPS = {"httpx", "mypy", "pytest", "pytest-cov", "ruff"}
 _PLACEHOLDER_RE = re.compile(r"(?im)^\s*(?:[-*#>\s]*(?:TODO|TBD|FIXME)\b|.*此处占位.*|\s*待补充\s*$)")
@@ -126,6 +136,10 @@ def _contract_errors() -> list[str]:
     files = sorted(schema_dir.glob("*.json")) if schema_dir.is_dir() else []
     if not files:
         errors.append("contracts/schema/ 下没有 Schema 文件")
+    names = {path.name for path in files}
+    for required in REQUIRED_SCHEMAS:
+        if required not in names:
+            errors.append(f"contracts/schema/ 缺少必含 Schema：{required}")
     for path in files:
         rel = path.relative_to(ROOT).as_posix()
         try:

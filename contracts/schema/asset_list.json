@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cubby.local/schema/asset_list.json",
+  "title": "AssetListResponse",
+  "type": "object",
+  "required": ["items", "total", "limit", "offset"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": { "$ref": "asset.json" }
+    },
+    "total": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "offset": { "type": "integer", "minimum": 0 }
+  },
+  "additionalProperties": false
+}
