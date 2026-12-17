@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cubby.local/schema/health.schema.json",
+  "title": "HealthResponse",
+  "type": "object",
+  "required": ["status", "service", "version"],
+  "properties": {
+    "status": { "const": "ok" },
+    "service": { "const": "cubby" },
+    "version": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}
