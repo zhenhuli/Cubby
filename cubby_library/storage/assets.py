@@ -271,18 +271,18 @@ def find_referencing_asset_id(conn: sqlite3.Connection, object_key: str) -> str 
     return str(row["asset_id"]) if row is not None else None
 
 
-def list_assets_filtered(
-    conn: sqlite3.Connection,
+def _filter_clause(
     *,
     status: str,
-    media_type: str | None = None,
-    category: str | None = None,
-    owner: str | None = None,
-    batch_id: str | None = None,
-    include_tags: list[str] | None = None,
-    exclude_tags: list[str] | None = None,
-) -> list[AssetRow]:
-    """按硬过滤条件返回全部候选资产（按 created_at 倒序、asset_id 升序）。"""
+    media_type: str | None,
+    category: str | None,
+    owner: str | None,
+    batch_id: str | None,
+    include_tags: list[str] | None,
+    exclude_tags: list[str] | None,
+    duration_min: float | None,
+    duration_max: float | None,
+) -> tuple[str, list[object]]:
     conditions = ["status=?"]
     params: list[object] = [status]
     for column, value in (("media_type", media_type), ("category", category), ("owner", owner), ("batch_id", batch_id)):
@@ -295,12 +295,256 @@ def list_assets_filtered(
     for tag in exclude_tags or []:
         conditions.append("NOT EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id=assets.asset_id AND t.tag=?)")
         params.append(tag)
-    sql = f"SELECT {ASSET_COLUMNS} FROM assets WHERE {' AND '.join(conditions)} ORDER BY created_at DESC, asset_id ASC"
+    if duration_min is not None or duration_max is not None:
+        conditions.append("json_extract(technical_json, '$.duration') IS NOT NULL")
+        conditions.append("json_type(technical_json, '$.duration') IN ('integer', 'real')")
+        if duration_min is not None:
+            conditions.append("CAST(json_extract(technical_json, '$.duration') AS REAL) >= ?")
+            params.append(duration_min)
+        if duration_max is not None:
+            conditions.append("CAST(json_extract(technical_json, '$.duration') AS REAL) <= ?")
+            params.append(duration_max)
+    return " AND ".join(conditions), params
+
+
+def list_assets_filtered(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+    duration_min: float | None = None,
+    duration_max: float | None = None,
+) -> list[AssetRow]:
+    """按硬过滤条件返回全部候选资产（按 created_at 倒序、asset_id 升序）。"""
+    where, params = _filter_clause(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    sql = f"SELECT {ASSET_COLUMNS} FROM assets WHERE {where} ORDER BY created_at DESC, asset_id ASC"
     try:
         rows = conn.execute(sql, params).fetchall()
     except sqlite3.Error as exc:
         raise _storage_error("查询资产列表失败") from exc
     return [asset_row_from_row(row) for row in rows]
+
+
+def count_assets_filtered(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+    duration_min: float | None = None,
+    duration_max: float | None = None,
+) -> int:
+    """统计硬过滤命中的资产总数（列表分页用）。"""
+    where, params = _filter_clause(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    try:
+        row = conn.execute(f"SELECT COUNT(*) AS total FROM assets WHERE {where}", params).fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("统计资产列表失败") from exc
+    return int(row["total"]) if row is not None else 0
+
+
+def list_assets_page(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+    duration_min: float | None = None,
+    duration_max: float | None = None,
+    sort: str = "relevance",
+    limit: int = 20,
+    offset: int = 0,
+) -> list[AssetRow]:
+    """SQL 分页读取资产，避免空查询列表加载全库。"""
+    where, params = _filter_clause(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    order = "created_at ASC, asset_id ASC" if sort == "created_at_asc" else "created_at DESC, asset_id ASC"
+    sql = f"SELECT {ASSET_COLUMNS} FROM assets WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
+    try:
+        rows = conn.execute(sql, [*params, limit, offset]).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("分页查询资产失败") from exc
+    return [asset_row_from_row(row) for row in rows]
+
+
+def load_assets_by_ids(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[str, AssetRow]:
+    """按 ID 批量读取资产行（供检索候选装载）。"""
+    result: dict[str, AssetRow] = {}
+    for start in range(0, len(asset_ids), 400):
+        chunk = asset_ids[start : start + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        try:
+            rows = conn.execute(
+                f"SELECT {ASSET_COLUMNS} FROM assets WHERE asset_id IN ({placeholders})", chunk
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise _storage_error("批量读取资产失败") from exc
+        for row in rows:
+            parsed = asset_row_from_row(row)
+            result[parsed.asset_id] = parsed
+    return result
+
+
+def list_candidate_ids(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+    duration_min: float | None = None,
+    duration_max: float | None = None,
+) -> list[str]:
+    """返回硬过滤命中的资产 ID（供语义路候选集与全文路过滤）。"""
+    where, params = _filter_clause(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    try:
+        row = conn.execute(
+            f"SELECT group_concat(asset_id, char(31)) AS ids FROM assets WHERE {where}", params
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取检索候选失败") from exc
+    if row is None or row["ids"] is None:
+        return []
+    return str(row["ids"]).split("\x1f")
+
+
+def _match_clause(column: str, query_norm: str, terms: list[str]) -> tuple[str, list[str]]:
+    parts: list[str] = []
+    params: list[str] = []
+    if query_norm:
+        parts.append(f"instr(?, {column}) > 0")
+        params.append(query_norm)
+    for term in terms:
+        parts.append(f"({column} = ? OR instr({column}, ?) > 0 OR instr(?, {column}) > 0)")
+        params.extend([term, term, term])
+    return ("(" + " OR ".join(parts) + ")") if parts else "0", params
+
+
+def _rank_tag_sql(where: str, tag_cond: str, kw_cond: str) -> str:
+    return (
+        "SELECT asset_id, SUM(weight) AS score FROM ("
+        "SELECT assets.asset_id AS asset_id, ? AS weight FROM assets "
+        "JOIN asset_tags AS at ON at.asset_id = assets.asset_id "
+        f"WHERE {where} AND {tag_cond} "
+        "UNION ALL "
+        "SELECT assets.asset_id AS asset_id, ? AS weight FROM assets, "
+        "json_each(assets.extra_keywords_json) AS je "
+        f"WHERE {where} AND typeof(je.value) = 'text' AND {kw_cond}"
+        ") GROUP BY asset_id ORDER BY score DESC, asset_id ASC LIMIT ?"
+    )
+
+
+def rank_tag_matches(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+    duration_min: float | None = None,
+    duration_max: float | None = None,
+    query_norm: str,
+    terms: list[str],
+    tag_weight: float,
+    keyword_weight: float,
+    k: int,
+) -> list[tuple[str, float]]:
+    """SQL 侧完成硬过滤、标签/关键词匹配、聚合并只返回 Top K（避免回传海量行）。"""
+    where, params = _filter_clause(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    tag_cond, tag_params = _match_clause("at.tag", query_norm, terms)
+    kw_cond, kw_params = _match_clause("je.value", query_norm, terms)
+    sql = _rank_tag_sql(where, tag_cond, kw_cond)
+    sql_params: list[object] = [tag_weight, *params, *tag_params, keyword_weight, *params, *kw_params, k]
+    try:
+        rows = conn.execute(sql, sql_params).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("检索候选匹配失败") from exc
+    return [(str(row["asset_id"]), float(row["score"])) for row in rows]
+
+
+def load_tags_for_assets(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[str, list[str]]:
+    """按资产 ID 批量读取标签（保序），用于分页列表。"""
+    tags: dict[str, list[str]] = {}
+    for start in range(0, len(asset_ids), 400):
+        chunk = asset_ids[start : start + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        try:
+            rows = conn.execute(
+                f"SELECT asset_id, tag FROM asset_tags WHERE asset_id IN ({placeholders}) ORDER BY rowid ASC", chunk
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise _storage_error("读取资产标签失败") from exc
+        for row in rows:
+            tags.setdefault(str(row["asset_id"]), []).append(str(row["tag"]))
+    return tags
 
 
 def load_tags_map(conn: sqlite3.Connection) -> dict[str, list[str]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -24,7 +25,7 @@ from cubby_library.interfaces.rest.asset_routes import (
     purge_asset_endpoint,
     restore_asset_endpoint,
 )
-from cubby_library.interfaces.rest.auth_routes import config_info, login, logout
+from cubby_library.interfaces.rest.auth_routes import config_info, login, logout, session_info
 from cubby_library.interfaces.rest.common import install_error_handlers
 from cubby_library.interfaces.rest.deps import RestState
 from cubby_library.interfaces.rest.governance_routes import (
@@ -47,6 +48,12 @@ from cubby_library.interfaces.rest.token_routes import (
 from cubby_library.runtime import resolve_home
 
 _INDEX_HTML = Path(__file__).resolve().parents[2] / "static" / "index.html"
+_CSP_NONCE_PLACEHOLDER = "__CSP_NONCE__"
+_CSP_TEMPLATE = (
+    "default-src 'self'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+    "img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
 
 
 def health_payload() -> dict[str, str]:
@@ -59,7 +66,14 @@ async def health(_request: Request) -> JSONResponse:
 
 
 async def index(_request: Request) -> HTMLResponse:
-    return HTMLResponse(_INDEX_HTML.read_text(encoding="utf-8"))
+    nonce = secrets.token_urlsafe(16)
+    html = _INDEX_HTML.read_text(encoding="utf-8").replace(_CSP_NONCE_PLACEHOLDER, nonce)
+    response = HTMLResponse(html)
+    response.headers["Content-Security-Policy"] = _CSP_TEMPLATE.format(nonce=nonce)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    return response
 
 
 def _routes() -> list[Route]:
@@ -69,6 +83,7 @@ def _routes() -> list[Route]:
         Route("/api/config", config_info),
         Route("/api/login", login, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
+        Route("/api/session", session_info, methods=["GET"]),
         Route("/mcp", mcp_endpoint, methods=["POST"]),
         Route("/api/tokens", list_tokens_endpoint, methods=["GET"]),
         Route("/api/tokens", create_token_endpoint, methods=["POST"]),

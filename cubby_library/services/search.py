@@ -15,20 +15,28 @@ from cubby_library.auth.principal import Principal
 from cubby_library.config import Config
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
-from cubby_library.retrieval.constants import ROUTE_K
+from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
 from cubby_library.retrieval.features import FeatureInput, clamp01, exact_match_score, score_candidate
 from cubby_library.retrieval.routes import (
     FulltextRouteResult,
     TagRouteResult,
-    fulltext_route,
-    tag_route,
+    fulltext_route_lazy,
+    tag_route_for_ids,
     tokenize_query,
 )
 from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.asset_helpers import asset_to_dict
-from cubby_library.storage.assets import AssetRow, list_assets_filtered, load_tags_map
+from cubby_library.storage.assets import (
+    AssetRow,
+    count_assets_filtered,
+    list_assets_page,
+    list_candidate_ids,
+    load_assets_by_ids,
+    load_tags_for_assets,
+    rank_tag_matches,
+)
 from cubby_library.storage.db import connect, transaction
-from cubby_library.storage.embeddings import VectorPresence, load_presence
+from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import count_usage_by_asset, record_usage
 from cubby_library.validation import normalize_tags, normalize_text, validate_schema
 
@@ -110,8 +118,13 @@ class SearchService:
         finally:
             conn.close()
 
-    def _presence(self, conn: sqlite3.Connection) -> VectorPresence:
-        return load_presence(conn, text_model=text_model_name(self.config), image_model=image_model_name(self.config))
+    def _page_presence(self, conn: sqlite3.Connection, rows: Sequence[AssetRow]) -> VectorPresence:
+        return load_presence_for_assets(
+            conn,
+            [row.asset_id for row in rows],
+            text_model=text_model_name(self.config),
+            image_model=image_model_name(self.config),
+        )
 
     def _item_status(self, row: AssetRow, presence: VectorPresence) -> dict[str, str]:
         has_text, has_image, text_failed, image_failed = presence.flags(row.asset_id)
@@ -256,7 +269,7 @@ class SearchService:
     def _score_fused(
         self,
         conn: sqlite3.Connection,
-        candidates: list[AssetRow],
+        rows_by_id: Mapping[str, AssetRow],
         tags_map: Mapping[str, list[str]],
         query_norm: str,
         terms: list[str],
@@ -269,10 +282,9 @@ class SearchService:
         usage_counts = count_usage_by_asset(conn)
         max_usage = max(usage_counts.values(), default=0)
         now = datetime.now(UTC)
-        by_id = {row.asset_id: row for row in candidates}
         scored: list[tuple[float, AssetRow]] = []
         for asset_id in fused:
-            row = by_id.get(asset_id)
+            row = rows_by_id.get(asset_id)
             if row is None:
                 continue
             feature_input = self._feature_input(
@@ -290,32 +302,48 @@ class SearchService:
             scored.append((score_candidate(feature_input), row))
         return scored
 
+    def _load_fulltext_bundle(
+        self, conn: sqlite3.Connection, ids: list[str]
+    ) -> tuple[Mapping[str, AssetRow], Mapping[str, list[str]]]:
+        rows_by_id = load_assets_by_ids(conn, ids)
+        return rows_by_id, load_tags_for_assets(conn, list(rows_by_id))
+
     def _search_with_query(
         self,
         conn: sqlite3.Connection,
-        candidates: list[AssetRow],
-        tags_map: Mapping[str, list[str]],
+        filter_args: Mapping[str, Any],
         filters: Mapping[str, Any],
         terms: list[str],
-        presence: VectorPresence,
     ) -> tuple[list[dict[str, Any]], int, list[str]]:
         query_norm = str(filters["query"])
-        allowed = {row.asset_id for row in candidates}
-        tag_result = tag_route(candidates, tags_map, query_norm, terms)
-        fulltext_result = (
-            fulltext_route(conn, candidates, tags_map, terms) if candidates else FulltextRouteResult((), {}, {})
+        allowed = set(list_candidate_ids(conn, **filter_args))
+        ranked_tags = rank_tag_matches(
+            conn,
+            **filter_args,
+            query_norm=query_norm,
+            terms=terms,
+            tag_weight=TAG_WEIGHT,
+            keyword_weight=KEYWORD_WEIGHT,
+            k=ROUTE_K,
         )
+        tag_ids = [asset_id for asset_id, _score in ranked_tags]
+        tag_rows = load_assets_by_ids(conn, tag_ids)
+        tag_result = tag_route_for_ids(tag_ids, tag_rows, load_tags_for_assets(conn, list(tag_rows)), query_norm, terms)
+        fulltext_result = fulltext_route_lazy(conn, allowed, terms, lambda ids: self._load_fulltext_bundle(conn, ids))
         text_ids, text_scores, text_degraded = self._semantic_route(conn, "text", query_norm, allowed)
         visual_ids, visual_scores, visual_degraded = self._semantic_route(conn, "image", query_norm, allowed)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_degraded, visual_degraded)
         fused = rrf_fuse(
             {"tag": tag_result.ids, "fulltext": fulltext_result.ids, "text": text_ids, "visual": visual_ids}
         )
+        rows_by_id = load_assets_by_ids(conn, list(fused.keys()))
+        tags_map = load_tags_for_assets(conn, list(rows_by_id))
         scored = self._score_fused(
-            conn, candidates, tags_map, query_norm, terms, fused, fulltext_result, text_scores, visual_scores
+            conn, rows_by_id, tags_map, query_norm, terms, fused, fulltext_result, text_scores, visual_scores
         )
         ordered = self._order_rows(scored, str(filters["sort"]))
         page = ordered[filters["offset"] : filters["offset"] + filters["limit"]]
+        presence = self._page_presence(conn, page)
         items = [
             self._search_item(
                 row, tags_map, query_norm, tag_result, fulltext_result, text_scores, visual_scores, presence
@@ -344,24 +372,32 @@ class SearchService:
     def search(self, principal: Principal, payload: Mapping[str, Any]) -> dict[str, Any]:
         filters = _normalize_filters(payload)
         with self._connection() as conn:
-            rows = list_assets_filtered(
-                conn,
-                status=str(filters["status"]),
-                media_type=filters["media_type"],
-                category=filters["category"],
-                owner=filters["owner"],
-                batch_id=filters["batch_id"],
-                include_tags=list(filters["tags"]),
-                exclude_tags=list(filters["exclude_tags"]),
-            )
-            rows = [row for row in rows if _duration_ok(row, filters["duration_min"], filters["duration_max"])]
-            tags_map = load_tags_map(conn)
-            presence = self._presence(conn)
+            filter_args: dict[str, Any] = {
+                "status": str(filters["status"]),
+                "media_type": filters["media_type"],
+                "category": filters["category"],
+                "owner": filters["owner"],
+                "batch_id": filters["batch_id"],
+                "include_tags": list(filters["tags"]),
+                "exclude_tags": list(filters["exclude_tags"]),
+                "duration_min": filters["duration_min"],
+                "duration_max": filters["duration_max"],
+            }
             if not filters["query"]:
-                result = self._list_result(rows, tags_map, filters, presence)
+                total = count_assets_filtered(conn, **filter_args)
+                page_rows = list_assets_page(
+                    conn,
+                    **filter_args,
+                    sort=str(filters["sort"]),
+                    limit=int(filters["limit"]),
+                    offset=int(filters["offset"]),
+                )
+                page_tags = load_tags_for_assets(conn, [row.asset_id for row in page_rows])
+                page_presence = self._page_presence(conn, page_rows)
+                result = self._list_result(page_rows, page_tags, filters, page_presence, total)
             else:
                 terms = tokenize_query(str(filters["query"]))
-                items, total, notes = self._search_with_query(conn, rows, tags_map, filters, terms, presence)
+                items, total, notes = self._search_with_query(conn, filter_args, filters, terms)
                 result = {
                     "items": items,
                     "total": total,
@@ -383,13 +419,12 @@ class SearchService:
 
     def _list_result(
         self,
-        rows: list[AssetRow],
+        page: list[AssetRow],
         tags_map: Mapping[str, list[str]],
         filters: Mapping[str, Any],
         presence: VectorPresence,
+        total: int,
     ) -> dict[str, Any]:
-        ordered = self._order_rows([(0.0, row) for row in rows], str(filters["sort"]))
-        page = ordered[filters["offset"] : filters["offset"] + filters["limit"]]
         items: list[dict[str, Any]] = []
         for row in page:
             item = asset_to_dict(row, tags_map.get(row.asset_id, []), self._item_status(row, presence))
@@ -403,7 +438,6 @@ class SearchService:
                 "exact": None,
             }
             items.append(item)
-        total = len(ordered)
         return {
             "items": items,
             "total": total,

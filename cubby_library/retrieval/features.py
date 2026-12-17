@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from cubby_library.retrieval.constants import (
@@ -112,10 +113,17 @@ def quality_score(
     return sum(1 for item in applicable if item) / len(applicable)
 
 
-def freshness_score(created_at: str, now: datetime | None = None) -> float:
+@lru_cache(maxsize=8192)
+def _parse_created_at(created_at: str) -> datetime | None:
     try:
-        created = datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        return datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     except (TypeError, ValueError):
+        return None
+
+
+def freshness_score(created_at: str, now: datetime | None = None) -> float:
+    created = _parse_created_at(created_at)
+    if created is None:
         return 0.0
     reference = now if now is not None else datetime.now(UTC)
     if reference.tzinfo is None:

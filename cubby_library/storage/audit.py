@@ -95,6 +95,8 @@ def _audit_filter(
     action: str | None,
     asset_id: str | None,
     actor: str | None,
+    since: str | None = None,
+    until: str | None = None,
 ) -> tuple[str, list[object]]:
     conditions: list[str] = []
     params: list[object] = []
@@ -102,6 +104,12 @@ def _audit_filter(
         if value is not None:
             conditions.append(f"{column}=?")
             params.append(value)
+    if since is not None:
+        conditions.append("ts>=?")
+        params.append(since)
+    if until is not None:
+        conditions.append("ts<=?")
+        params.append(until)
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     return f"{header}{where}", params
 
@@ -114,14 +122,16 @@ def list_audit(
     action: str | None = None,
     asset_id: str | None = None,
     actor: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
 ) -> list[AuditEntry]:
-    """按 id 倒序查询审计记录，可按 action / asset_id / actor 精确过滤。"""
+    """按 id 倒序查询审计记录，可按 action / asset_id / actor / 时间范围过滤。"""
     if limit < 1 or limit > 500:
         raise CubbyError("INVALID_ARGUMENT", "limit 必须在 1–500 之间", details={"field": "limit", "code": "range"})
     if offset < 0:
         raise CubbyError("INVALID_ARGUMENT", "offset 不能为负数", details={"field": "offset", "code": "range"})
     header = "SELECT id, ts, actor, action, asset_id, detail_json FROM audit_log"
-    sql, params = _audit_filter(header, action, asset_id, actor)
+    sql, params = _audit_filter(header, action, asset_id, actor, since, until)
     sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
     params.extend([limit, offset])
     try:
@@ -137,9 +147,11 @@ def count_audit(
     action: str | None = None,
     asset_id: str | None = None,
     actor: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
 ) -> int:
     """统计符合条件的审计记录总数。"""
-    sql, params = _audit_filter("SELECT COUNT(*) AS total FROM audit_log", action, asset_id, actor)
+    sql, params = _audit_filter("SELECT COUNT(*) AS total FROM audit_log", action, asset_id, actor, since, until)
     try:
         row = conn.execute(sql, params).fetchone()
     except sqlite3.Error as exc:

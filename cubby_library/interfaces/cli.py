@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import socket
 import sys
 import threading
 import time
+import webbrowser
 from collections.abc import Sequence
 
 import uvicorn
@@ -134,13 +136,57 @@ def run_main_server(app: Starlette, host: str, port: int) -> None:
     uvicorn.run(app, host=host, port=port)
 
 
-def _print_startup(host: str, port: int, file_port: int) -> None:
+def _browser_url(host: str, port: int) -> str:
+    target = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    if ":" in target and not target.startswith("["):
+        target = f"[{target}]"
+    return f"http://{target}:{port}/"
+
+
+def _lan_addresses() -> list[str]:
+    """列出本机可用于局域网访问的 IPv4 地址（失败时返回空列表）。"""
+    addresses: list[str] = []
+    try:
+        _hostname, _aliases, ips = socket.gethostbyname_ex(socket.gethostname())
+    except OSError:
+        return addresses
+    for ip in ips:
+        if ip.startswith("127.") or ip.startswith("169.254.") or ip in addresses:
+            continue
+        addresses.append(ip)
+    return addresses
+
+
+def _schedule_browser(url: str, delay: float = 0.8) -> threading.Timer:
+    timer = threading.Timer(delay, lambda: webbrowser.open(url))
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _maybe_open_browser(effective: Config) -> threading.Timer | None:
+    if not effective.server.open_browser or not sys.stdout.isatty():
+        return None
+    return _schedule_browser(_browser_url(effective.server.host, effective.server.port))
+
+
+def _print_startup(host: str, port: int, file_port: int, public_host: str | None = None) -> None:
+    url = _browser_url(host, port)
     if host in {"0.0.0.0", "::"}:
-        print(f"主服务：本机 http://127.0.0.1:{port}/（局域网请使用本机 IP）", flush=True)
+        addresses = _lan_addresses()
+        print(f"主服务：本机 {url}（Web UI / REST / MCP）", flush=True)
+        for ip in addresses:
+            print(f"局域网访问：http://{ip}:{port}/", flush=True)
+        if public_host:
+            print(f"公开访问：http://{public_host.strip().rstrip('/')}/", flush=True)
+        if not addresses and not public_host:
+            print("局域网访问：请使用本机局域网 IP 访问", flush=True)
         print(f"文件通道：本机 http://127.0.0.1:{file_port}（健康检查 /health）", flush=True)
+        print(f"MCP 端点：{url}mcp", flush=True)
         return
-    print(f"主服务：http://{host}:{port}/", flush=True)
+    print(f"主服务：{url}（Web UI / REST / MCP）", flush=True)
     print(f"文件通道：http://{host}:{file_port}（健康检查 /health）", flush=True)
+    print(f"MCP 端点：{url}mcp", flush=True)
 
 
 def run_serve(args: argparse.Namespace) -> int:
@@ -154,7 +200,13 @@ def run_serve(args: argparse.Namespace) -> int:
     handle: FileServerHandle | None = None
     try:
         handle = start_file_server(file_app, effective.server.host, effective.server.file_port)
-        _print_startup(effective.server.host, effective.server.port, effective.server.file_port)
+        _print_startup(
+            effective.server.host,
+            effective.server.port,
+            effective.server.file_port,
+            effective.server.public_host,
+        )
+        _maybe_open_browser(effective)
         run_main_server(main_app, effective.server.host, effective.server.port)
     finally:
         if handle is not None:

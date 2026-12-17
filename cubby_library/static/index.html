@@ -4,19 +4,1361 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cubby 素材小屋</title>
-<style>
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f7f9; color: #1f2933; }
-  main { max-width: 640px; margin: 12vh auto; padding: 32px; background: #fff; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.06); }
-  h1 { margin-top: 0; font-size: 26px; }
-  p { line-height: 1.7; }
-  code { background: #f0f3f7; padding: 2px 6px; border-radius: 4px; }
+<style nonce="__CSP_NONCE__">
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f6f8; color: #1f2933; font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; }
+  [hidden] { display: none !important; }
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+  h1, h2, h3 { margin: 0 0 10px; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 18px; }
+  h3 { font-size: 15px; }
+  code { background: #eef2f6; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all; }
+  .login-view { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .login-card { width: 100%; max-width: 420px; background: #fff; border-radius: 14px; padding: 28px; box-shadow: 0 10px 32px rgba(15, 23, 42, 0.08); display: flex; flex-direction: column; gap: 14px; }
+  .topbar { position: sticky; top: 0; z-index: 10; background: #102a43; color: #fff; padding: 10px 18px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+  .nav-btn { border: 0; background: transparent; color: #d9e2ec; padding: 7px 10px; border-radius: 7px; }
+  .nav-btn:hover { background: rgba(255, 255, 255, 0.12); }
+  .nav-btn.active { background: #fff; color: #102a43; font-weight: 600; }
+  .topmeta { display: flex; gap: 10px; align-items: center; color: #d9e2ec; font-size: 12px; flex-wrap: wrap; }
+  .topmeta .origin { opacity: 0.85; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px; }
+  .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .panel { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); margin-bottom: 14px; }
+  .filter-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+  .filter-row:last-child { margin-bottom: 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+  .field.grow { flex: 1; min-width: 220px; }
+  .field label { color: #52606d; font-size: 12px; }
+  input, select, textarea { border: 1px solid #cbd2d9; border-radius: 7px; padding: 7px 9px; background: #fff; color: #1f2933; min-width: 0; }
+  textarea { resize: vertical; min-height: 90px; line-height: 1.55; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #2680c2; outline-offset: 1px; }
+  .btn { border: 1px solid #bcccdc; background: #fff; color: #243b53; padding: 7px 12px; border-radius: 7px; }
+  .btn:hover { background: #f0f4f8; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: #1570ef; border-color: #1570ef; color: #fff; }
+  .btn-primary:hover { background: #0f5cc7; }
+  .btn-danger { background: #d92d20; border-color: #d92d20; color: #fff; }
+  .btn-danger:hover { background: #b42318; }
+  .btn-small { padding: 4px 8px; font-size: 12px; }
+  .muted { color: #627d98; }
+  .meta { color: #486581; margin-bottom: 10px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .notes, .hint, .error-box { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; line-height: 1.6; }
+  .notes { background: #fff7e6; border: 1px solid #f5c26b; color: #7a4b00; }
+  .hint { background: #e8f1ff; border: 1px solid #a9c9ff; color: #194185; }
+  .error-box { background: #fef3f2; border: 1px solid #fda29b; color: #912018; white-space: pre-wrap; }
+  .error { color: #b42318; margin: 0; line-height: 1.5; white-space: pre-wrap; }
+  .success { color: #067647; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .card { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); border: 1px solid transparent; cursor: pointer; display: flex; flex-direction: column; }
+  .card:hover, .card:focus { border-color: #84caff; outline: none; }
+  .card-media { height: 150px; background: #e4e7eb; display: flex; align-items: center; justify-content: center; color: #616e7c; font-weight: 600; overflow: hidden; }
+  .card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card-body { padding: 11px; display: flex; flex-direction: column; gap: 6px; }
+  .card-title { font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+  .card-sub { color: #627d98; font-size: 12px; }
+  .tag-row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { background: #eef2f6; color: #334e68; border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+  .badge { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+  .badge-ready { background: #ecfdf3; color: #067647; }
+  .badge-pending { background: #fff7e6; color: #93370d; }
+  .badge-failed { background: #fef3f2; color: #b42318; }
+  .badge-unavailable { background: #eef2f6; color: #52606d; }
+  .list-row { display: grid; grid-template-columns: 84px minmax(180px, 2fr) minmax(120px, 1fr) minmax(150px, 1.4fr) auto; gap: 12px; align-items: center; background: #fff; border-radius: 10px; padding: 10px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05); cursor: pointer; }
+  .thumb { width: 84px; height: 60px; border-radius: 6px; background: #e4e7eb; object-fit: cover; display: flex; align-items: center; justify-content: center; color: #616e7c; font-size: 12px; overflow: hidden; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .match { color: #486581; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 16px; }
+  .detail-top { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .detail-layout { display: grid; grid-template-columns: minmax(280px, 1.1fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+  .media-box { background: #0f172a; border-radius: 10px; min-height: 240px; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #cbd5e1; }
+  .media-box img, .media-box video { max-width: 100%; max-height: 520px; display: block; }
+  .media-box audio { width: 100%; padding: 12px; }
+  .media-placeholder { padding: 40px; text-align: center; }
+  .media-controls { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .detail-grid { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; line-height: 1.55; }
+  .detail-grid dt { color: #627d98; }
+  .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
+  .pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .metric { background: #f8fafc; border-radius: 9px; padding: 12px; }
+  .metric-label { color: #627d98; font-size: 12px; margin-bottom: 4px; }
+  .metric-value { font-size: 20px; font-weight: 700; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e4e7eb; vertical-align: top; }
+  th { color: #52606d; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .field-error { color: #b42318; font-size: 12px; min-height: 0; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: #102a43; color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2); z-index: 50; max-width: 420px; }
+  .toast.error { background: #b42318; }
+  .vocab-group { border: 1px solid #e4e7eb; border-radius: 9px; padding: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+  .vocab-alias { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+  .clickable { cursor: pointer; text-decoration: underline; color: #1570ef; background: transparent; border: 0; padding: 0; }
+  @media (max-width: 860px) {
+    .detail-layout { grid-template-columns: 1fr; }
+    .list-row { grid-template-columns: 70px 1fr; }
+    .list-row .card-sub, .list-row .match { display: none; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Cubby 素材小屋</h1>
-  <p>当前为阶段 0 最小服务骨架，健康检查接口为 <code>GET /health</code>。</p>
-  <p>完整浏览、检索与治理页面将按 <code>docs/08</code> 的阶段计划提供。</p>
-</main>
+<section id="login-view" class="login-view" hidden>
+  <form id="login-form" class="login-card">
+    <h1>Cubby 素材小屋</h1>
+    <p class="muted">局域网访问需要输入访问令牌登录；本机回环访问自动为主人模式。</p>
+    <div class="field">
+      <label for="login-token">访问令牌</label>
+      <input id="login-token" name="token" type="password" autocomplete="off" placeholder="cb_..." required>
+    </div>
+    <button id="login-submit" class="btn btn-primary" type="submit">登录</button>
+    <p id="login-error" class="error" hidden></p>
+  </form>
+</section>
+
+<div id="shell" hidden>
+  <header class="topbar">
+    <div class="brand" id="brand-title">Cubby 素材小屋</div>
+    <nav id="nav" class="nav">
+      <button type="button" class="nav-btn active" data-page="library">素材库</button>
+      <button type="button" class="nav-btn" data-page="health">健康度</button>
+      <button type="button" class="nav-btn" data-page="vocabulary" data-host-only="1" hidden>词表</button>
+      <button type="button" class="nav-btn" data-page="audit" data-host-only="1" hidden>审计</button>
+      <button type="button" class="nav-btn" data-page="usage" data-host-only="1" hidden>用量</button>
+      <button type="button" class="nav-btn" data-page="tokens" data-host-only="1" hidden>令牌管理</button>
+    </nav>
+    <div class="topmeta">
+      <span id="identity"></span>
+      <span id="origin" class="origin"></span>
+      <button id="logout-btn" type="button" class="btn btn-small" hidden>退出登录</button>
+    </div>
+  </header>
+  <main id="main">
+    <section id="page-library" class="page" hidden>
+      <div class="page-head">
+        <h2>素材库</h2>
+        <div class="row-actions">
+          <button id="view-grid" type="button" class="btn btn-small">网格视图</button>
+          <button id="view-list" type="button" class="btn btn-small">列表视图</button>
+        </div>
+      </div>
+      <form id="search-form" class="panel">
+        <div class="filter-row">
+          <div class="field grow">
+            <label for="filter-q">搜索（自然语言 / 关键词）</label>
+            <input id="filter-q" type="search" maxlength="1000" placeholder="例如：适合做片尾的温暖日落空镜">
+          </div>
+          <button type="submit" id="search-submit" class="btn btn-primary">搜索</button>
+          <button type="button" id="filter-reset" class="btn">重置</button>
+        </div>
+        <div class="filter-row">
+          <div class="field">
+            <label for="filter-media">媒体类型</label>
+            <select id="filter-media">
+              <option value="">全部</option>
+              <option value="image">图片</option>
+              <option value="video">视频</option>
+              <option value="audio">音频</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-category">分类</label>
+            <select id="filter-category">
+              <option value="">全部</option>
+              <option value="clip">视频片段 clip</option>
+              <option value="raw">原始素材 raw</option>
+              <option value="bgm">背景音乐 bgm</option>
+              <option value="voice">语音 voice</option>
+              <option value="sfx">音效 sfx</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-tags">标签（逗号分隔，全部命中）</label>
+            <input id="filter-tags" placeholder="海边, 日落">
+          </div>
+          <div class="field">
+            <label for="filter-owner">归属 owner</label>
+            <input id="filter-owner" maxlength="64">
+          </div>
+          <div class="field">
+            <label for="filter-batch">批次 batch_id</label>
+            <input id="filter-batch" maxlength="64">
+          </div>
+          <div class="field">
+            <label for="filter-status">状态</label>
+            <select id="filter-status">
+              <option value="active">活跃</option>
+              <option value="archived">已归档</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-duration-min">最短时长（秒）</label>
+            <input id="filter-duration-min" type="number" min="0" step="0.1">
+          </div>
+          <div class="field">
+            <label for="filter-duration-max">最长时长（秒）</label>
+            <input id="filter-duration-max" type="number" min="0" step="0.1">
+          </div>
+          <div class="field">
+            <label for="filter-sort">排序</label>
+            <select id="filter-sort">
+              <option value="relevance">相关度</option>
+              <option value="created_at_desc">最新创建</option>
+              <option value="created_at_asc">最早创建</option>
+            </select>
+          </div>
+        </div>
+      </form>
+      <div id="library-meta" class="meta"></div>
+      <div id="library-notes" class="notes" hidden></div>
+      <div id="library-hint" class="hint" hidden></div>
+      <div id="library-error" class="error-box" hidden></div>
+      <div id="library-results" class="grid"></div>
+      <div class="pager">
+        <button id="prev-page" type="button" class="btn">上一页</button>
+        <span id="page-info" class="muted"></span>
+        <button id="next-page" type="button" class="btn">下一页</button>
+      </div>
+    </section>
+
+    <section id="page-detail" class="page" hidden>
+      <div class="detail-top">
+        <button id="detail-back" type="button" class="btn">← 返回素材库</button>
+        <span class="muted">素材详情</span>
+      </div>
+      <div id="detail-content"></div>
+    </section>
+
+    <section id="page-health" class="page" hidden>
+      <div class="page-head">
+        <h2>健康度 / 总览</h2>
+        <div class="row-actions">
+          <button id="health-refresh" type="button" class="btn">刷新</button>
+          <button id="health-reindex" type="button" class="btn btn-primary" hidden>重算向量</button>
+        </div>
+      </div>
+      <div id="health-error" class="error-box" hidden></div>
+      <div id="health-content" class="stack"></div>
+    </section>
+
+    <section id="page-vocabulary" class="page" hidden>
+      <div class="page-head"><h2>词表管理</h2></div>
+      <div id="vocab-error" class="error-box" hidden></div>
+      <div id="vocab-content"></div>
+    </section>
+
+    <section id="page-audit" class="page" hidden>
+      <div class="page-head"><h2>审计日志</h2></div>
+      <form id="audit-form" class="panel">
+        <div class="filter-row">
+          <div class="field">
+            <label for="audit-action">动作</label>
+            <select id="audit-action">
+              <option value="">全部动作</option>
+              <option value="asset.create">asset.create</option>
+              <option value="asset.update">asset.update</option>
+              <option value="asset.archive">asset.archive</option>
+              <option value="asset.restore">asset.restore</option>
+              <option value="asset.purge">asset.purge</option>
+              <option value="token.create">token.create</option>
+              <option value="token.update">token.update</option>
+              <option value="token.reset">token.reset</option>
+              <option value="token.delete">token.delete</option>
+              <option value="vocabulary.update">vocabulary.update</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="audit-since">起始日期</label>
+            <input id="audit-since" type="date">
+          </div>
+          <div class="field">
+            <label for="audit-until">结束日期</label>
+            <input id="audit-until" type="date">
+          </div>
+          <button type="submit" class="btn btn-primary">查询</button>
+        </div>
+      </form>
+      <div id="audit-error" class="error-box" hidden></div>
+      <div id="audit-meta" class="meta"></div>
+      <div class="panel table-wrap" id="audit-table-wrap"></div>
+      <div class="pager">
+        <button id="audit-prev" type="button" class="btn">上一页</button>
+        <span id="audit-page-info" class="muted"></span>
+        <button id="audit-next" type="button" class="btn">下一页</button>
+      </div>
+    </section>
+
+    <section id="page-usage" class="page" hidden>
+      <div class="page-head">
+        <h2>用量统计（近 90 天）</h2>
+        <button id="usage-refresh" type="button" class="btn">刷新</button>
+      </div>
+      <div id="usage-error" class="error-box" hidden></div>
+      <div id="usage-content" class="stack"></div>
+    </section>
+
+    <section id="page-tokens" class="page" hidden>
+      <div class="page-head"><h2>令牌管理</h2></div>
+      <form id="token-create-form" class="panel">
+        <div class="filter-row">
+          <div class="field grow">
+            <label for="token-name">新令牌名称（1–64 字）</label>
+            <input id="token-name" maxlength="64" required>
+          </div>
+          <div class="field">
+            <label for="token-permission">权限</label>
+            <select id="token-permission">
+              <option value="read">只读 read</option>
+              <option value="write">读写 write</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary">创建令牌</button>
+        </div>
+      </form>
+      <div id="token-error" class="error-box" hidden></div>
+      <div id="token-message" class="notes" hidden></div>
+      <div id="token-list" class="stack"></div>
+    </section>
+  </main>
+  <div id="toast" class="toast" hidden></div>
+</div>
+
+<script nonce="__CSP_NONCE__">
+"use strict";
+
+const state = {
+  session: null,
+  config: null,
+  page: "library",
+  view: "grid",
+  filters: { q: "", media_type: "", category: "", tags: "", owner: "", batch_id: "", status: "active", duration_min: "", duration_max: "", sort: "relevance", limit: 20, offset: 0 },
+  result: null,
+  detail: null,
+  editOpen: false,
+  detailVariant: "original",
+  vocab: null,
+  audit: { offset: 0, limit: 50, total: 0 },
+  tokens: [],
+};
+
+function byId(id) { return document.getElementById(id); }
+function setHidden(node, hidden) { if (hidden) { node.setAttribute("hidden", ""); } else { node.removeAttribute("hidden"); } }
+function clearNode(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+function el(tag, attrs, children) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === null || value === undefined || value === false) { continue; }
+      if (key === "class") { node.className = value; }
+      else if (key === "value") { node.value = value; }
+      else if (key === "checked") { node.checked = Boolean(value); }
+      else if (key === "text") { node.textContent = String(value); }
+      else { node.setAttribute(key, value === true ? "" : String(value)); }
+    }
+  }
+  if (children !== undefined && children !== null) {
+    const items = Array.isArray(children) ? children : [children];
+    for (const child of items) {
+      if (child === null || child === undefined || child === false) { continue; }
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+  }
+  return node;
+}
+function splitList(text) {
+  return String(text || "").split(/[,，]/).map((item) => item.trim()).filter((item) => item.length > 0);
+}
+function fmtTime(value) { return value ? String(value).replace("T", " ").replace("Z", " UTC") : "—"; }
+function fmtBytes(value) {
+  const num = Number(value || 0);
+  if (!Number.isFinite(num) || num <= 0) { return "0 B"; }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let index = 0; let current = num;
+  while (current >= 1024 && index < units.length - 1) { current /= 1024; index += 1; }
+  return current.toFixed(index === 0 ? 0 : 1) + " " + units[index];
+}
+function mediaUrl(assetId, variant) {
+  return "/api/assets/" + encodeURIComponent(assetId) + "/media?variant=" + encodeURIComponent(variant || "original");
+}
+function vectorLabel(value) {
+  if (value === "pending") { return "向量计算中"; }
+  if (value === "failed") { return "向量计算失败"; }
+  if (value === "ready") { return "向量就绪"; }
+  if (value === "unavailable") { return "向量不可用"; }
+  return String(value || "未知");
+}
+function vectorBadge(value) {
+  return el("span", { class: "badge badge-" + (value || "unavailable"), text: vectorLabel(value) });
+}
+function showToast(message, isError) {
+  const node = byId("toast");
+  node.textContent = message;
+  node.className = "toast" + (isError ? " error" : "");
+  setHidden(node, false);
+  window.clearTimeout(state.toastTimer);
+  state.toastTimer = window.setTimeout(() => setHidden(node, true), 3200);
+}
+function errorText(err) {
+  const lines = [];
+  if (err && err.message) { lines.push(err.message); }
+  if (err && err.hint) { lines.push("提示：" + err.hint); }
+  if (err && err.code) { lines.push("错误码：" + err.code); }
+  if (err && err.details && Array.isArray(err.details.errors)) {
+    for (const item of err.details.errors) {
+      const field = item.field ? item.field + "：" : "";
+      lines.push(field + (item.message || "") + (item.hint ? "（" + item.hint + "）" : ""));
+    }
+  }
+  return lines.join("\n");
+}
+function fillErrorBox(node, err) {
+  if (!err) { node.textContent = ""; setHidden(node, true); return; }
+  node.textContent = errorText(err);
+  setHidden(node, false);
+}
+async function api(method, path, body) {
+  const options = { method: method, credentials: "same-origin", headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  let payload = null;
+  const text = await response.text();
+  if (text) { try { payload = JSON.parse(text); } catch (_err) { payload = null; } }
+  if (!response.ok) {
+    const err = (payload && payload.error) ? payload.error : { code: "HTTP_" + response.status, message: "请求失败", hint: "", details: {} };
+    err.status = response.status;
+    if (response.status === 401 && path !== "/api/login" && state.session) { showLogin(); }
+    throw err;
+  }
+  return payload;
+}
+
+function showLogin() {
+  state.session = null;
+  setHidden(byId("shell"), true);
+  setHidden(byId("login-view"), false);
+  const input = byId("login-token");
+  input.value = "";
+  window.setTimeout(() => input.focus(), 20);
+}
+function showShell() {
+  setHidden(byId("login-view"), true);
+  setHidden(byId("shell"), false);
+  const session = state.session;
+  byId("identity").textContent = session.is_host ? "主人" : ((session.permission === "read" ? "只读：" : "读写：") + session.name);
+  byId("origin").textContent = window.location.origin;
+  setHidden(byId("logout-btn"), Boolean(session.is_host));
+  for (const button of document.querySelectorAll(".nav-btn[data-host-only]")) {
+    setHidden(button, !session.is_host);
+  }
+  setHidden(byId("health-reindex"), !session.is_host);
+  if (!session.is_host && ["vocabulary", "audit", "usage", "tokens"].includes(state.page)) {
+    state.page = "library";
+  }
+  activatePage(state.page);
+  if (state.page === "library") { loadLibrary(); }
+}
+
+function activatePage(page) {
+  state.page = page;
+  for (const section of document.querySelectorAll(".page")) { setHidden(section, true); }
+  const target = byId("page-" + page);
+  if (target) { setHidden(target, false); }
+  for (const button of document.querySelectorAll(".nav-btn")) {
+    button.classList.toggle("active", button.dataset.page === page);
+  }
+  if (page === "health") { loadHealth(); }
+  if (page === "vocabulary" && state.session.is_host) { loadVocabulary(); }
+  if (page === "audit" && state.session.is_host) { loadAudit(); }
+  if (page === "usage" && state.session.is_host) { loadUsage(); }
+  if (page === "tokens" && state.session.is_host) { loadTokens(); }
+}
+
+async function init() {
+  try {
+    state.config = await api("GET", "/api/config");
+    if (state.config && state.config.title) { document.title = state.config.title; }
+    if (state.config.is_host) {
+      state.session = { is_host: true, name: "本机", actor: "本机", permission: "write" };
+      showShell();
+      return;
+    }
+    try {
+      state.session = await api("GET", "/api/session");
+      showShell();
+    } catch (_err) {
+      showLogin();
+    }
+  } catch (err) {
+    showLogin();
+    const box = byId("login-error");
+    box.textContent = "无法连接服务：" + errorText(err);
+    setHidden(box, false);
+  }
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const input = byId("login-token");
+  const errorBox = byId("login-error");
+  const submit = byId("login-submit");
+  setHidden(errorBox, true);
+  const token = input.value.trim();
+  if (!token) { errorBox.textContent = "请输入访问令牌"; setHidden(errorBox, false); return; }
+  submit.disabled = true;
+  try {
+    const result = await api("POST", "/api/login", { token: token });
+    state.session = { is_host: false, name: result.name, actor: result.name, permission: result.permission };
+    input.value = "";
+    state.page = "library";
+    showShell();
+  } catch (err) {
+    const extra = err.code === "RATE_LIMITED" && err.details && err.details.retry_after ? "，请 " + err.details.retry_after + " 秒后重试" : "";
+    errorBox.textContent = errorText(err) + extra;
+    setHidden(errorBox, false);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function handleLogout() {
+  try { await api("POST", "/api/logout"); } catch (_err) { /* 忽略退出接口错误，仍回到登录页 */ }
+  state.session = null;
+  showLogin();
+}
+
+// ---------- 素材库 ----------
+function readFilters() {
+  const f = state.filters;
+  f.q = byId("filter-q").value.trim();
+  f.media_type = byId("filter-media").value;
+  f.category = byId("filter-category").value;
+  f.tags = byId("filter-tags").value.trim();
+  f.owner = byId("filter-owner").value.trim();
+  f.batch_id = byId("filter-batch").value.trim();
+  f.status = byId("filter-status").value;
+  f.duration_min = byId("filter-duration-min").value.trim();
+  f.duration_max = byId("filter-duration-max").value.trim();
+  f.sort = byId("filter-sort").value;
+}
+function fillFilters() {
+  const f = state.filters;
+  byId("filter-q").value = f.q;
+  byId("filter-media").value = f.media_type;
+  byId("filter-category").value = f.category;
+  byId("filter-tags").value = f.tags;
+  byId("filter-owner").value = f.owner;
+  byId("filter-batch").value = f.batch_id;
+  byId("filter-status").value = f.status;
+  byId("filter-duration-min").value = f.duration_min;
+  byId("filter-duration-max").value = f.duration_max;
+  byId("filter-sort").value = f.sort;
+}
+async function loadLibrary() {
+  const errorBox = byId("library-error");
+  setHidden(errorBox, true);
+  const f = state.filters;
+  const params = new URLSearchParams();
+  if (f.q) { params.set("q", f.q); }
+  if (f.media_type) { params.set("media_type", f.media_type); }
+  if (f.category) { params.set("category", f.category); }
+  for (const tag of splitList(f.tags)) { params.append("tags", tag); }
+  if (f.owner) { params.set("owner", f.owner); }
+  if (f.batch_id) { params.set("batch_id", f.batch_id); }
+  if (f.status) { params.set("status", f.status); }
+  if (f.duration_min !== "") { params.set("duration_min", f.duration_min); }
+  if (f.duration_max !== "") { params.set("duration_max", f.duration_max); }
+  if (f.sort) { params.set("sort", f.sort); }
+  params.set("limit", String(f.limit));
+  params.set("offset", String(f.offset));
+  try {
+    state.result = await api("GET", "/api/assets?" + params.toString());
+    renderLibrary();
+  } catch (err) {
+    fillErrorBox(errorBox, err);
+  }
+}
+function matchSummary(reason) {
+  if (!reason) { return "空查询列表"; }
+  const routeNames = { tag: "标签", fulltext: "全文", text: "文本语义", visual: "视觉语义" };
+  const routes = (reason.routes || []).map((item) => routeNames[item] || item);
+  const parts = [];
+  if (routes.length) { parts.push("命中：" + routes.join(" / ")); } else { parts.push("过滤命中"); }
+  if (reason.exact) {
+    const exactNames = { caption: "标题", extra_keywords: "补充关键词", attributes: "属性" };
+    parts.push("精确匹配：" + (exactNames[reason.exact] || reason.exact));
+  }
+  if (reason.tags && reason.tags.length) { parts.push("标签：" + reason.tags.join("、")); }
+  if (reason.keywords && reason.keywords.length) { parts.push("关键词：" + reason.keywords.join("、")); }
+  if (reason.fulltext_terms && reason.fulltext_terms.length) { parts.push("全文词：" + reason.fulltext_terms.join("、")); }
+  if (typeof reason.text_sim === "number") { parts.push("文本相似度 " + reason.text_sim.toFixed(3)); }
+  if (typeof reason.visual_sim === "number") { parts.push("视觉相似度 " + reason.visual_sim.toFixed(3)); }
+  return parts.join(" · ");
+}
+function cardPreview(asset, className) {
+  const box = el("div", { class: className });
+  if (asset.media_type === "image") {
+    box.appendChild(el("img", { src: mediaUrl(asset.asset_id, "original"), alt: asset.caption, loading: "lazy" }));
+    return box;
+  }
+  const hasPreview = Boolean(asset.preview_key);
+  if (hasPreview) {
+    box.appendChild(el("img", { src: mediaUrl(asset.asset_id, "preview"), alt: asset.caption, loading: "lazy" }));
+  } else {
+    box.appendChild(el("span", { text: asset.media_type === "video" ? "视频封面" : "音频" }));
+  }
+  return box;
+}
+function vectorBadgeForAsset(asset) {
+  const status = asset.vector_status || {};
+  if (status.text === "failed" || status.image === "failed") { return vectorBadge("failed"); }
+  if (status.text === "pending" || status.image === "pending") { return vectorBadge("pending"); }
+  return null;
+}
+function openDetailFromEvent(assetId) { openDetail(assetId); }
+function renderLibrary() {
+  const data = state.result;
+  const resultBox = byId("library-results");
+  clearNode(resultBox);
+  const notesBox = byId("library-notes");
+  const hintBox = byId("library-hint");
+  const metaBox = byId("library-meta");
+  if (!data) { return; }
+  const total = Number(data.total || 0);
+  const page = Math.floor(state.filters.offset / state.filters.limit) + 1;
+  const pages = Math.max(1, Math.ceil(total / state.filters.limit));
+  metaBox.textContent = "共 " + total + " 条 · 第 " + page + " / " + pages + " 页 · 每页 " + state.filters.limit + " 条";
+  if (data.notes && data.notes.length) {
+    notesBox.textContent = "降级提示：" + data.notes.join("；");
+    setHidden(notesBox, false);
+  } else { setHidden(notesBox, true); }
+  if (data.hint) {
+    hintBox.textContent = data.hint;
+    setHidden(hintBox, false);
+  } else { setHidden(hintBox, true); }
+  resultBox.className = state.view === "list" ? "list" : "grid";
+  if (!data.items || data.items.length === 0) {
+    resultBox.appendChild(el("div", { class: "panel muted", text: data.hint || "暂无素材" }));
+  }
+  for (const asset of (data.items || [])) {
+    if (state.view === "list") {
+      const row = el("div", { class: "list-row", tabindex: "0", role: "button" }, [
+        cardPreview(asset, "thumb"),
+        el("div", null, [
+          el("div", { class: "card-title", text: asset.caption }),
+          el("div", { class: "card-sub", text: (asset.media_type === "image" ? "图片" : asset.media_type === "video" ? "视频" : "音频") + (asset.category ? " · " + asset.category : "") + " · " + asset.owner }),
+        ]),
+        el("div", { class: "tag-row" }, (asset.tags || []).slice(0, 4).map((tag) => el("span", { class: "tag", text: tag }))),
+        el("div", { class: "match", text: matchSummary(asset.match_reason) }),
+        el("div", { class: "row-actions" }, [vectorBadgeForAsset(asset), el("button", { type: "button", class: "btn btn-small", text: "详情" })]),
+      ]);
+      row.addEventListener("click", () => openDetailFromEvent(asset.asset_id));
+      row.addEventListener("keydown", (event) => { if (event.key === "Enter") { openDetailFromEvent(asset.asset_id); } });
+      resultBox.appendChild(row);
+    } else {
+      const card = el("article", { class: "card", tabindex: "0", role: "button" }, [
+        cardPreview(asset, "card-media"),
+        el("div", { class: "card-body" }, [
+          el("div", { class: "card-title", text: asset.caption }),
+          el("div", { class: "card-sub", text: (asset.media_type === "image" ? "图片" : asset.media_type === "video" ? "视频" : "音频") + (asset.category ? " · " + asset.category : "") + " · " + asset.owner }),
+          el("div", { class: "tag-row" }, (asset.tags || []).slice(0, 5).map((tag) => el("span", { class: "tag", text: tag }))),
+          el("div", { class: "match", text: matchSummary(asset.match_reason) }),
+          vectorBadgeForAsset(asset),
+        ]),
+      ]);
+      card.addEventListener("click", () => openDetailFromEvent(asset.asset_id));
+      card.addEventListener("keydown", (event) => { if (event.key === "Enter") { openDetailFromEvent(asset.asset_id); } });
+      resultBox.appendChild(card);
+    }
+  }
+  byId("page-info").textContent = "第 " + page + " / " + pages + " 页";
+  byId("prev-page").disabled = state.filters.offset <= 0;
+  byId("next-page").disabled = state.filters.offset + state.filters.limit >= total;
+}
+
+// ---------- 素材详情 ----------
+function canEditAsset(asset) {
+  if (!state.session) { return false; }
+  if (state.session.is_host) { return true; }
+  return state.session.permission === "write" && state.session.name === asset.owner;
+}
+async function openDetail(assetId) {
+  activatePage("detail");
+  const content = byId("detail-content");
+  clearNode(content);
+  content.appendChild(el("div", { class: "panel muted", text: "加载中..." }));
+  try {
+    state.detail = await api("GET", "/api/assets/" + encodeURIComponent(assetId));
+    state.editOpen = false;
+    state.detailVariant = "original";
+    renderDetail();
+  } catch (err) {
+    clearNode(content);
+    content.appendChild(el("div", { class: "error-box", text: errorText(err) }));
+  }
+}
+function detailFieldError(err, field) {
+  if (!err || !err.details || !Array.isArray(err.details.errors)) { return ""; }
+  return err.details.errors.filter((item) => item.field === field).map((item) => (item.message || "") + (item.hint ? "（" + item.hint + "）" : "")).join("；");
+}
+function buildEditForm(asset) {
+  const errorBox = el("div", { class: "error-box", hidden: true });
+  const form = el("form", { class: "panel" });
+  const addField = (name, labelText, control) => {
+    const errorNode = el("span", { class: "field-error", "data-error-for": name });
+    const field = el("div", { class: "field" }, [el("label", { text: labelText }), control, errorNode]);
+    form.appendChild(field);
+    return errorNode;
+  };
+  const captionInput = el("input", { id: "edit-caption", value: asset.caption, maxlength: "120", required: true });
+  const descriptionInput = el("textarea", { id: "edit-description", required: true });
+  descriptionInput.value = asset.description;
+  const tagsInput = el("input", { id: "edit-tags", value: (asset.tags || []).join(", ") });
+  const keywordsInput = el("input", { id: "edit-keywords", value: (asset.extra_keywords || []).join(", ") });
+  const attributesInput = el("textarea", { id: "edit-attributes" });
+  attributesInput.value = JSON.stringify(asset.attributes || {}, null, 2);
+  const transcriptInput = el("textarea", { id: "edit-transcript" });
+  transcriptInput.value = asset.transcript || "";
+  const batchInput = el("input", { id: "edit-batch", value: asset.batch_id || "", maxlength: "64" });
+  addField("caption", "标题 caption", captionInput);
+  addField("description", "描述 description", descriptionInput);
+  addField("tags", "标签 tags（逗号分隔）", tagsInput);
+  addField("extra_keywords", "补充关键词 extra_keywords（逗号分隔）", keywordsInput);
+  addField("attributes", "属性 attributes（JSON 对象）", attributesInput);
+  addField("transcript", "逐字稿 transcript", transcriptInput);
+  addField("batch_id", "批次 batch_id", batchInput);
+  let categorySelect = null;
+  if (asset.media_type !== "image") {
+    categorySelect = el("select", { id: "edit-category" });
+    const options = asset.media_type === "video" ? [["clip", "clip"], ["raw", "raw"]] : [["bgm", "bgm"], ["voice", "voice"], ["sfx", "sfx"]];
+    for (const [value, label] of options) {
+      categorySelect.appendChild(el("option", { value: value, text: label, selected: asset.category === value }));
+    }
+    addField("category", "分类 category", categorySelect);
+  }
+  const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "保存修改" });
+  const cancelBtn = el("button", { type: "button", class: "btn", text: "取消" });
+  cancelBtn.addEventListener("click", () => { state.editOpen = false; renderDetail(); });
+  form.appendChild(el("div", { class: "actions" }, [saveBtn, cancelBtn]));
+  form.appendChild(errorBox);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    for (const node of form.querySelectorAll("[data-error-for]")) { node.textContent = ""; }
+    fillErrorBox(errorBox, null);
+    let attributes;
+    try { attributes = JSON.parse(attributesInput.value.trim() || "{}"); }
+    catch (_err) { form.querySelector("[data-error-for='attributes']").textContent = "必须是合法 JSON 对象"; return; }
+    if (attributes === null || typeof attributes !== "object" || Array.isArray(attributes)) {
+      form.querySelector("[data-error-for='attributes']").textContent = "必须是 JSON 对象（键值对）"; return;
+    }
+    const payload = {
+      caption: captionInput.value.trim(),
+      description: descriptionInput.value.trim(),
+      tags: splitList(tagsInput.value),
+      extra_keywords: splitList(keywordsInput.value),
+      attributes: attributes,
+      transcript: transcriptInput.value,
+      batch_id: batchInput.value.trim(),
+      if_revision: asset.revision,
+    };
+    if (categorySelect) { payload.category = categorySelect.value; }
+    saveBtn.disabled = true;
+    try {
+      state.detail = await api("PATCH", "/api/assets/" + encodeURIComponent(asset.asset_id), payload);
+      state.editOpen = false;
+      renderDetail();
+      showToast("已保存修改");
+    } catch (err) {
+      errorBox.textContent = errorText(err);
+      setHidden(errorBox, false);
+      for (const item of ((err.details && err.details.errors) || [])) {
+        const target = form.querySelector("[data-error-for='" + String(item.field) + "']");
+        if (target) { target.textContent = (item.message || "") + (item.hint ? "（" + item.hint + "）" : ""); }
+      }
+    } finally { saveBtn.disabled = false; }
+  });
+  return form;
+}
+function renderMediaSection(asset) {
+  const box = el("div", null);
+  const mediaBox = el("div", { class: "media-box" });
+  const variant = state.detailVariant;
+  if (asset.media_type === "image") {
+    mediaBox.appendChild(el("img", { src: mediaUrl(asset.asset_id, "original"), alt: asset.caption }));
+  } else if (asset.media_type === "video") {
+    const video = el("video", { controls: true, preload: "metadata", src: mediaUrl(asset.asset_id, variant) });
+    if (asset.preview_key) { video.setAttribute("poster", mediaUrl(asset.asset_id, "preview")); }
+    mediaBox.appendChild(video);
+  } else {
+    if (asset.preview_key) {
+      mediaBox.appendChild(el("img", { src: mediaUrl(asset.asset_id, "preview"), alt: asset.caption }));
+    } else {
+      mediaBox.appendChild(el("div", { class: "media-placeholder", text: "音频素材" }));
+    }
+  }
+  box.appendChild(mediaBox);
+  if (asset.media_type === "audio") {
+    box.appendChild(el("audio", { controls: true, preload: "metadata", src: mediaUrl(asset.asset_id, variant) }));
+  }
+  if (asset.media_type !== "image") {
+    const controls = el("div", { class: "media-controls" });
+    if (asset.proxy_key) {
+      const originalBtn = el("button", { type: "button", class: "btn btn-small" + (variant === "original" ? " btn-primary" : ""), text: "原文件" });
+      const proxyBtn = el("button", { type: "button", class: "btn btn-small" + (variant === "proxy" ? " btn-primary" : ""), text: "播放代理 proxy" });
+      originalBtn.addEventListener("click", () => { state.detailVariant = "original"; renderDetail(); });
+      proxyBtn.addEventListener("click", () => { state.detailVariant = "proxy"; renderDetail(); });
+      controls.appendChild(originalBtn);
+      controls.appendChild(proxyBtn);
+      controls.appendChild(el("span", { class: "muted", text: "已提供浏览器可播代理，可切换原文件/代理" }));
+    } else {
+      controls.appendChild(el("span", { class: "muted", text: "无浏览器可播代理，仅提供原文件播放" }));
+    }
+    box.appendChild(controls);
+  }
+  return box;
+}
+function renderDetail() {
+  const asset = state.detail;
+  const content = byId("detail-content");
+  clearNode(content);
+  if (!asset) { return; }
+  const header = el("div", { class: "panel" }, [
+    el("div", { class: "page-head" }, [
+      el("h2", { text: asset.caption }),
+      el("div", { class: "row-actions" }, [
+        el("span", { class: "muted", text: "文本向量：" + vectorLabel((asset.vector_status || {}).text) }),
+        el("span", { class: "muted", text: "图像向量：" + vectorLabel((asset.vector_status || {}).image) }),
+      ]),
+    ]),
+    el("div", { class: "card-sub", text: asset.asset_id + " · " + (asset.status === "archived" ? "已归档" : "活跃") + " · " + asset.owner + " · revision " + asset.revision }),
+  ]);
+  content.appendChild(header);
+  const layout = el("div", { class: "detail-layout" });
+  const left = el("div", { class: "stack" });
+  left.appendChild(renderMediaSection(asset));
+  const messageBox = el("div", { class: "error-box", hidden: true });
+  const actions = el("div", { class: "actions" });
+  const editable = canEditAsset(asset);
+  if (editable) {
+    if (asset.status === "active") {
+      const editBtn = el("button", { type: "button", class: "btn btn-primary", text: "编辑" });
+      editBtn.addEventListener("click", () => { state.editOpen = !state.editOpen; renderDetail(); });
+      const archiveBtn = el("button", { type: "button", class: "btn", text: "归档" });
+      archiveBtn.addEventListener("click", () => mutateAsset(asset, "archive"));
+      actions.appendChild(editBtn);
+      actions.appendChild(archiveBtn);
+    } else {
+      const restoreBtn = el("button", { type: "button", class: "btn btn-primary", text: "恢复" });
+      restoreBtn.addEventListener("click", () => mutateAsset(asset, "restore"));
+      actions.appendChild(restoreBtn);
+    }
+  }
+  left.appendChild(actions);
+  if (state.editOpen && editable && asset.status === "active") {
+    left.appendChild(buildEditForm(asset));
+  }
+  left.appendChild(messageBox);
+  if (asset.status === "archived" && state.session && state.session.is_host) {
+    const purgePanel = el("div", { class: "panel" });
+    purgePanel.appendChild(el("h3", { text: "彻底删除（仅主机）" }));
+    purgePanel.appendChild(el("p", { class: "muted", text: "彻底删除不可恢复：请输入完整 asset_id 二次确认。" }));
+    const confirmInput = el("input", { placeholder: "输入 " + asset.asset_id + " 确认", maxlength: "40" });
+    const purgeBtn = el("button", { type: "button", class: "btn btn-danger", text: "彻底删除" });
+    purgeBtn.addEventListener("click", async () => {
+      const box = messageBox;
+      if (confirmInput.value.trim() !== asset.asset_id) {
+        box.textContent = "二次确认失败：请完整输入 " + asset.asset_id;
+        setHidden(box, false);
+        return;
+      }
+      purgeBtn.disabled = true;
+      try {
+        await api("POST", "/api/assets/" + encodeURIComponent(asset.asset_id) + "/purge", { confirm_asset_id: confirmInput.value.trim() });
+        showToast("已彻底删除素材");
+        state.detail = null;
+        state.page = "library";
+        showShell();
+      } catch (err) {
+        box.textContent = errorText(err);
+        setHidden(box, false);
+      } finally { purgeBtn.disabled = false; }
+    });
+    purgePanel.appendChild(el("div", { class: "filter-row" }, [confirmInput, purgeBtn]));
+    left.appendChild(purgePanel);
+  }
+  const right = el("div", { class: "panel" });
+  const grid = el("dl", { class: "detail-grid" });
+  const addRow = (label, value, preWrap) => {
+    grid.appendChild(el("dt", { text: label }));
+    grid.appendChild(el("dd", { class: preWrap ? "pre-wrap" : null, text: value === null || value === undefined || value === "" ? "—" : String(value) }));
+  };
+  addRow("资产 ID", asset.asset_id);
+  addRow("媒体类型", asset.media_type + (asset.category ? " / " + asset.category : ""));
+  addRow("状态", asset.status === "archived" ? "已归档" : "活跃");
+  addRow("归属 owner", asset.owner);
+  addRow("批次 batch_id", asset.batch_id);
+  addRow("标题 caption", asset.caption);
+  addRow("描述 description", asset.description, true);
+  addRow("标签 tags", (asset.tags || []).join("、"));
+  addRow("补充关键词", (asset.extra_keywords || []).join("、"));
+  const attrs = asset.attributes || {};
+  const attrText = Object.keys(attrs).length ? Object.entries(attrs).map(([key, value]) => key + "：" + String(value)).join("\n") : "";
+  addRow("属性 attributes", attrText, true);
+  addRow("逐字稿 transcript", asset.transcript, true);
+  addRow("技术信息 technical", JSON.stringify(asset.technical || {}, null, 2), true);
+  addRow("向量状态", "text=" + (asset.vector_status || {}).text + " / image=" + (asset.vector_status || {}).image);
+  addRow("file_hash", asset.file_hash);
+  addRow("对象 key", asset.asset_key);
+  addRow("preview_key", asset.preview_key || "");
+  addRow("proxy_key", asset.proxy_key || "");
+  addRow("创建时间", fmtTime(asset.created_at));
+  addRow("更新时间", fmtTime(asset.updated_at));
+  addRow("归档时间", asset.archived_at ? fmtTime(asset.archived_at) : "—");
+  addRow("修订 revision", asset.revision);
+  right.appendChild(grid);
+  layout.appendChild(left);
+  layout.appendChild(right);
+  content.appendChild(layout);
+}
+async function mutateAsset(asset, action) {
+  try {
+    state.detail = await api("POST", "/api/assets/" + encodeURIComponent(asset.asset_id) + "/" + action);
+    state.editOpen = false;
+    renderDetail();
+    showToast(action === "archive" ? "已归档素材" : "已恢复素材");
+  } catch (err) {
+    const box = byId("detail-content").querySelector(".error-box");
+    if (box) { box.textContent = errorText(err); setHidden(box, false); } else { showToast(errorText(err), true); }
+  }
+}
+
+// ---------- 健康度 ----------
+async function loadHealth() {
+  const errorBox = byId("health-error");
+  setHidden(errorBox, true);
+  try {
+    const health = await api("GET", "/api/health");
+    renderHealth(health);
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+function metricBox(label, value) {
+  return el("div", { class: "metric" }, [el("div", { class: "metric-label", text: label }), el("div", { class: "metric-value", text: String(value) })]);
+}
+function renderHealth(health) {
+  const box = byId("health-content");
+  clearNode(box);
+  const overall = health.overall || {};
+  const summary = el("div", { class: "split" }, [
+    metricBox("资产总数", overall.total_assets || 0),
+    metricBox("活跃 / 已归档", String(overall.active || 0) + " / " + String(overall.archived || 0)),
+    metricBox("对象存储占用", fmtBytes(overall.storage_bytes)),
+    metricBox("词表状态", health.integrity && health.integrity.vocabulary_configured ? "已配置" : "未配置"),
+  ]);
+  box.appendChild(el("div", { class: "panel" }, [el("h3", { text: "总览" }), summary]));
+  const mediaText = Object.entries(overall.by_media_type || {}).map(([key, value]) => key + "：" + value).join(" / ");
+  const categoryText = Object.entries(overall.by_category || {}).map(([key, value]) => (key || "空分类") + "：" + value).join(" / ") || "—";
+  box.appendChild(el("div", { class: "panel" }, [
+    el("h3", { text: "分类分布" }),
+    el("p", { text: "媒体类型：" + mediaText }),
+    el("p", { text: "分类：" + categoryText }),
+    el("p", { class: "muted", text: "生成时间：" + fmtTime(health.generated_at) }),
+  ]));
+  const retrieval = health.retrieval || {};
+  const modelLine = (label, info) => {
+    const line = (label + "：" + (info.name || "") + " — " + (info.available ? "可用" : "不可用"));
+    return el("p", { class: info.available ? "" : "error" }, [
+      el("strong", { text: line }),
+      info.available ? "" : el("span", { text: "；原因：" + (info.reason || "未知") + "；补齐：" + (info.hint || "cubby models pull") }),
+    ]);
+  };
+  const coverage = retrieval.coverage || {};
+  const textCov = coverage.text || { ready: 0, total: 0 };
+  const imageCov = coverage.image || { ready: 0, total: 0 };
+  box.appendChild(el("div", { class: "panel" }, [
+    el("h3", { text: "模型与向量" }),
+    el("p", { text: "向量模式：" + (retrieval.vector_mode || "—") }),
+    modelLine("文本模型", retrieval.text_model || {}),
+    modelLine("图像模型", retrieval.image_model || {}),
+    el("p", { text: "文本向量覆盖：" + textCov.ready + " / " + textCov.total + "；待补：" + ((retrieval.pending_vectors || {}).text || 0) + "；失败：" + ((retrieval.failed_vectors || {}).text || 0) }),
+    el("p", { text: "图像向量覆盖：" + imageCov.ready + " / " + imageCov.total + "；待补：" + ((retrieval.pending_vectors || {}).image || 0) + "；失败：" + ((retrieval.failed_vectors || {}).image || 0) }),
+    el("p", { class: "muted", text: "模型缺失时可在主机终端执行：cubby models pull all" }),
+  ]));
+  const integrity = health.integrity || {};
+  const issues = integrity.issues || [];
+  box.appendChild(el("div", { class: "panel" }, [
+    el("h3", { text: "完整性检查" }),
+    el("p", { text: "数据库状态：" + (integrity.database || "unknown") }),
+    el("p", { text: "缺失封面的视频：" + String(integrity.videos_missing_preview || 0) }),
+    el("p", { text: "词表提示：" + (integrity.vocabulary_hint || "词表已配置") }),
+    el("p", { class: issues.length ? "error" : "muted", text: "问题：" + (issues.length ? issues.join("；") : "无") }),
+  ]));
+  const topTags = (health.tags && health.tags.top_tags) || [];
+  box.appendChild(el("div", { class: "panel" }, [
+    el("h3", { text: "标签统计" }),
+    el("p", { text: "标签总数：" + String((health.tags && health.tags.total_tags) || 0) + "；无标签资产：" + String((health.tags && health.tags.untagged_assets) || 0) }),
+    el("div", { class: "tag-row" }, topTags.map((item) => el("span", { class: "tag", text: item.tag + " (" + item.count + ")" }))),
+  ]));
+}
+async function runReindex() {
+  const button = byId("health-reindex");
+  const errorBox = byId("health-error");
+  setHidden(errorBox, true);
+  button.disabled = true;
+  try {
+    const result = await api("POST", "/api/vector/reindex");
+    const notes = (result && result.notes && result.notes.length) ? "；" + result.notes.join("；") : "";
+    showToast("已触发向量重算" + notes);
+    await loadHealth();
+  } catch (err) { fillErrorBox(errorBox, err); showToast(errorText(err), true); }
+  finally { button.disabled = false; }
+}
+
+// ---------- 词表 ----------
+async function loadVocabulary() {
+  const errorBox = byId("vocab-error");
+  setHidden(errorBox, true);
+  try {
+    state.vocab = await api("GET", "/api/vocabulary");
+    renderVocabulary();
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+function vocabDraft() {
+  const vocab = state.vocab || { version: 1, groups: [], aliases: {}, forbidden: [] };
+  return {
+    version: vocab.version || 1,
+    groups: (vocab.groups || []).map((group) => ({ name: group.name || "", tags: (group.tags || []).slice() })),
+    aliases: Object.entries(vocab.aliases || {}).map(([key, value]) => [key, value]),
+    forbidden: (vocab.forbidden || []).slice(),
+  };
+}
+function renderVocabulary() {
+  const box = byId("vocab-content");
+  clearNode(box);
+  const draft = vocabDraft();
+  const errorBox = byId("vocab-error");
+  const panel = el("div", { class: "panel stack" });
+  panel.appendChild(el("p", { class: "muted", text: "词表仅作为 Agent 打标参考，不会拦截未知标签；保存将递增版本并写入审计。" }));
+  panel.appendChild(el("h3", { text: "分组与标签" }));
+  const groupsWrap = el("div");
+  const renderGroups = () => {
+    clearNode(groupsWrap);
+    draft.groups.forEach((group, index) => {
+      const nameInput = el("input", { value: group.name, placeholder: "分组名称", maxlength: "60" });
+      nameInput.addEventListener("input", () => { group.name = nameInput.value; });
+      const tagsInput = el("input", { value: group.tags.join(", "), placeholder: "标签（逗号分隔）" });
+      tagsInput.addEventListener("input", () => { group.tags = splitList(tagsInput.value); });
+      const removeBtn = el("button", { type: "button", class: "btn btn-small", text: "移除分组" });
+      removeBtn.addEventListener("click", () => { draft.groups.splice(index, 1); renderGroups(); });
+      groupsWrap.appendChild(el("div", { class: "vocab-group" }, [
+        el("div", { class: "field grow" }, [el("label", { text: "分组名称" }), nameInput]),
+        el("div", { class: "field grow" }, [el("label", { text: "标签" }), tagsInput]),
+        removeBtn,
+      ]));
+    });
+  };
+  renderGroups();
+  const addGroupBtn = el("button", { type: "button", class: "btn", text: "添加分组" });
+  addGroupBtn.addEventListener("click", () => { draft.groups.push({ name: "", tags: [] }); renderGroups(); });
+  panel.appendChild(groupsWrap);
+  panel.appendChild(el("div", { class: "actions" }, [addGroupBtn]));
+
+  panel.appendChild(el("h3", { text: "别名映射" }));
+  const aliasesWrap = el("div");
+  const renderAliases = () => {
+    clearNode(aliasesWrap);
+    draft.aliases.forEach((pair, index) => {
+      const keyInput = el("input", { value: pair[0], placeholder: "别名", maxlength: "40" });
+      keyInput.addEventListener("input", () => { pair[0] = keyInput.value; });
+      const valueInput = el("input", { value: pair[1], placeholder: "规范词", maxlength: "40" });
+      valueInput.addEventListener("input", () => { pair[1] = valueInput.value; });
+      const removeBtn = el("button", { type: "button", class: "btn btn-small", text: "移除" });
+      removeBtn.addEventListener("click", () => { draft.aliases.splice(index, 1); renderAliases(); });
+      aliasesWrap.appendChild(el("div", { class: "vocab-alias" }, [
+        el("div", { class: "field grow" }, [el("label", { text: "别名" }), keyInput]),
+        el("div", { class: "field grow" }, [el("label", { text: "规范词" }), valueInput]),
+        removeBtn,
+      ]));
+    });
+  };
+  renderAliases();
+  const addAliasBtn = el("button", { type: "button", class: "btn", text: "添加别名" });
+  addAliasBtn.addEventListener("click", () => { draft.aliases.push(["", ""]); renderAliases(); });
+  panel.appendChild(aliasesWrap);
+  panel.appendChild(el("div", { class: "actions" }, [addAliasBtn]));
+
+  panel.appendChild(el("h3", { text: "禁用词" }));
+  const forbiddenInput = el("textarea", { placeholder: "禁用词（逗号分隔）" });
+  forbiddenInput.value = draft.forbidden.join(", ");
+  panel.appendChild(forbiddenInput);
+  const saveBtn = el("button", { type: "button", class: "btn btn-primary", text: "保存词表" });
+  saveBtn.addEventListener("click", async () => {
+    setHidden(errorBox, true);
+    const payload = {
+      version: draft.version,
+      groups: draft.groups.map((group) => ({ name: group.name, tags: group.tags })),
+      aliases: Object.fromEntries(draft.aliases.filter((pair) => pair[0] || pair[1])),
+      forbidden: splitList(forbiddenInput.value),
+    };
+    saveBtn.disabled = true;
+    try {
+      state.vocab = await api("PUT", "/api/vocabulary", payload);
+      renderVocabulary();
+      showToast("词表已保存，版本 " + state.vocab.version);
+    } catch (err) {
+      fillErrorBox(errorBox, err);
+    } finally { saveBtn.disabled = false; }
+  });
+  panel.appendChild(el("div", { class: "actions" }, [saveBtn]));
+  box.appendChild(panel);
+}
+
+// ---------- 审计 ----------
+async function loadAudit() {
+  const errorBox = byId("audit-error");
+  setHidden(errorBox, true);
+  const params = new URLSearchParams();
+  params.set("limit", String(state.audit.limit));
+  params.set("offset", String(state.audit.offset));
+  const action = byId("audit-action").value;
+  const sinceDate = byId("audit-since").value;
+  const untilDate = byId("audit-until").value;
+  if (action) { params.set("action", action); }
+  if (sinceDate) { params.set("since", sinceDate + "T00:00:00Z"); }
+  if (untilDate) { params.set("until", untilDate + "T23:59:59Z"); }
+  const wrap = byId("audit-table-wrap");
+  try {
+    const data = await api("GET", "/api/audit?" + params.toString());
+    state.audit.total = Number(data.total || 0);
+    byId("audit-meta").textContent = "共 " + state.audit.total + " 条审计记录";
+    clearNode(wrap);
+    if (!data.items || !data.items.length) {
+      wrap.appendChild(el("p", { class: "muted", text: "暂无审计记录" }));
+    } else {
+      const table = el("table");
+      const thead = el("thead", null, [el("tr", null, ["时间", "操作者", "动作", "资产", "字段摘要"].map((text) => el("th", { text: text })))]);
+      const tbody = el("tbody");
+      for (const item of data.items) {
+        const assetCell = el("td");
+        if (item.asset_id) {
+          const link = el("button", { type: "button", class: "clickable", text: item.asset_id });
+          link.addEventListener("click", () => openDetail(item.asset_id));
+          assetCell.appendChild(link);
+        } else { assetCell.textContent = "—"; }
+        tbody.appendChild(el("tr", null, [
+          el("td", { text: fmtTime(item.ts) }),
+          el("td", { text: item.actor || "—" }),
+          el("td", { text: item.action || "—" }),
+          assetCell,
+          el("td", { class: "pre-wrap", text: JSON.stringify(item.detail || {}) }),
+        ]));
+      }
+      table.appendChild(thead);
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+    }
+    const pages = Math.max(1, Math.ceil(state.audit.total / state.audit.limit));
+    const page = Math.floor(state.audit.offset / state.audit.limit) + 1;
+    byId("audit-page-info").textContent = "第 " + page + " / " + pages + " 页";
+    byId("audit-prev").disabled = state.audit.offset <= 0;
+    byId("audit-next").disabled = state.audit.offset + state.audit.limit >= state.audit.total;
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+
+// ---------- 用量 ----------
+async function loadUsage() {
+  const errorBox = byId("usage-error");
+  setHidden(errorBox, true);
+  const box = byId("usage-content");
+  try {
+    const usage = await api("GET", "/api/usage");
+    clearNode(box);
+    box.appendChild(el("div", { class: "split" }, [
+      metricBox("搜索", usage.search_count || 0),
+      metricBox("入库", usage.ingest_count || 0),
+      metricBox("下载", usage.download_count || 0),
+      metricBox("总事件", usage.total_events || 0),
+    ]));
+    const mediaRows = Object.entries(usage.by_media_type || {}).map(([key, value]) => el("li", { text: key + "：" + value }));
+    const variantRows = Object.entries(usage.download_by_variant || {}).map(([key, value]) => el("li", { text: key + "：" + value }));
+    const actorRows = (usage.by_actor || []).map((item) => el("li", { text: item.actor + "：" + item.count + " 次" }));
+    box.appendChild(el("div", { class: "panel" }, [
+      el("h3", { text: "统计范围" }),
+      el("p", { text: "最近 " + usage.period_days + " 天（自 " + fmtTime(usage.since) + "）" }),
+    ]));
+    box.appendChild(el("div", { class: "split" }, [
+      el("div", { class: "panel" }, [el("h3", { text: "入库媒体分布" }), el("ul", null, mediaRows)]),
+      el("div", { class: "panel" }, [el("h3", { text: "下载变体分布" }), el("ul", null, variantRows)]),
+      el("div", { class: "panel" }, [el("h3", { text: "操作者分布" }), el("ul", null, actorRows)]),
+    ]));
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+
+// ---------- 令牌管理 ----------
+async function loadTokens() {
+  const errorBox = byId("token-error");
+  setHidden(errorBox, true);
+  try {
+    const data = await api("GET", "/api/tokens");
+    state.tokens = data.items || [];
+    renderTokens();
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+function mcpConfigText(token) {
+  let origin = window.location.origin;
+  const localNote = (origin.indexOf("127.0.0.1") >= 0 || origin.indexOf("localhost") >= 0)
+    ? "\n局域网同事使用：请将地址中的 127.0.0.1 替换为本机局域网 IP。" : "";
+  return "MCP 服务地址：" + origin + "/mcp\n请求头：Authorization: Bearer " + token.secret + "\n使用提示：接入后先调用 get_contract 获取最新词表与指南。" + localNote;
+}
+async function copyText(text, okMessage) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      throw new Error("clipboard unavailable");
+    }
+    showToast(okMessage || "已复制");
+  } catch (_err) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    let done = false;
+    try { done = document.execCommand("copy"); } catch (_copyErr) { done = false; }
+    document.body.removeChild(area);
+    showToast(done ? (okMessage || "已复制") : "复制失败，请手动复制", !done);
+  }
+}
+function renderTokens() {
+  const list = byId("token-list");
+  clearNode(list);
+  const message = byId("token-message");
+  message.textContent = "令牌明文仅在本机页可见，不写日志；请妥善保存。";
+  setHidden(message, false);
+  if (!state.tokens.length) {
+    list.appendChild(el("div", { class: "panel muted", text: "还没有令牌，可在上方创建只读或读写令牌。" }));
+    return;
+  }
+  for (const token of state.tokens) {
+    const panel = el("div", { class: "panel" });
+    const nameInput = el("input", { value: token.name, maxlength: "64" });
+    const permissionSelect = el("select");
+    permissionSelect.appendChild(el("option", { value: "read", text: "只读 read", selected: token.permission === "read" }));
+    permissionSelect.appendChild(el("option", { value: "write", text: "读写 write", selected: token.permission === "write" }));
+    const saveBtn = el("button", { type: "button", class: "btn btn-small", text: "保存修改" });
+    saveBtn.addEventListener("click", async () => {
+      setHidden(byId("token-error"), true);
+      try {
+        await api("PATCH", "/api/tokens/" + encodeURIComponent(token.token_id), { name: nameInput.value.trim(), permission: permissionSelect.value });
+        showToast("令牌已更新");
+        await loadTokens();
+      } catch (err) { fillErrorBox(byId("token-error"), err); }
+    });
+    const toggleBtn = el("button", { type: "button", class: "btn btn-small", text: token.enabled ? "停用" : "启用" });
+    toggleBtn.addEventListener("click", async () => {
+      try {
+        await api("PATCH", "/api/tokens/" + encodeURIComponent(token.token_id), { enabled: !token.enabled });
+        showToast(token.enabled ? "令牌已停用" : "令牌已启用");
+        await loadTokens();
+      } catch (err) { fillErrorBox(byId("token-error"), err); }
+    });
+    const resetBtn = el("button", { type: "button", class: "btn btn-small", text: "重置" });
+    resetBtn.addEventListener("click", async () => {
+      if (!window.confirm("确认重置令牌「" + token.name + "」？旧明文将立即失效。")) { return; }
+      try {
+        await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
+        showToast("令牌已重置");
+        await loadTokens();
+      } catch (err) { fillErrorBox(byId("token-error"), err); }
+    });
+    const deleteBtn = el("button", { type: "button", class: "btn btn-small btn-danger", text: "删除" });
+    deleteBtn.addEventListener("click", async () => {
+      if (!window.confirm("确认删除令牌「" + token.name + "」？此操作不可恢复。")) { return; }
+      try {
+        await api("DELETE", "/api/tokens/" + encodeURIComponent(token.token_id));
+        showToast("令牌已删除");
+        await loadTokens();
+      } catch (err) { fillErrorBox(byId("token-error"), err); }
+    });
+    const copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary", text: "复制 MCP 配置" });
+    copyBtn.addEventListener("click", () => copyText(mcpConfigText(token), "MCP 配置已复制"));
+    panel.appendChild(el("div", { class: "filter-row" }, [
+      el("div", { class: "field grow" }, [el("label", { text: "令牌名称" }), nameInput]),
+      el("div", { class: "field" }, [el("label", { text: "权限" }), permissionSelect]),
+      el("div", { class: "field" }, [el("label", { text: "状态" }), el("span", { class: token.enabled ? "badge badge-ready" : "badge badge-unavailable", text: token.enabled ? "已启用" : "已停用" })]),
+    ]));
+    panel.appendChild(el("p", null, [el("span", { class: "muted", text: "令牌明文：" }), el("code", { text: token.secret || "" })]));
+    panel.appendChild(el("p", { class: "card-sub", text: "创建：" + fmtTime(token.created_at) + " · 最近使用：" + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }));
+    panel.appendChild(el("div", { class: "actions" }, [saveBtn, toggleBtn, resetBtn, copyBtn, deleteBtn]));
+    list.appendChild(panel);
+  }
+}
+async function handleCreateToken(event) {
+  event.preventDefault();
+  const errorBox = byId("token-error");
+  setHidden(errorBox, true);
+  const nameInput = byId("token-name");
+  const name = nameInput.value.trim();
+  if (!name) { errorBox.textContent = "请输入令牌名称"; setHidden(errorBox, false); return; }
+  try {
+    const created = await api("POST", "/api/tokens", { name: name, permission: byId("token-permission").value });
+    nameInput.value = "";
+    showToast("已创建令牌：" + created.name);
+    await loadTokens();
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+
+// ---------- 事件绑定 ----------
+function bindEvents() {
+  byId("login-form").addEventListener("submit", handleLogin);
+  byId("logout-btn").addEventListener("click", handleLogout);
+  for (const button of document.querySelectorAll(".nav-btn")) {
+    button.addEventListener("click", () => {
+      const page = button.dataset.page;
+      if (["vocabulary", "audit", "usage", "tokens"].includes(page) && !state.session.is_host) { return; }
+      activatePage(page);
+    });
+  }
+  byId("search-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    readFilters();
+    state.filters.offset = 0;
+    loadLibrary();
+  });
+  byId("filter-reset").addEventListener("click", () => {
+    state.filters = { q: "", media_type: "", category: "", tags: "", owner: "", batch_id: "", status: "active", duration_min: "", duration_max: "", sort: "relevance", limit: 20, offset: 0 };
+    fillFilters();
+    loadLibrary();
+  });
+  byId("view-grid").addEventListener("click", () => { state.view = "grid"; renderLibrary(); });
+  byId("view-list").addEventListener("click", () => { state.view = "list"; renderLibrary(); });
+  byId("prev-page").addEventListener("click", () => {
+    state.filters.offset = Math.max(0, state.filters.offset - state.filters.limit);
+    loadLibrary();
+  });
+  byId("next-page").addEventListener("click", () => {
+    state.filters.offset += state.filters.limit;
+    loadLibrary();
+  });
+  byId("detail-back").addEventListener("click", () => { state.detail = null; state.editOpen = false; activatePage("library"); loadLibrary(); });
+  byId("health-refresh").addEventListener("click", loadHealth);
+  byId("health-reindex").addEventListener("click", runReindex);
+  byId("audit-form").addEventListener("submit", (event) => { event.preventDefault(); state.audit.offset = 0; loadAudit(); });
+  byId("audit-prev").addEventListener("click", () => { state.audit.offset = Math.max(0, state.audit.offset - state.audit.limit); loadAudit(); });
+  byId("audit-next").addEventListener("click", () => { state.audit.offset += state.audit.limit; loadAudit(); });
+  byId("usage-refresh").addEventListener("click", loadUsage);
+  byId("token-create-form").addEventListener("submit", handleCreateToken);
+}
+
+bindEvents();
+init();
+</script>
 </body>
 </html>

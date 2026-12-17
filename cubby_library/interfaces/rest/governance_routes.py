@@ -55,6 +55,8 @@ async def audit_endpoint(request: Request) -> JSONResponse:
         action=request.query_params.get("action") or None,
         asset_id=request.query_params.get("asset_id") or None,
         actor=request.query_params.get("actor") or None,
+        since=request.query_params.get("since") or None,
+        until=request.query_params.get("until") or None,
     )
     return JSONResponse(result)
 

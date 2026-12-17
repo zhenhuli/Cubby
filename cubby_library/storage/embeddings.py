@@ -166,6 +166,44 @@ def load_presence(conn: sqlite3.Connection, *, text_model: str, image_model: str
     )
 
 
+def load_presence_for_assets(
+    conn: sqlite3.Connection,
+    asset_ids: list[str],
+    *,
+    text_model: str,
+    image_model: str,
+) -> VectorPresence:
+    """只为当前页资产读取向量状态，避免搜索时全表扫描向量表。"""
+    ready_text: set[str] = set()
+    ready_image: set[str] = set()
+    failed_text: set[str] = set()
+    failed_image: set[str] = set()
+    for start in range(0, len(asset_ids), 400):
+        chunk = asset_ids[start : start + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        ready_sql = (
+            f"SELECT asset_id, modality FROM asset_embeddings WHERE asset_id IN ({placeholders}) AND "
+            "((modality='text' AND model=?) OR (modality='image' AND model=?))"
+        )
+        failed_sql = (
+            f"SELECT asset_id, modality FROM vector_failures WHERE asset_id IN ({placeholders}) AND "
+            "((modality='text' AND model=?) OR (modality='image' AND model=?))"
+        )
+        params = (*chunk, text_model, image_model)
+        rt, ri = _query_sets(conn, ready_sql, params)
+        ft, fi = _query_sets(conn, failed_sql, params)
+        ready_text.update(rt)
+        ready_image.update(ri)
+        failed_text.update(ft)
+        failed_image.update(fi)
+    return VectorPresence(
+        frozenset(ready_text),
+        frozenset(ready_image),
+        frozenset(failed_text),
+        frozenset(failed_image),
+    )
+
+
 def load_asset_presence(
     conn: sqlite3.Connection,
     asset_id: str,

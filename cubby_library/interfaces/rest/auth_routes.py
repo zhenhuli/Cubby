@@ -15,7 +15,7 @@ from cubby_library.auth.session import (
 )
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.rest.common import client_ip, read_json_object
-from cubby_library.interfaces.rest.deps import get_rest_state, json_body_limit
+from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
 from cubby_library.validation.common import field_error, raise_invalid
 
 APP_TITLE = "Cubby 素材小屋"
@@ -66,3 +66,16 @@ async def logout(_request: Request) -> JSONResponse:
     response = JSONResponse({"ok": True})
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
     return response
+
+
+async def session_info(request: Request) -> JSONResponse:
+    """当前登录身份（Web UI 状态栏与权限联动）；未认证返回 UNAUTHORIZED。"""
+    principal = current_principal(request)
+    return JSONResponse(
+        {
+            "is_host": principal.is_host,
+            "name": principal.name,
+            "actor": principal.actor,
+            "permission": principal.permission,
+        }
+    )

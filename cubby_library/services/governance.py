@@ -324,11 +324,22 @@ class GovernanceService:
         action: str | None = None,
         asset_id: str | None = None,
         actor: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
     ) -> dict[str, Any]:
         require_host(principal)
         with self._connection() as conn:
-            entries = list_audit(conn, limit=limit, offset=offset, action=action, asset_id=asset_id, actor=actor)
-            total = count_audit(conn, action=action, asset_id=asset_id, actor=actor)
+            entries = list_audit(
+                conn,
+                limit=limit,
+                offset=offset,
+                action=action,
+                asset_id=asset_id,
+                actor=actor,
+                since=since,
+                until=until,
+            )
+            total = count_audit(conn, action=action, asset_id=asset_id, actor=actor, since=since, until=until)
         return {
             "items": [_audit_to_dict(entry) for entry in entries],
             "total": total,

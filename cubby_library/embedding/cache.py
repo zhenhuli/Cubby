@@ -46,15 +46,19 @@ class LoadedVectors:
             selected = [self._index[asset_id] for asset_id in self.ids if asset_id in allowed]
         if not selected:
             return []
-        scores = self.matrix[selected] @ query
+        if len(selected) == len(self.ids):
+            scores = self.matrix @ query
+            ordered_ids = self.ids
+        else:
+            scores = self.matrix[selected] @ query
+            ordered_ids = tuple(self.ids[index] for index in selected)
         order = np.argsort(-scores, kind="stable")
         result: list[tuple[str, float]] = []
         for position in order:
             score = float(scores[int(position)])
             if positive_only and score <= 0.0:
                 break
-            asset_id = self.ids[selected[int(position)]]
-            result.append((asset_id, score))
+            result.append((ordered_ids[int(position)], score))
             if len(result) >= k:
                 break
         return result
