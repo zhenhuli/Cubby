@@ -315,6 +315,15 @@ def load_tags_map(conn: sqlite3.Connection) -> dict[str, list[str]]:
     return tags
 
 
+def list_asset_ids(conn: sqlite3.Connection) -> list[str]:
+    """返回全部资产 ID（含已归档），供后台向量补齐扫描使用。"""
+    try:
+        rows = conn.execute("SELECT asset_id FROM assets ORDER BY created_at DESC, asset_id ASC").fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取资产 ID 列表失败") from exc
+    return [str(row["asset_id"]) for row in rows]
+
+
 def count_embeddings_by_modality(conn: sqlite3.Connection) -> dict[str, int]:
     try:
         rows = conn.execute("SELECT modality, COUNT(*) AS total FROM asset_embeddings GROUP BY modality").fetchall()

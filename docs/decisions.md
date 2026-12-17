@@ -319,3 +319,23 @@
   6. CLI 新增 `cubby upload`（申请上传 URL、经文件通道直传原文件与 preview/proxy 后调用 `create_asset`）、`cubby download`（调用 `get_download_url`，支持 `--variant/-o/--force`）、`cubby doctor`（检查 Python/依赖/写权限/配置/端口/模型，缺模型为 WARN 不失败，`--json` 可机读）；远程访问用 `--server/--token` 或配置，`cubby models pull` 留待阶段 4。
 - 原因：固定阶段 3 的服务与接口形状、降级边界和错误契约，供 Agent、CLI 与后续 Web UI 复用同一实现；Pillow 仅用于严格图片校验；向量路标避免阶段 3 误报可用。
 - 影响：阶段 4 实现编码、向量检索与模型拉取时须保持响应/错误兼容，并将 `pending` 真实化为 `ready|failed`、使 reindex 执行真实重建；阶段 5 Web UI 直接消费上述 REST 端点；接口、依赖或校验错误形状变化需同步文档并追加决策。
+
+## D-045 阶段 4 向量编码、检索与模型拉取落地约定
+- 日期：2026-12-17
+- 决策：
+  1. 运行时依赖新增 `numpy>=1.26`、`onnxruntime>=1.17`、`tokenizers>=0.15`（`verify.py` 允许清单已包含）；真实编码器懒加载，`onnxruntime`/`numpy`/`tokenizers` 任一缺失时模型判为不可用并在 `doctor` 给出 WARN，不阻断服务与标签/全文检索。`tokenizers` 兼容 0.x 的 `enable_truncation` 与 1.x 的 `Truncation + compile()` 两套 API。
+  2. 文本拼装按 docs/05 §1：字段顺序随媒体类型变化（`voice` 为 caption/transcript/description/tags/extra_keywords/attributes/category），字段配额 `caption 120`、`tags 100`、`extra_keywords 60`、`description 220`（voice 180）、`transcript 120`（voice 220）、`attributes 60`、`category 20`，总长 ≤500；`text_hash = sha256(model_name + "\n" + composed_text)`。图像向量源 key 为图片 `asset_key` 或视频 `preview_key`，`text_hash = sha256(model_name + "\n" + source_key)`；音频与语音不参与图像向量。
+  3. SQLite Schema 版本升为 2，新增 `vector_failures(asset_id, modality, model, text_hash, error, failed_at, PRIMARY KEY(asset_id, modality))`，资产删除级联清理；`asset_embeddings` 复用并保存 `model/dim/vec/text_hash`。读取缓存时校验 `model/hash/dim/长度/有限数值`，损坏抛 `STORAGE_ERROR`（不泄漏路径），重算接口可补齐缺失/失败/不匹配项。
+  4. 模型清单固定为 `Xenova/bge-small-zh-v1.5`（`model.onnx` + `tokenizer.json`）与 `Xenova/chinese-clip-vit-base-patch16`（`model_quantized.onnx`，或分体 `vision_model.onnx` + `text_model.onnx`，另需 `tokenizer.json` 与 `preprocessor_config.json`），下载源依次为 huggingface 与 hf-mirror，单源重试 2 次（间隔 0.5 秒）。`cubby models pull [text|image|all] [--from <目录>] [--home <运行根>]`：已有有效模型且无 `--from` 时跳过；`--from` 或在线拉取先写入临时目录并校验必需文件/JSON/ONNX（有 `onnxruntime` 用 `InferenceSession` 加载，否则用最小 ONNX protobuf 结构校验兜底），通过后备份并原子替换，失败保留旧模型；模型名必须是单层安全目录名，含路径分隔符或 `..` 拒绝。`cubby serve` 启动不自动联网下载。
+  5. 后台单线程向量 worker 使用队列任务 `scan`/`asset`，每任务独立连接；入库、更新后入队，失败写 `vector_failures` 不影响入库/更新；成功后按模态失效缓存。服务启动扫描全部资产补齐 `pending`/`failed`/模型或拼装文本变化/视频封面 key 变化项；资产更新仅当拼装文本变化才删 text 向量并清失败，仅当视频 `preview_key` 变化才删 image 向量，proxy 更新不重算；归档保留向量与失败记录，彻底删除清向量、失败记录并失效缓存。`vector_status` 判定顺序：模型不可用 → `unavailable`；已就绪 → `ready`；有失败记录 → `failed`；其余 → `pending`；音频的 image 恒为 `unavailable`。
+  6. 检索为四路召回：标签路（tags 全权 + extra_keywords 半权）、全文路（长词 FTS5 BM25 取反、短词 LIKE，再按词过滤）、文本语义路、视觉语义路（向量余弦仅保留正相似度，`ROUTE_K=200`），四路 RRF `K=60`、权重均为 1.0；硬过滤（状态/媒体类型/分类/标签/归属/批次/时长/权限）先于召回。重排特征权重固定为 `tag_coverage 0.24`、`text_sim 0.22`、`visual_sim 0.16`、`bm25_norm 0.14`、`field_exact 0.12`、`quality 0.05`、`freshness 0.04`、`usage 0.03`（总量可重新归一化，缺失特征按剩余可用特征权重归一化）；BM25 仅在全文路候选内 min-max 归一（全相等取 1.0）；排序默认分数降序、创建时间降序、asset_id 升序，空查询走过滤/分页列表。查询编码每请求每模态仅一次；语义路编码失败自动降级并追加 `visual: unavailable` 等 notes。
+  7. 治理与生命周期：`GET /api/health` 按真实模型与向量表统计 `pending_vectors`/`failed_vectors`/`coverage`；`POST /api/vector/reindex` 仅主机权限，先 reload 模型，双模型均不可用返回 503 `MODEL_UNAVAILABLE`，部分可用返回 200 并入队附 notes；`cubby serve` 退出时停止文件服务并关闭上下文停止 worker。
+  8. `scripts/eval_retrieval.py` 为独立评测脚本（不进入 `verify.py`）：在临时 home 上创建 22 条合成图片资产与 16 条 golden 查询，支持 `--models-from`、`--limit`、`--json`，输出 Recall@10、MRR 与逐查询明细；首次真实基线见 D-046。
+- 原因：固定阶段 4 的模型交付/校验、向量状态机、四路融合权重、失败重试与缓存一致性边界，保证假编码器测试与真实 ONNX 模型行为一致，并让 Agent 通过 notes/hint 了解降级与补齐方式。
+- 影响：D-044 第 3 条中阶段 3 的 `pending` 路标与“仅标签+全文”行为由本阶段真实实现取代（响应结构保持兼容）；阶段 5 Web UI 直接消费真实向量状态与健康度；调整检索权重或模型清单前须先跑评测并追加决策。
+
+## D-046 阶段 4 真实模型首次检索评测基线
+- 日期：2026-12-17
+- 决策：首次真实模型评测使用 `bge-small-zh-v1.5`（`model.onnx`）与 `chinese-clip-vit-b16`（`model_quantized.onnx`），运行环境为 Python 3.13.16、onnxruntime 1.32.0、tokenizers 0.23.3、numpy 2.5.5、Pillow 13.0.0（评测脚本通过临时 home 的模型目录运行，不修改旧仓库数据）。自包含 golden 集合含 22 条合成图片资产（Pillow 绘制纯色背景与简单图形，覆盖猫、海边、音乐、雨天、自然、城市、静物、科技等主题）与 16 条中文查询，四路检索全部启用。首次结果：22 条资产 text/image 向量各 22 条就绪、0 失败；`Recall@10 = 1.0000`，`MRR = 1.0000`，全部 16 条查询首个命中名次均为 1，总耗时 5.71 秒；无降级 notes。
+- 原因：建立真实模型端到端可复现基线，验证编码、向量缓存、四路召回与重排链路在真实 ONNX 会话下可用；该集合为小规模自造集合且图像语义较简单，满分存在上限效应，主要用于后续权重/模型调优的回归对比，不代表真实业务库绝对精度。
+- 影响：后续调整检索权重、拼装配额或升级模型时需重跑 `scripts/eval_retrieval.py` 并记录对比；真实模型依赖的机器需安装 `onnxruntime`（当前开发验证环境为 Python 3.15 暂无对应 wheel，自动测试使用假编码器，真实评测在 Python 3.13 环境完成）。

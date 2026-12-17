@@ -11,7 +11,7 @@ from pathlib import Path
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _PRAGMAS = (
     "PRAGMA journal_mode=WAL",
     "PRAGMA foreign_keys=ON",
@@ -72,7 +72,19 @@ class Migration:
     statements: tuple[str, ...]
 
 
-MIGRATIONS: tuple[Migration, ...] = (Migration(1, _SCHEMA_STATEMENTS),)
+_VECTOR_FAILURES_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE TABLE IF NOT EXISTS vector_failures (asset_id TEXT NOT NULL REFERENCES assets(asset_id) "
+        "ON DELETE CASCADE, modality TEXT NOT NULL CHECK (modality IN ('text','image')), model TEXT NOT NULL, "
+        "text_hash TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', failed_at TEXT NOT NULL, "
+        "PRIMARY KEY (asset_id, modality))"
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (
+    Migration(1, _SCHEMA_STATEMENTS),
+    Migration(2, _VECTOR_FAILURES_STATEMENTS),
+)
 
 
 def utc_now_iso() -> str:

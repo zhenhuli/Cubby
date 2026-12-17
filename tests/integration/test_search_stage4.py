@@ -1,0 +1,321 @@
+"""阶段 4 集成测试：四路召回、RRF 重排、match_reason 与降级（docs/05 §3）。"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from cubby_library.embedding.provider import EncoderSet
+from tests.fake_encoders import FakeImageEncoder, FakeTextEncoder
+from tests.helpers import (
+    create_audio,
+    create_image,
+    create_video,
+    harness,
+    image_bytes,
+    make_home,
+    tool_ok,
+)
+
+FloatArray = NDArray[np.float32]
+
+
+class QueryCountingText:
+    def __init__(self) -> None:
+        self.inner = FakeTextEncoder()
+        self.model_name = self.inner.model_name
+        self.query_calls = 0
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        self.query_calls += 1
+        return self.inner.encode_texts(texts)
+
+
+class QueryCountingImage:
+    def __init__(self) -> None:
+        self.inner = FakeImageEncoder()
+        self.model_name = self.inner.model_name
+        self.text_calls = 0
+        self.image_calls = 0
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        self.text_calls += 1
+        return self.inner.encode_texts(texts)
+
+    def encode_images(self, images: Sequence[Any]) -> FloatArray:
+        self.image_calls += 1
+        return self.inner.encode_images(images)
+
+
+def _seed_library(main: Any, files: Any, ctx: Any) -> dict[str, dict[str, Any]]:
+    cat = create_image(
+        main,
+        files,
+        data=image_bytes(color=(220, 40, 40)),
+        caption="窗台上的橘猫",
+        tags=["室内", "暖光", "治愈"],
+        extra_keywords=["懒猫"],
+        attributes={"主体": "猫"},
+    )["asset"]
+    blue = create_image(
+        main,
+        files,
+        data=image_bytes(color=(40, 60, 220)),
+        caption="海报主视觉",
+        tags=["设计", "平面", "商业"],
+        extra_keywords=["海报"],
+        attributes={"用途": "宣传"},
+    )["asset"]
+    sea = create_video(
+        main,
+        files,
+        preview_bytes=image_bytes("JPEG", color=(40, 200, 80)),
+        caption="海边日落短片",
+        tags=["海边", "日落", "风景"],
+        extra_keywords=["晚霞"],
+        attributes={"景别": "全景"},
+    )["asset"]
+    rain = create_audio(
+        main,
+        files,
+        "sfx",
+        caption="雨声白噪音",
+        tags=["雨声", "自然", "助眠"],
+        extra_keywords=["白噪音"],
+        attributes={"场景": "睡眠"},
+    )["asset"]
+    assert ctx.services.vectors.wait_idle(5.0)
+    return {"cat": cat, "blue": blue, "sea": sea, "rain": rain}
+
+
+def test_four_routes_match_reason_and_status(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
+        assets = _seed_library(main, files, ctx)
+
+        text_hit = tool_ok(main, "search_assets", {"query": "喵星人"})
+        assert text_hit["total"] == 1 and text_hit["notes"] == []
+        item = text_hit["items"][0]
+        assert item["asset_id"] == assets["cat"]["asset_id"]
+        assert item["match_reason"]["routes"] == ["text"]
+        assert item["match_reason"]["text_sim"] == 1.0
+        assert item["match_reason"]["visual_sim"] is None
+        assert item["vector_status"] == {"text": "ready", "image": "ready"}
+
+        audio_semantic = tool_ok(main, "search_assets", {"query": "雨滴"})
+        assert audio_semantic["total"] == 1
+        audio_item = audio_semantic["items"][0]
+        assert audio_item["asset_id"] == assets["rain"]["asset_id"]
+        assert audio_item["match_reason"]["routes"] == ["text"]
+        assert audio_item["vector_status"] == {"text": "ready", "image": "unavailable"}
+
+        visual_blue = tool_ok(main, "search_assets", {"query": "蓝色"})
+        assert visual_blue["total"] == 1
+        blue_item = visual_blue["items"][0]
+        assert blue_item["asset_id"] == assets["blue"]["asset_id"]
+        assert blue_item["match_reason"]["routes"] == ["visual"]
+        assert blue_item["match_reason"]["visual_sim"] == 1.0
+        assert blue_item["match_reason"]["text_sim"] is None
+
+        visual_green = tool_ok(main, "search_assets", {"query": "绿色"})
+        assert visual_green["total"] == 1
+        assert visual_green["items"][0]["asset_id"] == assets["sea"]["asset_id"]
+        assert visual_green["items"][0]["match_reason"]["routes"] == ["visual"]
+
+        tag_fulltext = tool_ok(main, "search_assets", {"query": "海边日落"})
+        assert tag_fulltext["total"] >= 1
+        sea_item = next(item for item in tag_fulltext["items"] if item["asset_id"] == assets["sea"]["asset_id"])
+        routes = sea_item["match_reason"]["routes"]
+        assert "tag" in routes and "fulltext" in routes
+        assert "海边" in sea_item["match_reason"]["tags"]
+        assert sea_item["match_reason"]["fulltext_terms"]
+        assert sea_item["match_reason"]["exact"] == "caption"
+
+        exact = tool_ok(main, "search_assets", {"query": "海报主视觉"})
+        exact_item = next(item for item in exact["items"] if item["asset_id"] == assets["blue"]["asset_id"])
+        assert exact_item["match_reason"]["exact"] == "caption"
+        assert "fulltext" in exact_item["match_reason"]["routes"]
+
+        filtered = tool_ok(
+            main,
+            "search_assets",
+            {"query": "喵星人", "media_type": "audio"},
+        )
+        assert filtered["total"] == 0 and filtered["zero_hit"] is True
+        assert filtered["notes"] == []
+        assert "未找到匹配" in filtered["hint"]
+
+        by_tag = tool_ok(
+            main,
+            "search_assets",
+            {"query": "海报主视觉", "media_type": "image", "tags": ["设计"]},
+        )
+        assert by_tag["total"] == 1 and by_tag["items"][0]["asset_id"] == assets["blue"]["asset_id"]
+
+
+def test_fulltext_unique_term_and_archived_semantic_keep_vectors(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
+        assets = _seed_library(main, files, ctx)
+        unique = create_image(
+            main,
+            files,
+            data=image_bytes(color=(230, 200, 50)),
+            caption="静物画面",
+            description="独特全文关键词：琥珀色玻璃瓶放在木桌上，旁有一盏旧台灯，画面安静。",
+            tags=["静物", "桌面", "复古"],
+            extra_keywords=["瓶罐"],
+            attributes={"构图": "居中"},
+        )["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        result = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶"})
+        assert result["total"] >= 1
+        unique_item = next(item for item in result["items"] if item["asset_id"] == unique["asset_id"])
+        assert "fulltext" in unique_item["match_reason"]["routes"]
+        assert "琥珀色玻璃瓶" in unique_item["match_reason"]["fulltext_terms"]
+
+        tool_ok(main, "archive_asset", {"asset_id": assets["cat"]["asset_id"]})
+        active = tool_ok(main, "search_assets", {"query": "喵星人"})
+        assert all(item["asset_id"] != assets["cat"]["asset_id"] for item in active["items"])
+        archived = tool_ok(main, "search_assets", {"query": "喵星人", "status": "archived"})
+        assert archived["total"] == 1 and archived["items"][0]["asset_id"] == assets["cat"]["asset_id"]
+        assert archived["items"][0]["vector_status"]["text"] == "ready"
+
+
+def test_rerank_exact_and_usage_features_and_query_encoding_once(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    text_encoder = QueryCountingText()
+    image_encoder = QueryCountingImage()
+    with harness(home, encoders=EncoderSet(text_encoder, image_encoder)) as (ctx, main, files):
+        exact = create_image(
+            main,
+            files,
+            data=image_bytes(color=(210, 120, 60)),
+            caption="琥珀色玻璃瓶",
+            tags=["排名", "测试", "素材"],
+            extra_keywords=[],
+            attributes={"主体": "玻璃瓶"},
+        )["asset"]
+        partial = create_image(
+            main,
+            files,
+            data=image_bytes(color=(130, 170, 90)),
+            caption="桌面静物画面",
+            description="画面中有琥珀色玻璃瓶和旧台灯作为背景元素，光线柔和自然。",
+            tags=["排名", "测试", "素材"],
+            extra_keywords=[],
+            attributes={"主体": "玻璃瓶"},
+        )["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        ranks = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶", "tags": ["排名"]})
+        ordered_ids = [item["asset_id"] for item in ranks["items"]]
+        assert ordered_ids.index(exact["asset_id"]) < ordered_ids.index(partial["asset_id"])
+        assert (
+            next(i for i in ranks["items"] if i["asset_id"] == exact["asset_id"])["match_reason"]["exact"] == "caption"
+        )
+
+        download_twice = tool_ok(main, "get_download_url", {"asset_id": exact["asset_id"]})
+        assert download_twice["download_url"]
+        tool_ok(main, "get_download_url", {"asset_id": exact["asset_id"]})
+        boosted = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶", "tags": ["排名"]})
+        assert boosted["items"][0]["asset_id"] == exact["asset_id"]
+
+        before_text = text_encoder.query_calls
+        before_image = image_encoder.text_calls
+        multiple = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶"})
+        assert multiple["total"] >= 1
+        assert text_encoder.query_calls == before_text + 1
+        assert image_encoder.text_calls == before_image + 1
+
+        page = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶", "tags": ["排名"], "limit": 1, "offset": 0})
+        assert len(page["items"]) == 1 and page["total"] == 2
+        second = tool_ok(main, "search_assets", {"query": "琥珀色玻璃瓶", "tags": ["排名"], "limit": 1, "offset": 1})
+        assert len(second["items"]) == 1 and second["items"][0]["asset_id"] != page["items"][0]["asset_id"]
+        sorted_asc = tool_ok(
+            main, "search_assets", {"query": "琥珀色玻璃瓶", "tags": ["排名"], "sort": "created_at_asc"}
+        )
+        assert [i["created_at"] for i in sorted_asc["items"]] == sorted(i["created_at"] for i in sorted_asc["items"])
+
+
+class _BrokenQueryEncoder:
+    model_name = "chinese-clip-vit-b16"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        raise RuntimeError("query tower failed")
+
+    def encode_images(self, images: Sequence[Any]) -> FloatArray:
+        return FakeImageEncoder().encode_images(images)
+
+
+def test_visual_only_model_and_degraded_query_encoder(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(None, FakeImageEncoder())) as (ctx, main, files):
+        blue = create_image(
+            main,
+            files,
+            data=image_bytes(color=(40, 60, 220)),
+            caption="海报主视觉",
+            tags=["设计", "平面", "商业"],
+            extra_keywords=["海报"],
+            attributes={"用途": "宣传"},
+        )["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        fetched = tool_ok(main, "get_asset", {"asset_id": blue["asset_id"]})
+        assert fetched["vector_status"] == {"text": "unavailable", "image": "ready"}
+        visual = tool_ok(main, "search_assets", {"query": "蓝色"})
+        assert visual["total"] == 1 and visual["notes"] == ["vector: unavailable"]
+        assert "部分语义检索不可用" in visual["hint"]
+        assert visual["items"][0]["match_reason"]["routes"] == ["visual"]
+        health = main.get("/api/health").json()
+        assert health["retrieval"]["text_model"]["available"] is False
+        assert health["retrieval"]["image_model"]["available"] is True
+
+    broken_home = make_home(tmp_path / "broken")
+    with harness(broken_home, encoders=EncoderSet(None, _BrokenQueryEncoder())) as (ctx, main, files):
+        create_image(
+            main,
+            files,
+            data=image_bytes(color=(40, 60, 220)),
+            caption="海报主视觉",
+            tags=["设计", "平面", "商业"],
+            extra_keywords=["海报"],
+            attributes={"用途": "宣传"},
+        )
+        assert ctx.services.vectors.wait_idle(5.0)
+        degraded = tool_ok(main, "search_assets", {"query": "海报主视觉"})
+        assert "visual: unavailable" in degraded["notes"] and "vector: unavailable" in degraded["notes"]
+        assert degraded["total"] >= 1
+        assert "向量模型当前不可用" in degraded["hint"]
+        assert all("visual" not in item["match_reason"]["routes"] for item in degraded["items"])
+
+    missing = make_home(tmp_path / "missing")
+    with harness(missing, encoders=EncoderSet(FakeTextEncoder(), None)) as (ctx, main, files):
+        cat = create_image(main, files, caption="窗台上的橘猫", tags=["室内", "暖光", "治愈"])["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        result = tool_ok(main, "search_assets", {"query": "喵星人"})
+        assert result["total"] == 1 and result["items"][0]["asset_id"] == cat["asset_id"]
+        assert result["notes"] == ["visual: unavailable"]
+        health = main.get("/api/health").json()
+        assert health["retrieval"]["image_model"]["available"] is False
+        assert health["retrieval"]["coverage"]["image"]["ready"] == 0
+
+
+def test_search_does_not_use_raw_sql_outside_storage(tmp_path: Path) -> None:
+    """结构红线由 check_structure 守卫；此处补充运行期语义：无查询时 notes 为空。"""
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
+        create_audio(main, files, "bgm", caption="轻音乐")["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        listed = tool_ok(main, "search_assets", {"limit": 10})
+        assert listed["total"] == 1 and listed["notes"] == []
+        assert listed["items"][0]["match_reason"]["routes"] == []
+        connection = sqlite3.connect(home / "data" / "library.db")
+        try:
+            assert connection.execute("SELECT COUNT(*) FROM asset_embeddings").fetchone()[0] == 1
+        finally:
+            connection.close()

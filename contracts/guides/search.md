@@ -20,7 +20,7 @@
 - **空查询列表**：只传过滤条件与分页（`query` 省略或为空）时，不走向量/全文/标签检索，直接按 `created_at` 倒序返回列表；`tag` 过滤走精确匹配。适合巡检翻页与筛选栏。
 - **标签查询**：`tags=["海边", "日落"]` 精确命中同时具备这些标签的资产；或直接把分类词写进自然语言（如“海边日落空镜”），标签路会命中 `tags` 与 `extra_keywords`。
 - **全文查询**：输入 3 字及以上中文/英文词时走 FTS5 trigram 全文检索（覆盖 `caption`、`description`、`tags`、`extra_keywords`、`attributes`、`transcript`）；短词（<3 字）自动降级为 `caption/tags/extra_keywords/attributes` 的 `LIKE` 匹配。
-- **自然语言问句**：如“适合做片尾的温暖日落空镜”，可同时命中标签路与全文路；向量模型就绪后可叠加语义路。
+- **自然语言问句**：如“适合做片尾的温暖日落空镜”，会同时参与四路召回：标签路（tags/extra_keywords）、全文路（FTS5/短词 LIKE）、文本语义路（bge-small-zh-v1.5，基于拼装文本向量）与视觉语义路（Chinese-CLIP，基于图片原图或视频封面向量）。四路按 RRF K=60 融合后，再按标签覆盖、文本/视觉相似度、BM25、字段精确命中、质量、新鲜度与用量重排；缺失特征会按剩余可用特征重新归一化权重。模型不可用时对应语义路自动跳过，并在 `notes` 给出降级说明。
 
 ## 3. 结果解读
 
@@ -28,12 +28,13 @@
 
 - `items`：每条是完整资产字段（同 `asset.json`）加 `match_reason` 与 `vector_status`；
 - `total` / `limit` / `offset`：总命中数与分页信息；
-- `match_reason`：`routes` 命中路线数组（如 `["tag", "fulltext"]`）、命中的 `tags`、`keywords`、`fulltext_terms`，以及 `exact` 精确命中类型（`caption` / `extra_keywords` / `attributes` / `null`）；
-- `notes`：降级说明；模型不可用时包含 `vector: unavailable` 与 `visual: unavailable`；
+- `match_reason`：`routes` 命中路线数组（取值 `tag` / `fulltext` / `text` / `visual`，如 `["tag", "fulltext", "text"]`）、命中的 `tags`、`keywords`、`fulltext_terms`、语义路 `text_sim`/`visual_sim`（未命中该路时为 `null`），以及 `exact` 精确命中类型（`caption` / `extra_keywords` / `attributes` / `null`）；
+- `notes`：降级说明；文本语义不可用包含 `vector: unavailable`，视觉语义不可用包含 `visual: unavailable`（可能同时出现）；两条都存在时 `hint` 会说明仅使用标签与全文检索并提示运行 `cubby models pull` 补齐；
 - `zero_hit`：`total=0` 时为 `true`；
 - `hint`：零命中时提示放宽过滤条件或换关键词；有降级时说明当前检索路与补齐模型命令。
+- 每条资产的 `vector_status` 为 `text`/`image` 的 `pending|ready|failed|unavailable`：`pending` 表示等待后台编码，`failed` 表示编码失败（可由 `/api/vector/reindex` 重试），`unavailable` 表示模型不可用或该媒体不参与图像向量（如音频的 image 恒为 unavailable）。
 
-零命中排查顺序：确认 `status`（归档资产需显式传 `archived`）、`tags` 是否全量 AND 过严、`duration_min/max` 是否过滤掉无时长字段的图片、关键词是否为 <3 字短词或未出现在任何字段。
+零命中排查顺序：确认 `status`（归档资产需显式传 `archived`）、`tags` 是否全量 AND 过严、`duration_min/max` 是否过滤掉无时长字段的图片、关键词是否为 <3 字短词或未出现在任何字段；若 `notes` 提示模型不可用，可先 `cubby doctor` 检查并运行 `cubby models pull` 补齐模型。
 
 ## 4. 下载流程
 

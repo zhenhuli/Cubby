@@ -71,6 +71,17 @@ def _row_to_event(row: sqlite3.Row) -> UsageEvent:
     )
 
 
+def count_usage_by_asset(conn: sqlite3.Connection) -> dict[str, int]:
+    """统计每个资产的使用次数（用于重排 usage 特征）。"""
+    try:
+        rows = conn.execute(
+            "SELECT asset_id, COUNT(*) AS total FROM usage_events WHERE asset_id IS NOT NULL GROUP BY asset_id"
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise CubbyError("STORAGE_ERROR", "统计资产使用次数失败", hint="检查数据库状态") from exc
+    return {str(row["asset_id"]): int(row["total"]) for row in rows}
+
+
 def list_usage_events(conn: sqlite3.Connection, *, since: str | None = None) -> list[UsageEvent]:
     """按时间升序返回用量事件，可按起始时间过滤。"""
     params: list[object] = []

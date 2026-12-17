@@ -8,6 +8,7 @@ from pathlib import Path
 from cubby_library.auth.keys import load_or_create_secret
 from cubby_library.auth.tokens import TokenService
 from cubby_library.config import Config, load_config
+from cubby_library.embedding.provider import EncoderSet
 from cubby_library.runtime import ensure_home
 from cubby_library.services import LibraryServices, build_services
 from cubby_library.storage.db import migrate
@@ -25,8 +26,18 @@ class AppContext:
     token_service: TokenService
     services: LibraryServices
 
+    def close(self) -> None:
+        """停止后台向量 worker；可重复调用。"""
+        self.services.close()
 
-def build_context(home: Path, config: Config | None = None) -> AppContext:
+
+def build_context(
+    home: Path,
+    config: Config | None = None,
+    *,
+    encoders: EncoderSet | None = None,
+    start_worker: bool = True,
+) -> AppContext:
     """确保运行根目录、数据库与密钥就绪，供应用工厂复用。"""
     ensure_home(home)
     effective = config if config is not None else load_config(home)
@@ -47,5 +58,7 @@ def build_context(home: Path, config: Config | None = None) -> AppContext:
             db_path=db_path,
             objects_root=objects_root,
             session_key=session_key,
+            encoders=encoders,
+            start_worker=start_worker,
         ),
     )

@@ -214,10 +214,11 @@ def _update_asset_tool() -> dict[str, Any]:
 def _search_assets_tool() -> dict[str, Any]:
     return _tool(
         "search_assets",
-        "【权限：只读】检索/列表：空查询 + 过滤/分页即资产列表；非空查询走标签路与全文路融合排序"
-        "（语义路在模型可用后启用）。支持 query、media_type、category、tags、exclude_tags、status、owner、"
-        "batch_id、duration_min/max、limit、offset、sort；返回 items（每条含 match_reason）、total、limit、"
-        "offset、notes、zero_hit、hint。不写库（仅记录用量）。",
+        "【权限：只读】检索/列表：空查询 + 过滤/分页即资产列表；非空查询走标签、全文、文本语义、视觉语义"
+        "四路召回并按 RRF K=60 融合后加权重排（缺失特征按可用特征重新归一化）；模型不可用时自动降级并在"
+        " notes 标注 vector/visual unavailable。硬过滤先于召回。支持 query、media_type、category、tags、"
+        "exclude_tags、status、owner、batch_id、duration_min/max、limit、offset、sort；返回 items（每条含"
+        " match_reason 与 vector_status）、total、limit、offset、notes、zero_hit、hint。不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )
 

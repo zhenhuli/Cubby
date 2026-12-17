@@ -34,15 +34,17 @@ def _write_model(home: Path, name: str, files: dict[str, bytes]) -> None:
         (folder / filename).write_bytes(content)
 
 
-def test_models_availability_branches(tmp_path: Path) -> None:
+def test_models_availability_branches(tmp_path: Path, monkeypatch: Any) -> None:
     home = tmp_path / "home"
     (home / "config").mkdir(parents=True)
     config = _default_config()
+    monkeypatch.setattr("cubby_library.embedding.provider.missing_runtime_dependencies", lambda: [])
     assert inspect_models(home, config)["text"].reason.startswith("模型文件缺失")
     assert "model.onnx" in inspect_models(home, config)["text"].reason
     assert "vision_model.onnx" in inspect_models(home, config)["image"].reason
     _write_model(home, config.vector.text_model, {"model.onnx": b"x", "tokenizer.json": b"{}"})
-    assert "阶段 4" in inspect_models(home, config)["text"].reason
+    text_info = inspect_models(home, config)["text"]
+    assert text_info.available is True and text_info.reason == ""
     _write_model(
         home,
         config.vector.image_model,
@@ -51,7 +53,7 @@ def test_models_availability_branches(tmp_path: Path) -> None:
     image_info = inspect_models(home, config)["image"]
     assert "preprocessor_config.json" in image_info.reason
     _write_model(home, config.vector.image_model, {"preprocessor_config.json": b"{}"})
-    assert "阶段 4" in inspect_models(home, config)["image"].reason
+    assert inspect_models(home, config)["image"].available is True
     single_home = tmp_path / "single"
     _write_model(
         single_home,
@@ -62,7 +64,10 @@ def test_models_availability_branches(tmp_path: Path) -> None:
             "preprocessor_config.json": b"{}",
         },
     )
-    assert "阶段 4" in inspect_models(single_home, config)["image"].reason
+    assert inspect_models(single_home, config)["image"].available is True
+    monkeypatch.setattr("cubby_library.embedding.provider.missing_runtime_dependencies", lambda: ["onnxruntime"])
+    deps_info = inspect_models(home, config)["text"]
+    assert deps_info.available is False and "向量运行时依赖缺失" in deps_info.reason
     off_home = tmp_path / "off"
     (off_home / "config").mkdir(parents=True)
     (off_home / "config" / "cubby.json").write_text('{"vector": {"mode": "off"}}', encoding="utf-8")

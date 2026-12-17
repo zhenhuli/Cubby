@@ -328,6 +328,7 @@ def test_tampered_cookie_rejected(tmp_path: Path) -> None:
     original = lan.cookies.get("cubby_session")
     assert original is not None and "." in original
     segment, signature = original.split(".", 1)
+    lan.cookies.clear()
     lan.cookies.set("cubby_session", f"{segment}.{signature[:-1]}{'A' if signature[-1] != 'A' else 'B'}")
     tampered = lan.get("/api/tokens")
     assert tampered.status_code == 401

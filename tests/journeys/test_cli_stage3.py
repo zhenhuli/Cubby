@@ -73,6 +73,7 @@ def _servers(home: Path) -> Iterator[tuple[int, int]]:
     finally:
         main_server.stop()
         file_server.stop()
+        context.close()
 
 
 def _run(argv: list[str], capsys: Any) -> tuple[int, str, str]:

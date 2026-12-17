@@ -9,9 +9,9 @@ import sys
 from typing import Any
 
 from cubby_library.config import Config, load_config
+from cubby_library.embedding.provider import inspect_models, missing_runtime_dependencies
 from cubby_library.errors import CubbyError
 from cubby_library.runtime import ensure_home, resolve_home
-from cubby_library.services.vector_state import missing_image_files, missing_text_files
 
 
 def _check(name: str, status: str, detail: str) -> dict[str, str]:
@@ -69,16 +69,17 @@ def _models_check(home: Any, config: Config | None) -> list[dict[str, str]]:
     if config.vector.mode != "on":
         return [_check("模型文件", "WARN", "向量模式已关闭（vector.mode=off）")]
     checks: list[dict[str, str]] = []
+    infos = inspect_models(home, config)
     entries = (
-        ("文本模型", "text", config.vector.text_model, missing_text_files(home, config)),
-        ("图像模型", "image", config.vector.image_model, missing_image_files(home, config)),
+        ("文本模型", "text", config.vector.text_model, infos["text"]),
+        ("图像模型", "image", config.vector.image_model, infos["image"]),
     )
-    for label, kind, folder, missing in entries:
-        if missing:
-            detail = f"{folder} 缺少 {', '.join(missing)}；运行 cubby models pull {kind} 或加 --from <本地目录>"
-            checks.append(_check(label, "WARN", detail))
-        else:
+    for label, _kind, folder, info in entries:
+        if info.available:
             checks.append(_check(label, "PASS", f"{folder} 文件齐备"))
+        else:
+            detail = f"{folder}：{info.reason}；{info.hint}"
+            checks.append(_check(label, "WARN", detail))
     return checks
 
 
@@ -90,13 +91,23 @@ def _collect_checks(home: Any) -> list[dict[str, str]]:
             f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         )
     ]
-    required = ("jsonschema", "starlette", "uvicorn", "PIL")
+    required = ("jsonschema", "starlette", "uvicorn", "PIL", "numpy")
     missing = [name for name in required if importlib.util.find_spec(name) is None]
     checks.append(
         _check(
             "核心依赖",
             "PASS" if not missing else "FAIL",
-            "jsonschema/starlette/uvicorn/Pillow 可导入" if not missing else f"缺少：{', '.join(missing)}",
+            "jsonschema/starlette/uvicorn/Pillow/numpy 可导入" if not missing else f"缺少：{', '.join(missing)}",
+        )
+    )
+    vector_missing = missing_runtime_dependencies()
+    checks.append(
+        _check(
+            "向量运行时",
+            "PASS" if not vector_missing else "WARN",
+            "numpy/onnxruntime/tokenizers 可导入"
+            if not vector_missing
+            else f"缺少 {', '.join(vector_missing)}；语义检索不可用，执行 pip install onnxruntime tokenizers 后重启",
         )
     )
     try:

@@ -11,6 +11,9 @@ from typing import Any, cast
 
 from cubby_library.auth.principal import Principal, require_asset_owner, require_host, require_write
 from cubby_library.config import Config
+from cubby_library.embedding.compose import compose_text
+from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
+from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
 from cubby_library.services.asset_helpers import (
     asset_to_dict,
@@ -26,7 +29,6 @@ from cubby_library.services.media import (
     validate_proxy_object,
 )
 from cubby_library.services.variants import ResolvedVariant, resolve_variant
-from cubby_library.services.vector_state import VectorStates
 from cubby_library.storage.assets import (
     AssetRow,
     delete_asset_row,
@@ -44,6 +46,13 @@ from cubby_library.storage.assets import (
 )
 from cubby_library.storage.audit import record_audit
 from cubby_library.storage.db import connect, transaction, utc_now_iso
+from cubby_library.storage.embeddings import (
+    VectorPresence,
+    clear_asset_failures,
+    clear_failure,
+    delete_embedding,
+    load_asset_presence,
+)
 from cubby_library.storage.objects import ObjectStore
 from cubby_library.storage.usage import record_usage
 from cubby_library.validation import (
@@ -74,12 +83,21 @@ def _inline_invalid(field: str, code: str, message: str, hint: str) -> CubbyErro
 class AssetService:
     """资产主链路服务；数据库使用短连接与显式事务。"""
 
-    def __init__(self, *, home: Path, config: Config, db_path: Path, objects_root: Path) -> None:
+    def __init__(
+        self,
+        *,
+        home: Path,
+        config: Config,
+        db_path: Path,
+        objects_root: Path,
+        runtime: VectorRuntime,
+    ) -> None:
         self.home = home
         self.config = config
         self.db_path = db_path
         self.objects = ObjectStore(objects_root)
-        self.vectors = VectorStates(home, config)
+        self.runtime = runtime
+        self.vectors = VectorStates(home, config, provider=runtime.provider)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -89,10 +107,40 @@ class AssetService:
         finally:
             conn.close()
 
+    def _presence(self, conn: sqlite3.Connection, asset_id: str) -> VectorPresence:
+        return load_asset_presence(
+            conn,
+            asset_id,
+            text_model=text_model_name(self.config),
+            image_model=image_model_name(self.config),
+        )
+
+    def _status_from_presence(self, row: AssetRow, presence: VectorPresence) -> dict[str, str]:
+        has_text, has_image, text_failed, image_failed = presence.flags(row.asset_id)
+        return self.vectors.status_for(
+            row.media_type,
+            has_text=has_text,
+            has_image=has_image,
+            text_failed=text_failed,
+            image_failed=image_failed,
+        )
+
     def _asset_payload(self, conn: sqlite3.Connection, row: AssetRow) -> dict[str, Any]:
         tags = get_asset_tags(conn, row.asset_id)
-        status = self.vectors.status_for(row.media_type)
+        status = self._status_from_presence(row, self._presence(conn, row.asset_id))
         return asset_to_dict(row, tags, status)
+
+    @staticmethod
+    def _compose_values(row: AssetRow) -> dict[str, Any]:
+        return {
+            "media_type": row.media_type,
+            "category": row.category,
+            "caption": row.caption,
+            "description": row.description,
+            "extra_keywords": row.extra_keywords,
+            "attributes": row.attributes,
+            "transcript": row.transcript,
+        }
 
     def _require_row(self, conn: sqlite3.Connection, asset_id: str) -> AssetRow:
         row = get_asset_row(conn, asset_id)
@@ -301,6 +349,7 @@ class AssetService:
             tags = list(cast(list[str], normalized["tags"]))
             assert created is not None
             created_asset = asset_to_dict(created, tags, self.vectors.status_for(created.media_type))
+            self.runtime.enqueue(created.asset_id)
             return create_response(created_asset)
 
     def _validate_category_transcript(self, media_type: str, values: Mapping[str, Any], touched: set[str]) -> None:
@@ -406,36 +455,65 @@ class AssetService:
             archived_at=row.archived_at,
         )
 
+    def _invalidate_for_update(
+        self,
+        conn: sqlite3.Connection,
+        row: AssetRow,
+        updated: AssetRow,
+        existing_tags: list[str],
+        tags: list[str],
+    ) -> list[str]:
+        invalidated: list[str] = []
+        if compose_text(self._compose_values(row), existing_tags) != compose_text(self._compose_values(updated), tags):
+            delete_embedding(conn, row.asset_id, "text")
+            clear_failure(conn, row.asset_id, "text")
+            invalidated.append("text")
+        if row.media_type == "video" and row.preview_key != updated.preview_key:
+            delete_embedding(conn, row.asset_id, "image")
+            clear_failure(conn, row.asset_id, "image")
+            invalidated.append("image")
+        return invalidated
+
     def update_asset(self, principal: Principal, asset_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
-        with self._connection() as conn, transaction(conn):
-            row = self._require_row(conn, asset_id)
-            require_asset_owner(principal, row.owner)
-            existing_tags = get_asset_tags(conn, asset_id)
-            patch = validate_asset_patch(payload, self.config.validation, existing_tags=existing_tags)
-            if_revision = patch.pop("if_revision", None)
-            if if_revision is not None and if_revision != row.revision:
-                raise _revision_conflict(row.revision)
-            if not patch:
-                return self._asset_payload(conn, row)
-            values, tags = self._merged_values(row, patch, existing_tags)
-            changes = self._changed_fields(row, values, existing_tags, tags)
-            if not changes:
-                return self._asset_payload(conn, row)
-            updated = self._row_with_values(row, values, utc_now_iso())
-            if not update_asset_row(conn, updated):
-                raise CubbyError("NOT_FOUND", "资产不存在", details={"asset_id": asset_id})
-            if "tags" in changes:
-                replace_asset_tags(conn, asset_id, tags)
-            rebuild_fts_row(conn, updated, tags)
-            record_audit(
-                conn,
-                actor=principal.actor,
-                action="asset.update",
-                asset_id=asset_id,
-                detail=update_audit_detail(changes),
-            )
-            status = self.vectors.status_for(updated.media_type)
-            return asset_to_dict(updated, tags, status)
+        invalidated: list[str] = []
+        result: dict[str, Any] | None = None
+        with self._connection() as conn:
+            with transaction(conn):
+                row = self._require_row(conn, asset_id)
+                require_asset_owner(principal, row.owner)
+                existing_tags = get_asset_tags(conn, asset_id)
+                patch = validate_asset_patch(payload, self.config.validation, existing_tags=existing_tags)
+                if_revision = patch.pop("if_revision", None)
+                if if_revision is not None and if_revision != row.revision:
+                    raise _revision_conflict(row.revision)
+                if not patch:
+                    return self._asset_payload(conn, row)
+                values, tags = self._merged_values(row, patch, existing_tags)
+                changes = self._changed_fields(row, values, existing_tags, tags)
+                if not changes:
+                    return self._asset_payload(conn, row)
+                updated = self._row_with_values(row, values, utc_now_iso())
+                if not update_asset_row(conn, updated):
+                    raise CubbyError("NOT_FOUND", "资产不存在", details={"asset_id": asset_id})
+                if "tags" in changes:
+                    replace_asset_tags(conn, asset_id, tags)
+                rebuild_fts_row(conn, updated, tags)
+                record_audit(
+                    conn,
+                    actor=principal.actor,
+                    action="asset.update",
+                    asset_id=asset_id,
+                    detail=update_audit_detail(changes),
+                )
+                invalidated = self._invalidate_for_update(conn, row, updated, existing_tags, tags)
+                status = self._status_from_presence(updated, self._presence(conn, asset_id))
+                result = asset_to_dict(updated, tags, status)
+            if invalidated:
+                for modality in invalidated:
+                    self.runtime.invalidate(modality)
+                self.runtime.enqueue(asset_id)
+        assert result is not None
+        return result
 
     def archive_asset(self, principal: Principal, asset_id: str) -> dict[str, Any]:
         with self._connection() as conn, transaction(conn):
@@ -485,6 +563,7 @@ class AssetService:
                 _inline_invalid("status", "invalid", "彻底删除前必须先归档资产", "先调用 archive_asset")
             delete_fts_row(conn, asset_id)
             delete_asset_row(conn, asset_id)
+            clear_asset_failures(conn, asset_id)
             record_audit(
                 conn,
                 actor=principal.actor,
@@ -497,6 +576,7 @@ class AssetService:
                     "file_hash": row.file_hash,
                 },
             )
+        self.runtime.invalidate()
         keys = [key for key in dict.fromkeys([row.asset_key, row.preview_key, row.proxy_key]) if key]
         warnings: list[str] = []
         deleted: list[str] = []

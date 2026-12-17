@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from PIL import Image
 from starlette.testclient import TestClient
 
+from cubby_library.embedding.provider import EncoderSet
 from cubby_library.interfaces.context import AppContext, build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
@@ -53,8 +54,15 @@ def make_home(tmp_path: Path, config: dict[str, Any] | None = None) -> Path:
 
 
 @contextmanager
-def harness(home: Path, host: str = "127.0.0.1", context: AppContext | None = None) -> Iterator[Any]:
-    ctx = context if context is not None else build_context(home)
+def harness(
+    home: Path,
+    host: str = "127.0.0.1",
+    context: AppContext | None = None,
+    *,
+    encoders: EncoderSet | None = None,
+    start_worker: bool = True,
+) -> Iterator[Any]:
+    ctx = context if context is not None else build_context(home, encoders=encoders, start_worker=start_worker)
     main_app = create_app(context=ctx)
     file_app = create_file_app(context=ctx)
     main_client = TestClient(main_app, client=(host, 50000))
@@ -64,6 +72,7 @@ def harness(home: Path, host: str = "127.0.0.1", context: AppContext | None = No
     finally:
         main_client.close()
         file_client.close()
+        ctx.close()
 
 
 def mcp_result(

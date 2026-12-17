@@ -13,11 +13,12 @@ from typing import Any
 
 from cubby_library.auth.principal import Principal, require_host
 from cubby_library.config import Config
+from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
+from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
-from cubby_library.services.vector_state import inspect_models
-from cubby_library.storage.assets import count_embeddings_by_modality
 from cubby_library.storage.audit import AuditEntry, count_audit, list_audit, record_audit
 from cubby_library.storage.db import connect, transaction, utc_now_iso
+from cubby_library.storage.embeddings import VectorPresence, load_presence
 from cubby_library.storage.usage import list_usage_events
 from cubby_library.validation import (
     load_vocabulary,
@@ -113,23 +114,25 @@ def _retrieval_report(
     config: Config,
     models: Mapping[str, Any],
     stats: Mapping[str, Any],
-    embeddings: Mapping[str, int],
+    presence: VectorPresence,
 ) -> dict[str, Any]:
     total = int(stats["total_assets"])
     by_media = stats["by_media_type"]
     text_info = models["text"]
     image_info = models["image"]
-    text_ready = min(int(embeddings.get("text", 0)), total)
+    text_ready = min(len(presence.ready_text), total)
     image_eligible = int(by_media["image"]) + int(by_media["video"])
-    image_ready = min(int(embeddings.get("image", 0)), image_eligible)
-    pending_text = 0 if not text_info.available else max(0, total - text_ready)
-    pending_image = 0 if not image_info.available else max(0, image_eligible - image_ready)
+    image_ready = min(len(presence.ready_image), image_eligible)
+    failed_text = len(presence.failed_text) if text_info.available else 0
+    failed_image = len(presence.failed_image) if image_info.available else 0
+    pending_text = 0 if not text_info.available else max(0, total - text_ready - failed_text)
+    pending_image = 0 if not image_info.available else max(0, image_eligible - image_ready - failed_image)
     return {
         "vector_mode": config.vector.mode,
         "text_model": text_info.to_dict(),
         "image_model": image_info.to_dict(),
         "pending_vectors": {"text": pending_text, "image": pending_image},
-        "failed_vectors": {"text": 0, "image": 0},
+        "failed_vectors": {"text": failed_text, "image": failed_image},
         "coverage": {
             "text": {"ready": text_ready, "total": total},
             "image": {"ready": image_ready, "total": image_eligible},
@@ -185,11 +188,22 @@ def _audit_to_dict(entry: AuditEntry) -> dict[str, Any]:
 class GovernanceService:
     """健康度/标签/词表/审计/用量/向量重算入口。"""
 
-    def __init__(self, *, home: Path, config: Config, db_path: Path, objects_root: Path) -> None:
+    def __init__(
+        self,
+        *,
+        home: Path,
+        config: Config,
+        db_path: Path,
+        objects_root: Path,
+        runtime: VectorRuntime,
+    ) -> None:
         self.home = home
         self.config = config
         self.db_path = db_path
         self.objects_root = objects_root
+        self.runtime = runtime
+        self.provider = runtime.provider
+        self.vectors = VectorStates(home, config, provider=self.provider)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -258,12 +272,12 @@ class GovernanceService:
         return True, ""
 
     def health(self) -> dict[str, Any]:
-        models = inspect_models(self.home, self.config)
+        models = self.provider.model_infos()
         issues: list[str] = []
         with self._connection() as conn:
             stats = _scan_assets(conn, issues)
             tags = _tag_stats(conn, issues)
-            embeddings = self._embedding_counts(conn, issues)
+            presence = self._load_presence(conn, issues)
             self._check_fts(conn, issues)
         vocab_configured, vocab_hint = self._vocabulary_status()
         overall = dict(stats)
@@ -278,17 +292,22 @@ class GovernanceService:
         return {
             "generated_at": utc_now_iso(),
             "overall": overall,
-            "retrieval": _retrieval_report(self.config, models, stats, embeddings),
+            "retrieval": _retrieval_report(self.config, models, stats, presence),
             "integrity": integrity,
             "tags": tags,
         }
 
-    def _embedding_counts(self, conn: sqlite3.Connection, issues: list[str]) -> dict[str, int]:
+    def _load_presence(self, conn: sqlite3.Connection, issues: list[str]) -> VectorPresence:
         try:
-            return count_embeddings_by_modality(conn)
+            return load_presence(
+                conn,
+                text_model=text_model_name(self.config),
+                image_model=image_model_name(self.config),
+            )
         except CubbyError:
             issues.append("向量统计读取失败")
-            return {}
+            empty: frozenset[str] = frozenset()
+            return VectorPresence(empty, empty, empty, empty)
 
     def _check_fts(self, conn: sqlite3.Connection, issues: list[str]) -> None:
         try:
@@ -329,10 +348,26 @@ class GovernanceService:
 
     def reindex(self, principal: Principal) -> dict[str, Any]:
         require_host(principal)
-        models = inspect_models(self.home, self.config)
-        raise CubbyError(
-            "MODEL_UNAVAILABLE",
-            "向量模型不可用，无法重算",
-            hint="先运行 cubby models pull text/image 拉取模型",
-            details={"models": {kind: info.to_dict() for kind, info in models.items()}},
-        )
+        self.provider.reload()
+        models = self.provider.model_infos()
+        text_info = models["text"]
+        image_info = models["image"]
+        if not text_info.available and not image_info.available:
+            raise CubbyError(
+                "MODEL_UNAVAILABLE",
+                "向量模型不可用，无法重算",
+                hint="先运行 cubby models pull text/image 拉取模型",
+                details={"models": {kind: info.to_dict() for kind, info in models.items()}},
+            )
+        self.runtime.enqueue_all()
+        notes: list[str] = []
+        if not text_info.available:
+            notes.append("vector: unavailable")
+        if not image_info.available:
+            notes.append("visual: unavailable")
+        return {
+            "ok": True,
+            "enqueued": True,
+            "models": {kind: info.to_dict() for kind, info in models.items()},
+            "notes": notes,
+        }

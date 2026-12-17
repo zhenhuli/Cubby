@@ -1,4 +1,4 @@
-"""Cubby 命令行入口：serve / upload / download / doctor（docs/04 §3）。"""
+"""Cubby 命令行入口：serve / upload / download / doctor / models pull（docs/04 §3）。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from starlette.applications import Starlette
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.cli_doctor import run_doctor
+from cubby_library.interfaces.cli_models import run_models_pull
 from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
@@ -49,7 +50,17 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
     doctor.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
     doctor.add_argument("--json", action="store_true", help="输出 JSON 自检结果")
+    _add_models_parser(subparsers)
     return parser
+
+
+def _add_models_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    models = subparsers.add_parser("models", help="模型管理")
+    models_sub = models.add_subparsers(dest="models_command", required=True)
+    pull = models_sub.add_parser("pull", help="拉取文本/图像 ONNX 模型")
+    pull.add_argument("target", nargs="?", choices=["text", "image", "all"], default="all")
+    pull.add_argument("--from", dest="from_dir", default=None, help="从本地齐备模型目录复制")
+    pull.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
 
 
 def _add_upload_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -140,12 +151,15 @@ def run_serve(args: argparse.Namespace) -> int:
     context = build_context(home, effective)
     main_app = create_app(context=context)
     file_app = create_file_app(context=context)
-    handle = start_file_server(file_app, effective.server.host, effective.server.file_port)
-    _print_startup(effective.server.host, effective.server.port, effective.server.file_port)
+    handle: FileServerHandle | None = None
     try:
+        handle = start_file_server(file_app, effective.server.host, effective.server.file_port)
+        _print_startup(effective.server.host, effective.server.port, effective.server.file_port)
         run_main_server(main_app, effective.server.host, effective.server.port)
     finally:
-        handle.stop()
+        if handle is not None:
+            handle.stop()
+        context.close()
     return 0
 
 
@@ -162,6 +176,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_download(args)
         if args.command == "doctor":
             return run_doctor(args)
+        if args.command == "models":
+            return run_models_pull(args)
     except CubbyError as exc:
         hint = f"（{exc.hint}）" if exc.hint else ""
         label = "启动失败" if args.command == "serve" else "错误"
