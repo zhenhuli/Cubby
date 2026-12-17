@@ -156,6 +156,89 @@ def _contract_errors() -> list[str]:
             errors.append(f"{rel} 不是合法 JSON Schema：{exc.message}")
     if not (ROOT / "contracts" / "guides").is_dir():
         errors.append("缺少 contracts/guides/ 目录")
+    errors.extend(_guide_errors())
+    return errors
+
+
+_GUIDE_MARKERS: dict[str, tuple[str, ...]] = {
+    "ingest.md": (
+        "asset_key",
+        "media_type",
+        "category",
+        "caption",
+        "description",
+        "tags",
+        "extra_keywords",
+        "attributes",
+        "transcript",
+        "technical",
+        "preview_key",
+        "proxy_key",
+        "batch_id",
+        "file_hash",
+        "图片",
+        "视频",
+        "音频",
+        "bgm",
+        "voice",
+        "sfx",
+        "正例",
+        "反例",
+        "INVALID_ARGUMENT",
+        "details.errors",
+        "duplicate_archived",
+        "contract_hint",
+        "检索摘要",
+        "剪辑",
+        "无需再抽帧",
+        "get_contract",
+        "find_duplicate",
+        "get_upload_url",
+        "create_asset",
+        "get_asset",
+        "search_assets",
+        "词表",
+    ),
+    "search.md": (
+        "search_assets",
+        "match_reason",
+        "zero_hit",
+        "notes",
+        "get_download_url",
+        "空查询",
+        "分页",
+        "vector: unavailable",
+    ),
+    "inspect.md": (
+        "search_assets",
+        "get_asset",
+        "update_asset",
+        "revision",
+        "if_revision",
+        "REVISION_CONFLICT",
+        "archive_asset",
+        "delete_asset",
+        "confirm_asset_id",
+    ),
+}
+
+
+def _guide_errors() -> list[str]:
+    """检查面向 Agent 的三份指南存在且覆盖必填字段、媒体模板、正反例与错误恢复（docs/04 §2.1）。"""
+    errors: list[str] = []
+    guides_dir = ROOT / "contracts" / "guides"
+    for filename, markers in _GUIDE_MARKERS.items():
+        path = guides_dir / filename
+        if not path.is_file():
+            errors.append(f"contracts/guides/ 缺少指南：{filename}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        if len(text.strip()) < 400:
+            errors.append(f"contracts/guides/{filename} 内容过短")
+            continue
+        missing = [marker for marker in markers if marker not in text]
+        if missing:
+            errors.append(f"contracts/guides/{filename} 缺少要点：{', '.join(missing)}")
     return errors
 
 

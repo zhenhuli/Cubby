@@ -129,6 +129,18 @@ def _schema_error_items(error: ValidationError) -> list[dict[str, str]]:
     return [field_error(field, code, message, "按 details.errors 修正字段后重试")]
 
 
+def validate_payload_against_schema(schema: dict[str, Any], payload: object, *, guide: str = "ingest") -> None:
+    """用内存中的 Schema 对象校验 payload（MCP 工具入参复用契约 Schema）。"""
+    validator = Draft202012Validator(schema)
+    errors = sorted(validator.iter_errors(payload), key=lambda err: [str(part) for part in err.absolute_path])
+    if not errors:
+        return
+    field_errors: list[dict[str, str]] = []
+    for error in errors:
+        field_errors.extend(_schema_error_items(error))
+    raise_invalid(field_errors, guide=guide)
+
+
 def validate_schema(name: str, payload: object, *, schema_dir: str | None = None) -> None:
     """校验 payload；失败抛出统一 INVALID_ARGUMENT（details.errors）。"""
     schema = load_schema(name, schema_dir)

@@ -307,3 +307,15 @@
   7. `cubby serve` 同时启动主服务（主线程）与文件通道（后台线程、共享同一 `AppContext`），参数优先级保持 CLI > `CUBBY_*` > 配置文件 > 默认值，并校验端口范围与主/文件端口冲突；自动打开浏览器留待阶段 5 落地 Web UI 时接入（当前仅接受 `--no-browser`）。
 - 原因：阶段 2 的安全边界、密钥来源、签名格式与限流行为需要明确约定，便于阶段 3 的 MCP/REST 权限矩阵、上传/下载 URL 申请与文件通道复用同一实现；避免明文令牌与签名 URL 泄漏。
 - 影响：阶段 3 `get_upload_url`/`get_download_url` 直接调用 `auth.file_tokens.issue_file_token` 与 `compute_upload_max_bytes`，资源接口复用 `auth.authenticator.resolve_principal`、`auth.principal` 权限函数与统一错误处理器；阶段 5 接入浏览器自动打开与 Web UI 令牌管理页。
+
+## D-044 阶段 3 资产服务、MCP/REST 与 CLI 落地约定
+- 日期：2026-12-17
+- 决策：
+  1. `asset_create.json` 增加可选 `source_filename`（≤255），规范化后写入 `technical.source_filename`；`create_asset` 响应为 `{asset, duplicate, idempotent, notes, vector_status}`，`get_asset`/`update_asset`/`archive_asset`/`restore_asset` 返回资产对象；`delete_asset` 返回 `{ok, asset_id, deleted_objects, warnings}` 且只列出实际删除的对象。归档幂等；归档后重复上传返回已有归档资产并附 `duplicate_archived` note，同时清理未引用的新上传对象；更新用 `if_revision` 检测并发冲突返回 `REVISION_CONFLICT`；审计记录变更字段旧值摘要（≤40 字）。
+  2. 图片上传用 Pillow 解码校验，运行时新增依赖 `pillow>=10.0`；preview/proxy 按 purpose 校验 mime、存在性与媒体归属；JSON 列与数据库损坏抛 `STORAGE_ERROR`，错误对象不泄漏真实路径。REST `PUT /api/vocabulary` 校验失败转 `INVALID_ARGUMENT`（400），版本在现有基础上 +1；词表文件损坏仍为 `CONFIG_ERROR`。
+  3. 阶段 3 向量只提供路标：`vector_status` 为 `pending|unavailable`（模型文件齐全且模式非 off 时为 `pending` 并注明阶段 4 实现，否则 `unavailable` 并给原因）；搜索阶段 3 仅走标签路与 FTS5 trigram 全文路（RRF K=60），空查询走过滤/分页列表，响应附 `notes`、`zero_hit`、`hint`，并记录 `search` 用量；`POST /api/vector/reindex` 在模型不可用时返回 503 `MODEL_UNAVAILABLE`；健康度统计向量 `pending` 状态。
+  4. MCP 为 streamable-http 单端点 `/mcp`（仅 Bearer 认证，本机回环自动主人）：实现 `initialize`/`ping`/`tools/list`/`tools/call`，notification 返回 202，支持 batch 与按 `Accept` 返回 JSON/SSE；12 工具参数校验复用契约 Schema，错误统一 `{code,message,hint,details}` 并标 `isError:true`；`get_contract` 支持 `vocabulary|schemas|guides|all`（内容校验和取 sha256 前 12 位，词表用其版本）；指南落地 `contracts/guides/{ingest,search,inspect}.md`，`verify.py` 检查指南存在与要点，契约测试校验指南中的 `asset_create` 示例通过 Schema；字段校验错误 `details` 增加 `contract_hint` 指向 `get_contract`。
+  5. REST 落地 `/api/assets*`（列表/搜索/详情/更新/归档/恢复/彻底删除）、`/api/assets/{id}/media`（单段 Range 206/416，416 附 `Content-Range: bytes */size`）、`/api/health`、`/api/tags`、`/api/vocabulary`、`/api/audit`、`/api/usage`、`/api/vector/reindex`，权限按主人/只读/读写令牌与自有资产归属执行；错误结构与 MCP 一致。
+  6. CLI 新增 `cubby upload`（申请上传 URL、经文件通道直传原文件与 preview/proxy 后调用 `create_asset`）、`cubby download`（调用 `get_download_url`，支持 `--variant/-o/--force`）、`cubby doctor`（检查 Python/依赖/写权限/配置/端口/模型，缺模型为 WARN 不失败，`--json` 可机读）；远程访问用 `--server/--token` 或配置，`cubby models pull` 留待阶段 4。
+- 原因：固定阶段 3 的服务与接口形状、降级边界和错误契约，供 Agent、CLI 与后续 Web UI 复用同一实现；Pillow 仅用于严格图片校验；向量路标避免阶段 3 误报可用。
+- 影响：阶段 4 实现编码、向量检索与模型拉取时须保持响应/错误兼容，并将 `pending` 真实化为 `ready|failed`、使 reindex 执行真实重建；阶段 5 Web UI 直接消费上述 REST 端点；接口、依赖或校验错误形状变化需同步文档并追加决策。

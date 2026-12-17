@@ -9,6 +9,7 @@ from cubby_library.auth.keys import load_or_create_secret
 from cubby_library.auth.tokens import TokenService
 from cubby_library.config import Config, load_config
 from cubby_library.runtime import ensure_home
+from cubby_library.services import LibraryServices, build_services
 from cubby_library.storage.db import migrate
 
 
@@ -22,6 +23,7 @@ class AppContext:
     objects_root: Path
     session_key: bytes
     token_service: TokenService
+    services: LibraryServices
 
 
 def build_context(home: Path, config: Config | None = None) -> AppContext:
@@ -31,11 +33,19 @@ def build_context(home: Path, config: Config | None = None) -> AppContext:
     db_path = home / "data" / "library.db"
     migrate(db_path)
     session_key = load_or_create_secret(home)
+    objects_root = home / "data" / "objects"
     return AppContext(
         home=home,
         config=effective,
         db_path=db_path,
-        objects_root=home / "data" / "objects",
+        objects_root=objects_root,
         session_key=session_key,
         token_service=TokenService(db_path),
+        services=build_services(
+            home=home,
+            config=effective,
+            db_path=db_path,
+            objects_root=objects_root,
+            session_key=session_key,
+        ),
     )

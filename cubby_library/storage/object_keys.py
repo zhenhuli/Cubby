@@ -33,6 +33,22 @@ _DIR_BY_MEDIA = {"image": "images", "video": "videos", "audio": "audios"}
 _PURPOSE_KINDS = {"preview": "previews", "proxy": "proxies"}
 
 
+def mime_for_extension(ext: str) -> str:
+    """按扩展名反查白名单 mime；未知扩展名抛 UNSUPPORTED_MEDIA。"""
+    normalized = ext.strip().lower()
+    reverse = {extension: mime for mime, extension in _MIME_EXTENSIONS.items()}
+    try:
+        return reverse[normalized]
+    except KeyError as exc:
+        raise CubbyError("UNSUPPORTED_MEDIA", "不支持的文件扩展名", hint="使用契约白名单中的格式") from exc
+
+
+def mime_for_object_key(key: str) -> str:
+    """按对象 key 扩展名推导 mime；非法 key 抛 INVALID_ARGUMENT，未知扩展名抛 UNSUPPORTED_MEDIA。"""
+    validate_object_key(key)
+    return mime_for_extension(key.rsplit(".", 1)[-1])
+
+
 def media_type_for_mime(mime: str) -> str | None:
     """按 mime 前缀返回媒体类型；非白名单返回 None。"""
     normalized = mime.strip().lower()

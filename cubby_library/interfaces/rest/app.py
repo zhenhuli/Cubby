@@ -15,9 +15,28 @@ from cubby_library import APP_NAME, __version__
 from cubby_library.auth.rate_limit import LoginRateLimiter
 from cubby_library.config import Config
 from cubby_library.interfaces.context import AppContext, build_context
+from cubby_library.interfaces.mcp import mcp_endpoint
+from cubby_library.interfaces.rest.asset_routes import (
+    archive_asset_endpoint,
+    get_asset_endpoint,
+    list_assets_endpoint,
+    patch_asset_endpoint,
+    purge_asset_endpoint,
+    restore_asset_endpoint,
+)
 from cubby_library.interfaces.rest.auth_routes import config_info, login, logout
 from cubby_library.interfaces.rest.common import install_error_handlers
 from cubby_library.interfaces.rest.deps import RestState
+from cubby_library.interfaces.rest.governance_routes import (
+    api_health_endpoint,
+    audit_endpoint,
+    tags_endpoint,
+    usage_endpoint,
+    vector_reindex_endpoint,
+    vocabulary_get_endpoint,
+    vocabulary_put_endpoint,
+)
+from cubby_library.interfaces.rest.media_routes import media_endpoint
 from cubby_library.interfaces.rest.token_routes import (
     create_token_endpoint,
     delete_token_endpoint,
@@ -50,11 +69,26 @@ def _routes() -> list[Route]:
         Route("/api/config", config_info),
         Route("/api/login", login, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
+        Route("/mcp", mcp_endpoint, methods=["POST"]),
         Route("/api/tokens", list_tokens_endpoint, methods=["GET"]),
         Route("/api/tokens", create_token_endpoint, methods=["POST"]),
         Route("/api/tokens/{token_id}", update_token_endpoint, methods=["PATCH"]),
         Route("/api/tokens/{token_id}", delete_token_endpoint, methods=["DELETE"]),
         Route("/api/tokens/{token_id}/reset", reset_token_endpoint, methods=["POST"]),
+        Route("/api/assets", list_assets_endpoint, methods=["GET"]),
+        Route("/api/assets/{asset_id}", get_asset_endpoint, methods=["GET"]),
+        Route("/api/assets/{asset_id}", patch_asset_endpoint, methods=["PATCH"]),
+        Route("/api/assets/{asset_id}/media", media_endpoint, methods=["GET"]),
+        Route("/api/assets/{asset_id}/archive", archive_asset_endpoint, methods=["POST"]),
+        Route("/api/assets/{asset_id}/restore", restore_asset_endpoint, methods=["POST"]),
+        Route("/api/assets/{asset_id}/purge", purge_asset_endpoint, methods=["POST"]),
+        Route("/api/health", api_health_endpoint, methods=["GET"]),
+        Route("/api/tags", tags_endpoint, methods=["GET"]),
+        Route("/api/vocabulary", vocabulary_get_endpoint, methods=["GET"]),
+        Route("/api/vocabulary", vocabulary_put_endpoint, methods=["PUT"]),
+        Route("/api/audit", audit_endpoint, methods=["GET"]),
+        Route("/api/usage", usage_endpoint, methods=["GET"]),
+        Route("/api/vector/reindex", vector_reindex_endpoint, methods=["POST"]),
     ]
 
 

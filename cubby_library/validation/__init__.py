@@ -23,6 +23,7 @@ from cubby_library.validation.schemas import (
     SCHEMA_NAMES,
     default_schema_dir,
     load_schema,
+    validate_payload_against_schema,
     validate_schema,
 )
 from cubby_library.validation.vocabulary import (
@@ -54,6 +55,7 @@ __all__ = [
     "sanitize_source_filename",
     "validate_asset_create",
     "validate_asset_patch",
+    "validate_payload_against_schema",
     "validate_schema",
     "validate_vocabulary_data",
     "vocabulary_path",

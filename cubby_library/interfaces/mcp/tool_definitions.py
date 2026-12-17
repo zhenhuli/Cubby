@@ -1,0 +1,284 @@
+"""12 个 MCP 工具的自描述定义（名称、描述与入参 Schema，docs/04 §2）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from cubby_library.interfaces.mcp.descriptions import GUIDE_SUMMARIES
+from cubby_library.validation import load_schema
+
+TOOL_NAMES: tuple[str, ...] = (
+    "get_contract",
+    "library_health",
+    "find_duplicate",
+    "get_upload_url",
+    "get_download_url",
+    "create_asset",
+    "get_asset",
+    "update_asset",
+    "search_assets",
+    "archive_asset",
+    "restore_asset",
+    "delete_asset",
+)
+ASSET_ID_PATTERN = "^as_[0-9a-f]{12}$"
+_HASH_PATTERN = "^[0-9a-f]{64}$"
+_ASSET_KEY_PATTERN = "^(images|videos|audios)/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+_GUIDE_TEXT = "；".join(f"{name}: {summary}" for name, summary in GUIDE_SUMMARIES.items())
+
+
+def _contract_schema(name: str) -> dict[str, Any]:
+    schema = dict(load_schema(name))
+    schema.pop("$schema", None)
+    schema.pop("$id", None)
+    return schema
+
+
+def _tool(name: str, description: str, input_schema: dict[str, Any]) -> dict[str, Any]:
+    return {"name": name, "description": description, "inputSchema": input_schema}
+
+
+def _asset_id_schema(extra: dict[str, Any] | None = None, required: list[str] | None = None) -> dict[str, Any]:
+    properties: dict[str, Any] = {
+        "asset_id": {
+            "type": "string",
+            "pattern": ASSET_ID_PATTERN,
+            "description": "资产 ID（as_ + 12 位小写十六进制）",
+            "examples": ["as_0123456789ab"],
+        }
+    }
+    if extra:
+        properties.update(extra)
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or ["asset_id"],
+        "additionalProperties": False,
+    }
+
+
+def _get_contract_tool() -> dict[str, Any]:
+    return _tool(
+        "get_contract",
+        "【权限：只读】获取契约（词表、JSON Schema 与执行指南）；Agent 入库/查询前应先调用。"
+        f"section=vocabulary|schemas|guides|all（默认 all，all 仅返回指南名称与摘要以控制上下文）；"
+        f"names 可按名称限定 guides/schemas，指南：{_GUIDE_TEXT}。无副作用；参数非法返回 INVALID_ARGUMENT。",
+        {
+            "type": "object",
+            "properties": {
+                "section": {
+                    "type": "string",
+                    "enum": ["vocabulary", "schemas", "guides", "all"],
+                    "default": "all",
+                    "description": "取契约分段：词表 / Schema / 指南全文 / 全部（指南仅摘要）",
+                },
+                "names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "按名称限定 guides（ingest/search/inspect）或 schemas 文件名",
+                },
+            },
+            "additionalProperties": False,
+        },
+    )
+
+
+def _library_health_tool() -> dict[str, Any]:
+    return _tool(
+        "library_health",
+        "【权限：只读】只读健康度：资产总数与分类分布、对象存储占用、模型与向量状态、待补/失败数量、"
+        "是否配置词表与数据库/索引健康状态。不写库、不产生任务。",
+        {"type": "object", "properties": {}, "additionalProperties": False},
+    )
+
+
+def _find_duplicate_tool() -> dict[str, Any]:
+    return _tool(
+        "find_duplicate",
+        "【权限：只读】按 file_hash 或 asset_key 查重，返回命中资产（含 asset_id 与 status）与 notes"
+        "（命中归档资产时含 duplicate_archived）；不写库、不上传。file_hash 至少提供其一。",
+        {
+            "type": "object",
+            "properties": {
+                "file_hash": {
+                    "type": "string",
+                    "pattern": _HASH_PATTERN,
+                    "description": "文件 SHA-256（64 位小写十六进制）",
+                },
+                "asset_key": {
+                    "type": "string",
+                    "pattern": _ASSET_KEY_PATTERN,
+                    "description": "已上传的原对象 key（get_upload_url 返回）",
+                },
+            },
+            "additionalProperties": False,
+        },
+    )
+
+
+def _get_upload_url_tool() -> dict[str, Any]:
+    return _tool(
+        "get_upload_url",
+        "【权限：读写】申请 purpose=asset|preview|proxy 的限时（900 秒，单次使用）上传 URL 与对象 key；"
+        "需写权限令牌。申请后用 HTTP PUT upload_url 上传整文件（不支持分片）；"
+        "mime 必须在白名单内且与 purpose 匹配；超限返回 PAYLOAD_TOO_LARGE，非法 mime 返回 UNSUPPORTED_MEDIA。",
+        {
+            "type": "object",
+            "properties": {
+                "purpose": {
+                    "type": "string",
+                    "enum": ["asset", "preview", "proxy"],
+                    "description": "asset=原素材；preview=视频/音频封面图片；proxy=浏览器可播代理",
+                },
+                "mime": {
+                    "type": "string",
+                    "description": "文件 mime（如 image/png、video/mp4、audio/mpeg）",
+                    "examples": ["video/mp4"],
+                },
+                "size_bytes": {"type": "integer", "minimum": 0, "description": "声明文件字节数，用于生成上传大小上限"},
+                "file_name": {"type": "string", "maxLength": 255, "description": "可选原始文件名（仅建议名参考）"},
+            },
+            "required": ["purpose", "mime", "size_bytes"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def _get_download_url_tool() -> dict[str, Any]:
+    return _tool(
+        "get_download_url",
+        "【权限：只读】按 variant=original|preview|proxy 申请限时（900 秒，可重复使用）下载 URL；"
+        "需读权限。资产不存在或该变体不存在返回 NOT_FOUND；随后对 download_url 发 GET 获取文件。",
+        {
+            "type": "object",
+            "properties": {
+                "asset_id": {"type": "string", "pattern": ASSET_ID_PATTERN, "description": "资产 ID"},
+                "variant": {
+                    "type": "string",
+                    "enum": ["original", "preview", "proxy"],
+                    "default": "original",
+                    "description": "下载变体：原文件 / 预览封面 / 代理文件",
+                },
+            },
+            "required": ["asset_id"],
+            "additionalProperties": False,
+        },
+    )
+
+
+def _create_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "create_asset",
+        "【权限：读写】按 asset_create.json 严格校验并创建资产（写 FTS、审计与用量）；需写权限，"
+        "owner 由令牌名称自动写入。asset_key 必须来自 get_upload_url 且文件已上传；"
+        "库端复算 file_hash，重复内容返回既有资产（duplicate=true, idempotent=true；"
+        "归档资产 notes 含 duplicate_archived，不自动恢复）；视频必须提供 preview_key 与"
+        " technical{duration,width,height}；音频提供 category 与 technical{duration}，voice 还需 transcript；"
+        "图片不接受 technical/preview_key/proxy_key/transcript。字段错误返回 INVALID_ARGUMENT 与 details.errors。",
+        _contract_schema("asset_create.json"),
+    )
+
+
+def _get_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "get_asset",
+        "【权限：只读】返回单条资产完整字段（asset.json）与派生 vector_status"
+        "（text/image：pending|ready|failed|unavailable）；资产不存在返回 NOT_FOUND。",
+        _asset_id_schema(),
+    )
+
+
+def _update_asset_schema() -> dict[str, Any]:
+    base = _contract_schema("asset_update.json")
+    properties = dict(base.get("properties", {}))
+    properties["asset_id"] = {
+        "type": "string",
+        "pattern": ASSET_ID_PATTERN,
+        "description": "要修改的资产 ID",
+        "examples": ["as_0123456789ab"],
+    }
+    return {"type": "object", "properties": properties, "required": ["asset_id"], "additionalProperties": False}
+
+
+def _update_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "update_asset",
+        "【权限：读写（仅自己创建的资产，主机可改任意资产）】按 asset_update.json 修改可写字段"
+        "（category/caption/description/tags/extra_keywords/attributes/transcript/batch_id/preview_key/proxy_key），"
+        "支持 if_revision 乐观锁（冲突返回 REVISION_CONFLICT 与 details.current_revision）；"
+        "未知或不可变字段返回 INVALID_ARGUMENT；越权返回 FORBIDDEN（details.reason=not_owner/read_only）。",
+        _update_asset_schema(),
+    )
+
+
+def _search_assets_tool() -> dict[str, Any]:
+    return _tool(
+        "search_assets",
+        "【权限：只读】检索/列表：空查询 + 过滤/分页即资产列表；非空查询走标签路与全文路融合排序"
+        "（语义路在模型可用后启用）。支持 query、media_type、category、tags、exclude_tags、status、owner、"
+        "batch_id、duration_min/max、limit、offset、sort；返回 items（每条含 match_reason）、total、limit、"
+        "offset、notes、zero_hit、hint。不写库（仅记录用量）。",
+        _contract_schema("search_request.json"),
+    )
+
+
+def _archive_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "archive_asset",
+        "【权限：读写（仅自己创建的资产，主机可归档任意资产）】归档（软删除）：status=archived、记录 archived_at、"
+        "revision+1、写审计；对象与向量保留，默认不出现在列表/检索。不满足 owner 返回 FORBIDDEN"
+        "（details.reason=not_owner）。",
+        _asset_id_schema(),
+    )
+
+
+def _restore_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "restore_asset",
+        "【权限：读写（仅自己创建的资产，主机可恢复任意资产）】恢复归档资产为 active（清空 archived_at、revision+1、"
+        "写审计）；非归档资产返回 INVALID_ARGUMENT；越权返回 FORBIDDEN。",
+        _asset_id_schema(),
+    )
+
+
+def _delete_asset_tool() -> dict[str, Any]:
+    return _tool(
+        "delete_asset",
+        "【权限：仅主机主人（本机回环）】彻底删除已归档资产：必须提交 confirm_asset_id=asset_id 二次确认，"
+        "事务删除记录、标签、向量、FTS，提交后清理未被其他资产引用的对象文件（删除失败不阻断并返回 warnings），"
+        "不可恢复；未归档返回 INVALID_ARGUMENT；局域网令牌调用返回 FORBIDDEN（details.reason=host_only）。",
+        _asset_id_schema(
+            {
+                "confirm_asset_id": {
+                    "type": "string",
+                    "pattern": ASSET_ID_PATTERN,
+                    "description": "二次确认字段，必须等于 asset_id",
+                }
+            },
+            required=["asset_id", "confirm_asset_id"],
+        ),
+    )
+
+
+def tool_definitions() -> list[dict[str, Any]]:
+    return [
+        _get_contract_tool(),
+        _library_health_tool(),
+        _find_duplicate_tool(),
+        _get_upload_url_tool(),
+        _get_download_url_tool(),
+        _create_asset_tool(),
+        _get_asset_tool(),
+        _update_asset_tool(),
+        _search_assets_tool(),
+        _archive_asset_tool(),
+        _restore_asset_tool(),
+        _delete_asset_tool(),
+    ]
+
+
+def find_tool(name: str) -> dict[str, Any] | None:
+    for tool in tool_definitions():
+        if tool["name"] == name:
+            return tool
+    return None

@@ -1,4 +1,4 @@
-"""Cubby 命令行入口：当前提供 `serve`（主服务 8765 + 文件通道 8766）。"""
+"""Cubby 命令行入口：serve / upload / download / doctor（docs/04 §3）。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from starlette.applications import Starlette
 
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
+from cubby_library.interfaces.cli_doctor import run_doctor
+from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
@@ -42,7 +44,47 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
     serve.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
     serve.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
+    _add_upload_parser(subparsers)
+    _add_download_parser(subparsers)
+    doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
+    doctor.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    doctor.add_argument("--json", action="store_true", help="输出 JSON 自检结果")
     return parser
+
+
+def _add_upload_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    upload = subparsers.add_parser("upload", help="上传并入库一个素材")
+    upload.add_argument("file", help="待上传文件")
+    upload.add_argument("--media-type", dest="media_type", choices=["image", "video", "audio"], default=None)
+    upload.add_argument("--preview", default=None, help="视频必传封面图 / 音频可选封面图")
+    upload.add_argument("--proxy", default=None, help="可选浏览器可播代理文件")
+    upload.add_argument("--caption", required=True, help="一句话标题（2–120 字）")
+    upload.add_argument("--description", required=True, help="描述（20–4000 字）")
+    upload.add_argument("--tags", required=True, help="逗号分隔标签（必填）")
+    upload.add_argument("--extra-keywords", dest="extra_keywords", default="", help="逗号分隔补充关键词")
+    upload.add_argument("--attributes", action="append", default=[], help="k=v，可重复")
+    upload.add_argument("--category", default=None, help="视频 clip/raw；音频 bgm/voice/sfx")
+    upload.add_argument("--transcript-file", dest="transcript_file", default=None, help="逐字稿文本文件")
+    upload.add_argument("--duration", type=float, default=None, help="时长秒（视频/音频必传）")
+    upload.add_argument("--width", type=int, default=None, help="宽像素（视频必传）")
+    upload.add_argument("--height", type=int, default=None, help="高像素（视频必传）")
+    upload.add_argument("--batch-id", dest="batch_id", default=None, help="同批入库分组 ID")
+    upload.add_argument("--json", action="store_true", help="输出原始 JSON 响应")
+    upload.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
+    upload.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
+    upload.add_argument("--home", default=None, help="运行根目录（读取默认配置）")
+
+
+def _add_download_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    download = subparsers.add_parser("download", help="下载资产文件")
+    download.add_argument("asset_id", help="资产 ID")
+    download.add_argument("-o", "--output", default=None, help="目标文件路径")
+    download.add_argument("--variant", choices=["original", "preview", "proxy"], default="original")
+    download.add_argument("--force", action="store_true", help="目标文件已存在时覆盖")
+    download.add_argument("--json", action="store_true", help="输出 JSON 响应")
+    download.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
+    download.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
+    download.add_argument("--home", default=None, help="运行根目录（读取默认配置）")
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
@@ -114,8 +156,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "serve":
             return run_serve(args)
+        if args.command == "upload":
+            return run_upload(args)
+        if args.command == "download":
+            return run_download(args)
+        if args.command == "doctor":
+            return run_doctor(args)
     except CubbyError as exc:
         hint = f"（{exc.hint}）" if exc.hint else ""
-        print(f"启动失败：{exc.message}{hint}", file=sys.stderr)
+        label = "启动失败" if args.command == "serve" else "错误"
+        print(f"{label}：{exc.message}{hint}", file=sys.stderr)
         return 1
     return 1

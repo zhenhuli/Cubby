@@ -1,0 +1,323 @@
+"""资产主表、标签边表与 FTS 的 SQL 存取（docs/03 §4、§7）。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from typing import Any
+
+from cubby_library.errors import CubbyError
+from cubby_library.storage.db import utc_now_iso
+
+ASSET_COLUMNS = (
+    "asset_id, asset_key, file_hash, media_type, category, caption, description, "
+    "extra_keywords_json, attributes_json, transcript, technical_json, preview_key, proxy_key, "
+    "status, revision, owner, batch_id, created_at, updated_at, archived_at"
+)
+
+
+@dataclass(frozen=True)
+class AssetRow:
+    """assets 表一行的强类型表示；JSON 列已解析。"""
+
+    asset_id: str
+    asset_key: str
+    file_hash: str
+    media_type: str
+    category: str
+    caption: str
+    description: str
+    extra_keywords: list[str]
+    attributes: dict[str, Any]
+    transcript: str
+    technical: dict[str, Any]
+    preview_key: str | None
+    proxy_key: str | None
+    status: str
+    revision: int
+    owner: str
+    batch_id: str
+    created_at: str
+    updated_at: str
+    archived_at: str | None
+
+
+def _storage_error(message: str, hint: str = "检查数据库完整性") -> CubbyError:
+    return CubbyError("STORAGE_ERROR", message, hint=hint)
+
+
+def _parse_json_columns(row: sqlite3.Row) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
+    try:
+        extra = json.loads(str(row["extra_keywords_json"]))
+        attributes = json.loads(str(row["attributes_json"]))
+        technical = json.loads(str(row["technical_json"]))
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise _storage_error("资产 JSON 列损坏") from exc
+    if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
+        raise _storage_error("资产 extra_keywords_json 结构损坏")
+    if not isinstance(attributes, dict) or not isinstance(technical, dict):
+        raise _storage_error("资产 attributes/technical 结构损坏")
+    return [str(item) for item in extra], dict(attributes), dict(technical)
+
+
+def asset_row_from_row(row: sqlite3.Row) -> AssetRow:
+    """把 SQLite 行转换为 AssetRow；JSON 列损坏抛 STORAGE_ERROR。"""
+    extra, attributes, technical = _parse_json_columns(row)
+    raw_preview = row["preview_key"]
+    raw_proxy = row["proxy_key"]
+    raw_archived = row["archived_at"]
+    return AssetRow(
+        asset_id=str(row["asset_id"]),
+        asset_key=str(row["asset_key"]),
+        file_hash=str(row["file_hash"]),
+        media_type=str(row["media_type"]),
+        category=str(row["category"]),
+        caption=str(row["caption"]),
+        description=str(row["description"]),
+        extra_keywords=extra,
+        attributes=attributes,
+        transcript=str(row["transcript"]),
+        technical=technical,
+        preview_key=str(raw_preview) if raw_preview is not None else None,
+        proxy_key=str(raw_proxy) if raw_proxy is not None else None,
+        status=str(row["status"]),
+        revision=int(row["revision"]),
+        owner=str(row["owner"]),
+        batch_id=str(row["batch_id"]),
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        archived_at=str(raw_archived) if raw_archived is not None else None,
+    )
+
+
+def _fetch_one(conn: sqlite3.Connection, sql: str, params: tuple[object, ...]) -> AssetRow | None:
+    try:
+        row = conn.execute(sql, params).fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取资产失败") from exc
+    return asset_row_from_row(row) if row is not None else None
+
+
+def get_asset_row(conn: sqlite3.Connection, asset_id: str) -> AssetRow | None:
+    return _fetch_one(conn, f"SELECT {ASSET_COLUMNS} FROM assets WHERE asset_id=?", (asset_id,))
+
+
+def get_asset_by_hash(conn: sqlite3.Connection, file_hash: str) -> AssetRow | None:
+    return _fetch_one(conn, f"SELECT {ASSET_COLUMNS} FROM assets WHERE file_hash=?", (file_hash,))
+
+
+def get_asset_by_key(conn: sqlite3.Connection, asset_key: str) -> AssetRow | None:
+    return _fetch_one(conn, f"SELECT {ASSET_COLUMNS} FROM assets WHERE asset_key=?", (asset_key,))
+
+
+def get_asset_tags(conn: sqlite3.Connection, asset_id: str) -> list[str]:
+    try:
+        rows = conn.execute("SELECT tag FROM asset_tags WHERE asset_id=? ORDER BY rowid ASC", (asset_id,)).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取资产标签失败") from exc
+    return [str(row["tag"]) for row in rows]
+
+
+def _json_text(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def insert_asset_row(conn: sqlite3.Connection, row: AssetRow) -> None:
+    """插入资产主表行；唯一性冲突统一转为 CONFLICT。"""
+    sql = f"INSERT INTO assets({ASSET_COLUMNS}) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    params = (
+        row.asset_id,
+        row.asset_key,
+        row.file_hash,
+        row.media_type,
+        row.category,
+        row.caption,
+        row.description,
+        _json_text(row.extra_keywords),
+        _json_text(row.attributes),
+        row.transcript,
+        _json_text(row.technical),
+        row.preview_key,
+        row.proxy_key,
+        row.status,
+        row.revision,
+        row.owner,
+        row.batch_id,
+        row.created_at,
+        row.updated_at,
+        row.archived_at,
+    )
+    try:
+        conn.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        raise CubbyError("CONFLICT", "资产唯一字段冲突", hint="检查 file_hash/asset_key") from exc
+    except sqlite3.Error as exc:
+        raise _storage_error("写入资产失败") from exc
+
+
+def update_asset_row(conn: sqlite3.Connection, row: AssetRow) -> bool:
+    """更新可写列与状态/修订号；返回是否命中记录。"""
+    sql = (
+        "UPDATE assets SET category=?, caption=?, description=?, extra_keywords_json=?, attributes_json=?, "
+        "transcript=?, preview_key=?, proxy_key=?, status=?, revision=?, batch_id=?, updated_at=?, archived_at=? "
+        "WHERE asset_id=?"
+    )
+    params = (
+        row.category,
+        row.caption,
+        row.description,
+        _json_text(row.extra_keywords),
+        _json_text(row.attributes),
+        row.transcript,
+        row.preview_key,
+        row.proxy_key,
+        row.status,
+        row.revision,
+        row.batch_id,
+        row.updated_at,
+        row.archived_at,
+        row.asset_id,
+    )
+    try:
+        cursor = conn.execute(sql, params)
+    except sqlite3.Error as exc:
+        raise _storage_error("更新资产失败") from exc
+    return cursor.rowcount > 0
+
+
+def delete_asset_row(conn: sqlite3.Connection, asset_id: str) -> bool:
+    try:
+        cursor = conn.execute("DELETE FROM assets WHERE asset_id=?", (asset_id,))
+    except sqlite3.Error as exc:
+        raise _storage_error("删除资产失败") from exc
+    return cursor.rowcount > 0
+
+
+def replace_asset_tags(
+    conn: sqlite3.Connection,
+    asset_id: str,
+    tags: list[str],
+    *,
+    created_at: str | None = None,
+    origin: str = "manual",
+) -> None:
+    """重建标签边表（保序插入，便于按 rowid 还原标签顺序）。"""
+    stamp = created_at or utc_now_iso()
+    try:
+        conn.execute("DELETE FROM asset_tags WHERE asset_id=?", (asset_id,))
+        conn.executemany(
+            "INSERT INTO asset_tags(asset_id, tag, origin, created_at) VALUES(?, ?, ?, ?)",
+            [(asset_id, tag, origin, stamp) for tag in tags],
+        )
+    except sqlite3.Error as exc:
+        raise _storage_error("写入资产标签失败") from exc
+
+
+def delete_fts_row(conn: sqlite3.Connection, asset_id: str) -> None:
+    try:
+        conn.execute("DELETE FROM assets_fts WHERE asset_id=?", (asset_id,))
+    except sqlite3.Error as exc:
+        raise _storage_error("删除全文索引失败") from exc
+
+
+def _attributes_text(attributes: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for value in attributes.values():
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            parts.append("true" if value else "false")
+        else:
+            parts.append(str(value))
+    return " ".join(parts)
+
+
+def insert_fts_row(conn: sqlite3.Connection, row: AssetRow, tags: list[str]) -> None:
+    """写入 FTS 行：tags 列同时拼接标签与补充关键词，attributes_text 为属性值。"""
+    tag_text = " ".join([*tags, *row.extra_keywords])
+    try:
+        conn.execute(
+            "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, attributes_text) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (
+                row.asset_id,
+                row.caption,
+                row.description,
+                tag_text,
+                " ".join(row.extra_keywords),
+                row.transcript,
+                _attributes_text(row.attributes),
+            ),
+        )
+    except sqlite3.Error as exc:
+        raise _storage_error("写入全文索引失败") from exc
+
+
+def rebuild_fts_row(conn: sqlite3.Connection, row: AssetRow, tags: list[str]) -> None:
+    delete_fts_row(conn, row.asset_id)
+    insert_fts_row(conn, row, tags)
+
+
+def find_referencing_asset_id(conn: sqlite3.Connection, object_key: str) -> str | None:
+    """返回引用该对象 key 的任一资产 ID（asset/preview/proxy 三列）。"""
+    try:
+        row = conn.execute(
+            "SELECT asset_id FROM assets WHERE asset_key=? OR preview_key=? OR proxy_key=? LIMIT 1",
+            (object_key, object_key, object_key),
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("查询对象引用失败") from exc
+    return str(row["asset_id"]) if row is not None else None
+
+
+def list_assets_filtered(
+    conn: sqlite3.Connection,
+    *,
+    status: str,
+    media_type: str | None = None,
+    category: str | None = None,
+    owner: str | None = None,
+    batch_id: str | None = None,
+    include_tags: list[str] | None = None,
+    exclude_tags: list[str] | None = None,
+) -> list[AssetRow]:
+    """按硬过滤条件返回全部候选资产（按 created_at 倒序、asset_id 升序）。"""
+    conditions = ["status=?"]
+    params: list[object] = [status]
+    for column, value in (("media_type", media_type), ("category", category), ("owner", owner), ("batch_id", batch_id)):
+        if value is not None:
+            conditions.append(f"{column}=?")
+            params.append(value)
+    for tag in include_tags or []:
+        conditions.append("EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id=assets.asset_id AND t.tag=?)")
+        params.append(tag)
+    for tag in exclude_tags or []:
+        conditions.append("NOT EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id=assets.asset_id AND t.tag=?)")
+        params.append(tag)
+    sql = f"SELECT {ASSET_COLUMNS} FROM assets WHERE {' AND '.join(conditions)} ORDER BY created_at DESC, asset_id ASC"
+    try:
+        rows = conn.execute(sql, params).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("查询资产列表失败") from exc
+    return [asset_row_from_row(row) for row in rows]
+
+
+def load_tags_map(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """一次性读取全部资产标签（保序），供列表/搜索拼装响应。"""
+    try:
+        rows = conn.execute("SELECT asset_id, tag FROM asset_tags ORDER BY rowid ASC").fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取资产标签失败") from exc
+    tags: dict[str, list[str]] = {}
+    for row in rows:
+        tags.setdefault(str(row["asset_id"]), []).append(str(row["tag"]))
+    return tags
+
+
+def count_embeddings_by_modality(conn: sqlite3.Connection) -> dict[str, int]:
+    try:
+        rows = conn.execute("SELECT modality, COUNT(*) AS total FROM asset_embeddings GROUP BY modality").fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取向量统计失败") from exc
+    return {str(row["modality"]): int(row["total"]) for row in rows}

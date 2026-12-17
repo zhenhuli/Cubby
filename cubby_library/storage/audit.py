@@ -90,6 +90,22 @@ def _row_to_entry(row: sqlite3.Row) -> AuditEntry:
     )
 
 
+def _audit_filter(
+    header: str,
+    action: str | None,
+    asset_id: str | None,
+    actor: str | None,
+) -> tuple[str, list[object]]:
+    conditions: list[str] = []
+    params: list[object] = []
+    for column, value in (("action", action), ("asset_id", asset_id), ("actor", actor)):
+        if value is not None:
+            conditions.append(f"{column}=?")
+            params.append(value)
+    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    return f"{header}{where}", params
+
+
 def list_audit(
     conn: sqlite3.Connection,
     *,
@@ -104,17 +120,28 @@ def list_audit(
         raise CubbyError("INVALID_ARGUMENT", "limit 必须在 1–500 之间", details={"field": "limit", "code": "range"})
     if offset < 0:
         raise CubbyError("INVALID_ARGUMENT", "offset 不能为负数", details={"field": "offset", "code": "range"})
-    conditions: list[str] = []
-    params: list[object] = []
-    for column, value in (("action", action), ("asset_id", asset_id), ("actor", actor)):
-        if value is not None:
-            conditions.append(f"{column}=?")
-            params.append(value)
-    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    sql = f"SELECT id, ts, actor, action, asset_id, detail_json FROM audit_log{where} ORDER BY id DESC LIMIT ? OFFSET ?"
+    header = "SELECT id, ts, actor, action, asset_id, detail_json FROM audit_log"
+    sql, params = _audit_filter(header, action, asset_id, actor)
+    sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
     params.extend([limit, offset])
     try:
         rows = conn.execute(sql, params).fetchall()
     except sqlite3.Error as exc:
         raise CubbyError("STORAGE_ERROR", "读取审计日志失败", hint="检查数据库状态") from exc
     return [_row_to_entry(row) for row in rows]
+
+
+def count_audit(
+    conn: sqlite3.Connection,
+    *,
+    action: str | None = None,
+    asset_id: str | None = None,
+    actor: str | None = None,
+) -> int:
+    """统计符合条件的审计记录总数。"""
+    sql, params = _audit_filter("SELECT COUNT(*) AS total FROM audit_log", action, asset_id, actor)
+    try:
+        row = conn.execute(sql, params).fetchone()
+    except sqlite3.Error as exc:
+        raise CubbyError("STORAGE_ERROR", "统计审计日志失败", hint="检查数据库状态") from exc
+    return int(row["total"]) if row is not None else 0

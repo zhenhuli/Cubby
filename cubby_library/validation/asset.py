@@ -13,6 +13,7 @@ from cubby_library.validation.normalize import (
     normalize_keywords,
     normalize_tags,
     normalize_text,
+    sanitize_source_filename,
 )
 from cubby_library.validation.schemas import validate_schema
 
@@ -145,6 +146,11 @@ def _check_text_limits(
         errors.append(field_error("batch_id", "max_length", "batch_id 最多 64 字", "缩短批次标识"))
 
 
+def _normalize_source_filename(payload: Mapping[str, Any]) -> str:
+    raw = payload.get("source_filename")
+    return sanitize_source_filename(raw) if isinstance(raw, str) and raw.strip() else ""
+
+
 def _normalize_create_fields(
     payload: Mapping[str, Any], limits: ValidationLimits
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
@@ -177,6 +183,7 @@ def _normalize_create_fields(
         batch_id=batch_id,
     )
     technical = _check_technical(errors, media_type, payload.get("technical"))
+    source_filename = _normalize_source_filename(payload)
     normalized: dict[str, Any] = {
         "asset_key": str(payload["asset_key"]),
         "media_type": media_type,
@@ -192,6 +199,7 @@ def _normalize_create_fields(
         "proxy_key": proxy_key,
         "batch_id": batch_id,
     }
+    normalized.update({"source_filename": source_filename} if source_filename else {})
     return normalized, errors
 
 

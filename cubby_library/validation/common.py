@@ -18,6 +18,7 @@ def raise_invalid(errors: Sequence[dict[str, str]], *, guide: str = "ingest") ->
     details: dict[str, Any] = {"errors": list(errors)}
     if guide:
         details["guide"] = guide
+        details["contract_hint"] = f'调用 get_contract(section="guides", names=["{guide}"]) 获取 {guide} 指南与示例'
     raise CubbyError(
         "INVALID_ARGUMENT",
         "字段校验失败",
