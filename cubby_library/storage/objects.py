@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,12 +50,38 @@ def _ensure_within_limit(total: int, limit: int | None) -> int:
     return total
 
 
+def _resolve_limit(default_limit: int | None, max_bytes: int | None) -> int | None:
+    limit = default_limit if max_bytes is None else max_bytes
+    if limit is not None and limit < 0:
+        raise CubbyError("INVALID_ARGUMENT", "max_bytes 不能为负数")
+    return limit
+
+
 def _write_part(part: Path, chunks: Iterable[bytes], limit: int | None) -> tuple[int, str]:
     digest = hashlib.sha256()
     total = 0
     handle = _open_part(part)
     try:
         for chunk in chunks:
+            data = bytes(chunk)
+            total = _ensure_within_limit(total + len(data), limit)
+            handle.write(data)
+            digest.update(data)
+        handle.flush()
+    except OSError as exc:
+        raise _storage_error("对象写入失败") from exc
+    finally:
+        with suppress(OSError):
+            handle.close()
+    return total, digest.hexdigest()
+
+
+async def _write_part_async(part: Path, chunks: AsyncIterable[bytes], limit: int | None) -> tuple[int, str]:
+    digest = hashlib.sha256()
+    total = 0
+    handle = _open_part(part)
+    try:
+        async for chunk in chunks:
             data = bytes(chunk)
             total = _ensure_within_limit(total + len(data), limit)
             handle.write(data)
@@ -105,9 +131,7 @@ class ObjectStore:
         max_bytes: int | None = None,
     ) -> StoredObject:
         key = validate_object_key(object_key)
-        limit = self.max_bytes if max_bytes is None else max_bytes
-        if limit is not None and limit < 0:
-            raise CubbyError("INVALID_ARGUMENT", "max_bytes 不能为负数")
+        limit = _resolve_limit(self.max_bytes, max_bytes)
         path = self.path_for(key)
         part = path.with_name(f"{path.name}.part")
         try:
@@ -125,6 +149,40 @@ class ObjectStore:
         except Exception as exc:
             _cleanup_part(part)
             raise _storage_error("对象写入失败") from exc
+        return StoredObject(object_key=key, size_bytes=total, sha256=digest)
+
+    async def write_stream_async(
+        self,
+        object_key: str,
+        chunks: AsyncIterable[bytes],
+        *,
+        max_bytes: int | None = None,
+    ) -> StoredObject:
+        """异步流式写入：与同步版本同样先落 `.part`，失败/取消时清理半成品。"""
+        key = validate_object_key(object_key)
+        limit = _resolve_limit(self.max_bytes, max_bytes)
+        path = self.path_for(key)
+        part = path.with_name(f"{path.name}.part")
+        total = 0
+        digest = ""
+        renamed = False
+        try:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise _storage_error("对象写入失败") from exc
+            total, digest = await _write_part_async(part, chunks, limit)
+            if path.exists():
+                raise CubbyError("CONFLICT", "对象已存在", hint="重新申请上传地址")
+            os.replace(part, path)
+            renamed = True
+        except CubbyError:
+            raise
+        except OSError as exc:
+            raise _storage_error("对象写入失败") from exc
+        finally:
+            if not renamed:
+                _cleanup_part(part)
         return StoredObject(object_key=key, size_bytes=total, sha256=digest)
 
     def write_bytes(self, object_key: str, data: bytes, *, max_bytes: int | None = None) -> StoredObject:

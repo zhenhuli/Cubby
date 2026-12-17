@@ -138,6 +138,25 @@ def validate_proxy_key(key: str) -> str:
     return key
 
 
+def validate_object_for_mime(purpose: str, object_key: str, mime: str) -> str:
+    """校验 purpose/object_key/mime 组合一致（文件通道与上传签名共用），返回规范化 mime。"""
+    normalized = validate_mime_for_purpose(purpose, mime)
+    if purpose == "asset":
+        validate_asset_key(object_key, media_type_for_mime(normalized))
+    elif purpose == "preview":
+        validate_preview_key(object_key)
+    else:
+        validate_proxy_key(object_key)
+    actual_ext = object_key.rsplit(".", 1)[-1]
+    if actual_ext != extension_for_mime(normalized):
+        raise CubbyError(
+            "UNSUPPORTED_MEDIA",
+            "对象扩展名与 mime 不一致",
+            hint="重新申请上传地址以获取受支持的对象 key",
+        )
+    return normalized
+
+
 def object_path(objects_root: Path, key: str) -> Path:
     """将 key 解析为 objects 目录内安全路径，防止穿越与符号链接逃逸。"""
     validate_object_key(key)

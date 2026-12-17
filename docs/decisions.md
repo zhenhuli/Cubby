@@ -294,3 +294,16 @@
   4. 审计 `record_audit` / `list_audit` 在调用方连接上读写（可参与调用方事务），`detail_json` 损坏读取时报 `STORAGE_ERROR`。
 - 原因：为阶段 1 的契约形状与存储基础建立可追溯约定，后续鉴权、资产服务与接口层复用同一份 Schema、校验与存储实现。
 - 影响：阶段 2–3 直接复用这些 Schema、`ObjectStore`、`record_audit` 与迁移/备份能力；后续调整分页上限、排序枚举或响应字段须先修改契约并追加决策。
+
+## D-043 阶段 2 鉴权、令牌与文件通道落地约定
+- 日期：2026-12-17
+- 决策：
+  1. 令牌存 `api_tokens` 表，明文格式 `cb_` + 32 字节 URL-safe 随机串；查询校验逐条常量时间比较。令牌名称规范化后 1–64 字且禁止保留名「本机」，避免读写令牌与主机主人资产归属混淆；创建需显式提交 `permission=read|write`。令牌管理接口 `/api/tokens*` 仅本机回环可用，明文仅在该组接口返回，写审计 `token.create/update/reset/delete` 只记 token_id、名称、权限与变更摘要，不记录 secret。
+  2. 密钥统一由 `config/session-secret.txt` 自动生成（首启创建、缺失重生成、过短/为空 `CONFIG_ERROR`）；通过 HMAC-SHA256 标签派生两份独立子密钥，分别用于 `cubby_session` Cookie 与 8766 文件通道签名，避免跨通道复用同一密钥。
+  3. 会话 Cookie `cubby_session` 载荷为 `{token_id, exp}`（HMAC-SHA256 签名，7 天，HttpOnly、SameSite=Lax、Path=/）；每次请求按库内令牌状态、名称与权限解析主体，停用/删除/降权/改名立即生效。局域网 `/api/*` 的 Bearer 优先于 Cookie；回环 `127.0.0.1`/`::1`/`::ffff:127.0.0.1` 免令牌为主人（`/mcp` 的仅 Bearer 能力由同一解析器 `allow_cookie=False` 提供）。
+  4. 登录限流按来源 IP 进程内滑动窗口：60 秒内失败 5 次后后续尝试返回 `RATE_LIMITED`（状态 429，附 `Retry-After` 与 `details.retry_after`），成功登录清零；限流检查先于令牌校验。
+  5. 8766 文件通道独立 Starlette 应用：`/health` 公开；`PUT /upload/<token>` 与 `GET /download/<token>` 只认 `<b64url(payload)>.<b64url(hmac)>` 限时令牌（TTL 900 秒，载荷 `{purpose, object_key, mime, max_bytes, exp, jti, op}`），写前统一校验 purpose/object_key/mime 与扩展名一致；上传令牌单次使用（进程内 jti 登记表按过期时间清理，重启后旧令牌最多 900 秒内有效）、失败/超限/超时/断连均删除 `.part` 半成品；流式写入同时检查大小上限与过期（含等待分块超时）；下载令牌可重复使用至过期，缺失对象返回 `NOT_FOUND`。文件通道关闭 uvicorn 访问日志，避免路径中的签名令牌进入日志。
+  6. REST 鉴权与文件通道统一错误处理器，错误对象不返回堆栈与真实路径；JSON 请求体按 `storage.max_json_body_kb` 流式限长。公开端点 `/`、`/health`、`/api/config`（仅返回名称、标题、版本与是否主人）、`/api/login`、`/api/logout`。
+  7. `cubby serve` 同时启动主服务（主线程）与文件通道（后台线程、共享同一 `AppContext`），参数优先级保持 CLI > `CUBBY_*` > 配置文件 > 默认值，并校验端口范围与主/文件端口冲突；自动打开浏览器留待阶段 5 落地 Web UI 时接入（当前仅接受 `--no-browser`）。
+- 原因：阶段 2 的安全边界、密钥来源、签名格式与限流行为需要明确约定，便于阶段 3 的 MCP/REST 权限矩阵、上传/下载 URL 申请与文件通道复用同一实现；避免明文令牌与签名 URL 泄漏。
+- 影响：阶段 3 `get_upload_url`/`get_download_url` 直接调用 `auth.file_tokens.issue_file_token` 与 `compute_upload_max_bytes`，资源接口复用 `auth.authenticator.resolve_principal`、`auth.principal` 权限函数与统一错误处理器；阶段 5 接入浏览器自动打开与 Web UI 令牌管理页。

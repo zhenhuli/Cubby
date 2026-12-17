@@ -1,0 +1,68 @@
+"""公开端点与登录会话：/api/config、/api/login、/api/logout（docs/04 §4）。"""
+
+from __future__ import annotations
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from cubby_library import APP_NAME, __version__
+from cubby_library.auth.keys import cookie_signing_key
+from cubby_library.auth.principal import is_loopback_host
+from cubby_library.auth.session import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    issue_session_cookie,
+)
+from cubby_library.errors import CubbyError
+from cubby_library.interfaces.rest.common import client_ip, read_json_object
+from cubby_library.interfaces.rest.deps import get_rest_state, json_body_limit
+from cubby_library.validation.common import field_error, raise_invalid
+
+APP_TITLE = "Cubby 素材小屋"
+
+
+def config_payload(*, is_host: bool) -> dict[str, object]:
+    """公开配置只返回基础信息，不泄漏真实路径、密钥或令牌。"""
+    return {"name": APP_NAME, "title": APP_TITLE, "version": __version__, "is_host": is_host}
+
+
+async def config_info(request: Request) -> JSONResponse:
+    return JSONResponse(config_payload(is_host=is_loopback_host(client_ip(request))))
+
+
+def _unauthorized_login() -> CubbyError:
+    return CubbyError("UNAUTHORIZED", "令牌无效或已停用", hint="检查令牌是否正确或联系主机主人")
+
+
+async def login(request: Request) -> JSONResponse:
+    state = get_rest_state(request)
+    ip = client_ip(request)
+    now = state.now()
+    state.rate_limiter.check_allowed(ip, now)
+    payload = await read_json_object(request, json_body_limit(state))
+    raw_token = payload.get("token")
+    if not isinstance(raw_token, str) or not raw_token.strip():
+        raise_invalid([field_error("token", "required", "缺少令牌", "提供访问令牌字符串")], guide="")
+    record = state.context.token_service.authenticate_secret(raw_token.strip())
+    if record is None:
+        state.rate_limiter.record_failure(ip, now)
+        raise _unauthorized_login()
+    state.rate_limiter.record_success(ip)
+    cookie_key = cookie_signing_key(state.context.session_key)
+    cookie_value = issue_session_cookie(cookie_key, record.token_id, now=now)
+    response = JSONResponse({"ok": True, "name": record.name, "permission": record.permission, "is_host": False})
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=cookie_value,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+async def logout(_request: Request) -> JSONResponse:
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
+    return response

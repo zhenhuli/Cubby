@@ -1,7 +1,9 @@
-"""最小 Starlette 应用骨架：阶段 0 提供 `/health` 与静态首页。"""
+"""主服务 Starlette 应用（8765）：健康检查、静态首页、会话与令牌管理。"""
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -10,6 +12,20 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from cubby_library import APP_NAME, __version__
+from cubby_library.auth.rate_limit import LoginRateLimiter
+from cubby_library.config import Config
+from cubby_library.interfaces.context import AppContext, build_context
+from cubby_library.interfaces.rest.auth_routes import config_info, login, logout
+from cubby_library.interfaces.rest.common import install_error_handlers
+from cubby_library.interfaces.rest.deps import RestState
+from cubby_library.interfaces.rest.token_routes import (
+    create_token_endpoint,
+    delete_token_endpoint,
+    list_tokens_endpoint,
+    reset_token_endpoint,
+    update_token_endpoint,
+)
+from cubby_library.runtime import resolve_home
 
 _INDEX_HTML = Path(__file__).resolve().parents[2] / "static" / "index.html"
 
@@ -27,6 +43,37 @@ async def index(_request: Request) -> HTMLResponse:
     return HTMLResponse(_INDEX_HTML.read_text(encoding="utf-8"))
 
 
-def create_app() -> Starlette:
-    """创建主服务应用（8765 端口）。"""
-    return Starlette(routes=[Route("/health", health), Route("/", index)])
+def _routes() -> list[Route]:
+    return [
+        Route("/health", health),
+        Route("/", index),
+        Route("/api/config", config_info),
+        Route("/api/login", login, methods=["POST"]),
+        Route("/api/logout", logout, methods=["POST"]),
+        Route("/api/tokens", list_tokens_endpoint, methods=["GET"]),
+        Route("/api/tokens", create_token_endpoint, methods=["POST"]),
+        Route("/api/tokens/{token_id}", update_token_endpoint, methods=["PATCH"]),
+        Route("/api/tokens/{token_id}", delete_token_endpoint, methods=["DELETE"]),
+        Route("/api/tokens/{token_id}/reset", reset_token_endpoint, methods=["POST"]),
+    ]
+
+
+def create_app(
+    home: Path | None = None,
+    *,
+    config: Config | None = None,
+    context: AppContext | None = None,
+    clock: Callable[[], float] | None = None,
+    rate_limiter: LoginRateLimiter | None = None,
+) -> Starlette:
+    """创建主服务应用；可传入共享 context（CLI 与文件通道复用同一运行根）。"""
+    ctx = context if context is not None else build_context(home if home is not None else resolve_home(), config)
+    state = RestState(
+        context=ctx,
+        clock=clock if clock is not None else time.time,
+        rate_limiter=rate_limiter if rate_limiter is not None else LoginRateLimiter(),
+    )
+    app = Starlette(routes=_routes())
+    app.state.cubby = state
+    install_error_handlers(app)
+    return app
