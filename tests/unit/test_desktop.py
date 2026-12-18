@@ -1,9 +1,8 @@
-"""桌面模式单元测试：浏览器发现、应用窗口参数、单实例探测、消息框与生命周期。"""
+"""桌面模式单元测试：浏览器发现、应用窗口参数、窗口探测、消息框与启停/模式切换生命周期。"""
 
 from __future__ import annotations
 
 import argparse
-import ctypes
 import io
 import os
 import subprocess
@@ -16,56 +15,116 @@ import pytest
 
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces import cli, desktop
+from cubby_library.interfaces.server_control import ServerControl
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class _FakeHandle:
-    def __init__(self, log: list[str], name: str) -> None:
-        self.log = log
-        self.name = name
-        self.stopped = False
-
-    def stop(self) -> None:
-        self.stopped = True
-        self.log.append(f"stop:{self.name}")
-
-
 class _FakeProc:
-    def __init__(self, log: list[str], *, wait_error: BaseException | None = None) -> None:
+    def __init__(self, log: list[str], *, terminate_error: bool = False) -> None:
         self.log = log
-        self.wait_error = wait_error
         self.terminated = False
-
-    def wait(self) -> int:
-        self.log.append("wait")
-        if self.wait_error is not None:
-            raise self.wait_error
-        return 0
+        self.terminate_error = terminate_error
 
     def terminate(self) -> None:
+        if self.terminate_error:
+            raise OSError("already gone")
         self.terminated = True
         self.log.append("terminate")
 
 
-class _FakeContext:
-    def __init__(self, home: Path, log: list[str]) -> None:
-        self.home = home
-        self.log = log
+class _FakeWatcher:
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
 
-    def close(self) -> None:
-        self.log.append("context.close")
+    def is_closed(self) -> bool:
+        action = self.state.get("poll_action")
+        if action is not None:
+            action(self.state)
+        return bool(self.state["closed"])
 
 
-class _FakeUvicornServer:
-    def __init__(self, config: Any, *, started: bool = True) -> None:
-        self.config = config
-        self.started = False
-        self.should_exit = False
-        self._started_target = started
+def _patch_desktop(  # noqa: C901 - 测试夹具按场景注入多个可选项
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    host: str = "127.0.0.1",
+    commands: list[str | None] | None = None,
+    start_error: BaseException | None = None,
+    second_start_error: BaseException | None = None,
+    launch_error: BaseException | None = None,
+    watcher_error: BaseException | None = None,
+    poll_action: Any = None,
+    closed: bool = False,
+) -> dict[str, Any]:
+    home = tmp_path / "home"
+    log: list[str] = []
+    state: dict[str, Any] = {
+        "home": home,
+        "log": log,
+        "messages": [],
+        "launched": [],
+        "sessions": [],
+        "closed": closed,
+        "poll_action": poll_action,
+        "commands": list(commands or []),
+        "proc": _FakeProc(log),
+    }
+    control = ServerControl()
+    for command in state["commands"]:
+        if command is None:
+            control.request_stop()
+        else:
+            control.request_mode(command)
+    state["control"] = control
 
-    def run(self) -> None:
-        self.started = self._started_target
+    class _Session:
+        def __init__(self, session_home: Path, config: Any, session_control: ServerControl) -> None:
+            self.home = session_home
+            self.config = config
+            self.control = session_control
+            self.stopped = False
+            self.index = len(state["sessions"]) + 1
+            state["sessions"].append(self)
+
+        def start(self) -> None:
+            log.append(f"session.start:{self.config.server.host}:{self.config.server.port}")
+            if start_error is not None and self.index == 1:
+                raise start_error
+            if second_start_error is not None and self.index == 2:
+                raise second_start_error
+
+        def stop(self) -> None:
+            if not self.stopped:
+                self.stopped = True
+                log.append(f"session.stop:{self.config.server.host}")
+
+    def _launch(browser: Path, url: str, profile_dir: Path) -> _FakeProc:
+        state["launched"].append({"browser": browser, "url": url, "profile_dir": profile_dir})
+        log.append("launch")
+        if launch_error is not None:
+            raise launch_error
+        return state["proc"]
+
+    def _open_watcher(proc: Any, existing: set[int]) -> _FakeWatcher:
+        state["watcher_args"] = {"proc": proc, "existing": set(existing)}
+        log.append("watcher")
+        if watcher_error is not None:
+            raise watcher_error
+        return _FakeWatcher(state)
+
+    monkeypatch.setattr(desktop, "ServiceSession", _Session)
+    monkeypatch.setattr(desktop, "ServerControl", lambda: control)
+    monkeypatch.setattr(desktop, "is_cubby_running", lambda port: False)
+    monkeypatch.setattr(desktop, "find_browser", lambda: Path("/browser"))
+    monkeypatch.setattr(desktop, "snapshot_windows", lambda: {7, 8})
+    monkeypatch.setattr(desktop, "launch_browser", _launch)
+    monkeypatch.setattr(desktop, "open_browser_watcher", _open_watcher)
+    monkeypatch.setattr(
+        desktop, "show_message", lambda title, message, error=False: state["messages"].append((title, message, error))
+    )
+    state["args"] = argparse.Namespace(home=str(home), host=host, port=9123, file_port=9124)
+    return state
 
 
 def test_browser_candidates_prefer_edge_on_windows_and_chrome_on_macos() -> None:
@@ -171,121 +230,66 @@ def test_show_message_uses_tk_and_falls_back(
     assert "Cubby：兜底" in capsys.readouterr().err
 
 
-def test_start_main_server_success_and_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    created: list[_FakeUvicornServer] = []
-
-    def _fake_server(config: Any) -> _FakeUvicornServer:
-        server = _FakeUvicornServer(config)
-        created.append(server)
-        return server
-
-    monkeypatch.setattr(desktop.uvicorn, "Server", _fake_server)
-    app = cli.create_app(tmp_path / "home")
-    handle = desktop.start_main_server(app, "127.0.0.1", 9995)
-    assert created[0].config.port == 9995
-    assert created[0].config.access_log is False
-    assert created[0].started is True
-    handle.stop()
-    assert created[0].should_exit is True
-
-    monkeypatch.setattr(desktop.uvicorn, "Server", lambda config: _FakeUvicornServer(config, started=False))
-    with pytest.raises(CubbyError) as excinfo:
-        desktop.start_main_server(app, "127.0.0.1", 9995)
-    assert excinfo.value.code == "RUNTIME_UNAVAILABLE"
-
-
-def _patch_session(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    *,
-    host: str = "127.0.0.1",
-    wait_error: BaseException | None = None,
-    launch_error: BaseException | None = None,
-    file_error: CubbyError | None = None,
-    main_error: CubbyError | None = None,
-) -> tuple[dict[str, Any], list[str]]:
-    home = tmp_path / "home"
-    log: list[str] = []
-    state: dict[str, Any] = {
-        "home": home,
-        "log": log,
-        "file_handle": _FakeHandle(log, "file"),
-        "main_handle": _FakeHandle(log, "main"),
-        "proc": _FakeProc(log, wait_error=wait_error),
-        "messages": [],
-        "launched": {},
-    }
-    context = _FakeContext(home, log)
-    state["context"] = context
-
-    monkeypatch.setattr(desktop, "is_cubby_running", lambda port: False)
-    monkeypatch.setattr(desktop, "find_browser", lambda: Path("/browser"))
-    monkeypatch.setattr(desktop, "snapshot_windows", lambda: {7, 8})
-    monkeypatch.setattr(desktop, "build_context", lambda h, c: context)
-    monkeypatch.setattr(desktop, "create_file_app", lambda context: (log.append("file_app"), object())[1])
-    monkeypatch.setattr(desktop, "create_app", lambda context: (log.append("main_app"), object())[1])
-    monkeypatch.setattr(
-        desktop,
-        "show_message",
-        lambda title, message, error=False: state["messages"].append((title, message, error)),
-    )
-
-    def _start_file(app: Any, bind_host: str, port: int) -> _FakeHandle:
-        log.append(f"start:file:{bind_host}:{port}")
-        if file_error is not None:
-            raise file_error
-        return state["file_handle"]
-
-    def _start_main(app: Any, bind_host: str, port: int) -> _FakeHandle:
-        log.append(f"start:main:{bind_host}:{port}")
-        if main_error is not None:
-            raise main_error
-        return state["main_handle"]
-
-    def _launch(browser: Path, url: str, profile_dir: Path) -> _FakeProc:
-        state["launched"] = {"browser": browser, "url": url, "profile_dir": profile_dir}
-        log.append("launch")
-        if launch_error is not None:
-            raise launch_error
-        return state["proc"]
-
-    monkeypatch.setattr(cli, "start_file_server", _start_file)
-    monkeypatch.setattr(desktop, "start_main_server", _start_main)
-    monkeypatch.setattr(desktop, "launch_browser", _launch)
-
-    def _wait(proc: Any, existing: set[int]) -> None:
-        state["wait_args"] = {"proc": proc, "existing": set(existing)}
-        log.append("wait")
-        if wait_error is not None:
-            raise wait_error
-
-    monkeypatch.setattr(desktop, "wait_browser_window", _wait)
-    state["args"] = argparse.Namespace(home=str(home), host=host, port=9123, file_port=9124)
-    return state, log
-
-
 def test_run_desktop_opens_window_and_stops_on_close(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(monkeypatch, tmp_path)
+    state = _patch_desktop(monkeypatch, tmp_path, closed=True)
     assert desktop.run_desktop(state["args"]) == 0
     home = state["home"]
-    assert state["launched"] == {
-        "browser": Path("/browser"),
-        "url": "http://127.0.0.1:9123/",
-        "profile_dir": home / "data" / "desktop-profile",
-    }
-    assert log == [
-        "file_app",
-        "main_app",
-        "start:file:127.0.0.1:9124",
-        "start:main:127.0.0.1:9123",
-        "launch",
-        "wait",
-        "stop:main",
-        "stop:file",
-        "context.close",
+    assert state["launched"] == [
+        {"browser": Path("/browser"), "url": "http://127.0.0.1:9123/", "profile_dir": home / "data" / "desktop-profile"}
     ]
-    assert state["wait_args"] == {"proc": state["proc"], "existing": {7, 8}}
-    assert state["file_handle"].stopped and state["main_handle"].stopped
+    assert state["log"] == ["session.start:127.0.0.1:9123", "launch", "watcher", "session.stop:127.0.0.1"]
+    assert state["watcher_args"] == {"proc": state["proc"], "existing": {7, 8}}
+    assert state["sessions"][0].stopped is True
+
+
+def test_run_desktop_lan_host_still_opens_loopback_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(monkeypatch, tmp_path, host="0.0.0.0", closed=True)
+    assert desktop.run_desktop(state["args"]) == 0
+    assert state["launched"][0]["url"] == "http://127.0.0.1:9123/"
+    assert state["log"][0] == "session.start:0.0.0.0:9123"
+
+
+def test_run_desktop_stop_command_terminates_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(monkeypatch, tmp_path, commands=[None])
+    assert desktop.run_desktop(state["args"]) == 0
+    assert state["proc"].terminated is True
+    assert state["log"] == ["session.start:127.0.0.1:9123", "launch", "watcher", "terminate", "session.stop:127.0.0.1"]
+
+
+def test_run_desktop_mode_command_restarts_session_in_place(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(monkeypatch, tmp_path, commands=["lan", None])
+    assert desktop.run_desktop(state["args"]) == 0
+    hosts = [session.config.server.host for session in state["sessions"]]
+    assert hosts == ["127.0.0.1", "0.0.0.0"]
+    assert len(state["launched"]) == 1
+    assert state["log"] == [
+        "session.start:127.0.0.1:9123",
+        "launch",
+        "watcher",
+        "session.stop:127.0.0.1",
+        "session.start:0.0.0.0:9123",
+        "terminate",
+        "session.stop:0.0.0.0",
+    ]
+
+
+def test_run_desktop_same_mode_command_keeps_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(monkeypatch, tmp_path, commands=["local", None])
+    assert desktop.run_desktop(state["args"]) == 0
+    assert len(state["sessions"]) == 1
+    assert state["sessions"][0].config.server.host == "127.0.0.1"
+
+
+def test_run_desktop_mode_restart_failure_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(
+        monkeypatch,
+        tmp_path,
+        commands=["lan"],
+        second_start_error=CubbyError("RUNTIME_UNAVAILABLE", "主服务启动失败", hint="检查主端口"),
+    )
+    assert desktop.run_desktop(state["args"]) == 1
+    assert state["messages"] == [("Cubby", "启动失败：主服务启动失败（检查主端口）", True)]
+    assert state["sessions"][0].stopped is True
 
 
 def test_wait_new_window_skips_existing_and_wrong_class(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,56 +307,54 @@ def test_wait_new_window_skips_existing_and_wrong_class(monkeypatch: pytest.Monk
     assert desktop._wait_new_window("Cubby", {2}, timeout=0.0) is None
 
 
-def test_wait_windows_window_waits_until_window_destroyed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_window_handle_watcher_tracks_is_window(monkeypatch: pytest.MonkeyPatch) -> None:
     class _FakeUser32:
         def __init__(self) -> None:
             self.calls = 0
 
         def IsWindow(self, hwnd: int) -> bool:
+            assert hwnd == 55
             self.calls += 1
             return self.calls < 3
 
-    fake = _FakeUser32()
-    sleeps: list[float] = []
-    monkeypatch.setattr(desktop, "_user32", lambda: fake)
-    monkeypatch.setattr(desktop, "_wait_new_window", lambda title, existing, timeout: 55)
-    monkeypatch.setattr(desktop.time, "sleep", lambda seconds: sleeps.append(seconds))
-    desktop._wait_windows_window({1})
-    assert sleeps == [0.25, 0.25]
+    fake_user32 = _FakeUser32()
+    monkeypatch.setattr(desktop, "_user32", lambda: fake_user32)
+    watcher = desktop._WindowHandleWatcher(55)
+    assert watcher.is_closed() is False
+    assert watcher.is_closed() is False
+    assert watcher.is_closed() is True
 
+
+def test_process_watcher_and_open_browser_watcher_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Proc:
+        def __init__(self, codes: list[int | None]) -> None:
+            self.codes = codes
+
+        def poll(self) -> int | None:
+            if len(self.codes) > 1:
+                return self.codes.pop(0)
+            return self.codes[0]
+
+    proc = _Proc([None, 0])
+    watcher = desktop.open_browser_watcher(proc, {9}, platform_name="posix")
+    assert isinstance(watcher, desktop._ProcessWatcher)
+    assert watcher.is_closed() is False
+    assert watcher.is_closed() is True
+
+    monkeypatch.setattr(desktop, "_wait_new_window", lambda title, existing, timeout: 55)
+    nt_watcher = desktop.open_browser_watcher(proc, {9}, platform_name="nt")
+    assert isinstance(nt_watcher, desktop._WindowHandleWatcher)
     monkeypatch.setattr(desktop, "_wait_new_window", lambda title, existing, timeout: None)
     with pytest.raises(OSError, match="桌面窗口未能打开"):
-        desktop._wait_windows_window(set())
+        desktop.open_browser_watcher(proc, set(), platform_name="nt")
 
 
-def test_require_win32_attr_reports_unsupported_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delattr(ctypes, "WinDLL", raising=False)
-    with pytest.raises(OSError, match="不支持 Windows 窗口跟踪"):
-        desktop._require_win32_attr("WinDLL")
-
-
-def test_wait_browser_window_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
-    if os.name == "nt":
-        seen: list[set[int]] = []
-        monkeypatch.setattr(desktop, "_wait_windows_window", lambda existing: seen.append(set(existing)))
-        proc = _FakeProc([])
-        desktop.wait_browser_window(proc, {9})
-        assert seen == [{9}]
-        assert proc.log == []
-    else:
-        proc = _FakeProc([])
-        desktop.wait_browser_window(proc, {9})
-        assert proc.log == ["wait"]
-        proc_err = _FakeProc([], wait_error=KeyboardInterrupt())
-        with pytest.raises(KeyboardInterrupt):
-            desktop.wait_browser_window(proc_err, set())
-
-
-def test_run_desktop_lan_host_still_opens_loopback_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, _log = _patch_session(monkeypatch, tmp_path, host="0.0.0.0")
-    assert desktop.run_desktop(state["args"]) == 0
-    assert state["launched"]["url"] == "http://127.0.0.1:9123/"
-    assert "start:file:0.0.0.0:9124" in state["log"]
+def test_snapshot_windows_collects_handles(monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name != "nt":
+        assert desktop.snapshot_windows() == set()
+        return
+    monkeypatch.setattr(desktop, "_enum_visible_windows", lambda visit: [visit(1), visit(2)])
+    assert desktop.snapshot_windows() == {1, 2}
 
 
 def test_run_desktop_already_running(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -361,7 +363,6 @@ def test_run_desktop_already_running(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setattr(
         desktop, "show_message", lambda title, message, error=False: messages.append((title, message, error))
     )
-    monkeypatch.setattr(desktop, "build_context", lambda *args, **kwargs: pytest.fail("不应启动服务"))
     args = argparse.Namespace(home=str(tmp_path / "home"), host=None, port=None, file_port=None)
     assert desktop.run_desktop(args) == 0
     assert messages == [("Cubby", "Cubby 已在运行，无需重复启动。", False)]
@@ -394,61 +395,54 @@ def test_run_desktop_reports_config_error(monkeypatch: pytest.MonkeyPatch, tmp_p
 
 
 def test_run_desktop_reports_context_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    messages: list[tuple[str, str, bool]] = []
-    monkeypatch.setattr(desktop, "is_cubby_running", lambda port: False)
-    monkeypatch.setattr(desktop, "find_browser", lambda: Path("/browser"))
-    monkeypatch.setattr(
-        desktop, "show_message", lambda title, message, error=False: messages.append((title, message, error))
-    )
-
-    def _broken_context(home: Path, config: Any) -> Any:
-        raise CubbyError("STORAGE_ERROR", "数据库损坏", hint="恢复备份")
-
-    monkeypatch.setattr(desktop, "build_context", _broken_context)
-    args = argparse.Namespace(home=str(tmp_path / "home"), host=None, port=None, file_port=None)
-    assert desktop.run_desktop(args) == 1
-    assert "数据库损坏" in messages[0][1] and "恢复备份" in messages[0][1]
-
-
-def test_run_desktop_cleans_up_when_file_channel_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(
-        monkeypatch, tmp_path, file_error=CubbyError("RUNTIME_UNAVAILABLE", "文件通道启动失败", hint="检查文件端口")
+    state = _patch_desktop(
+        monkeypatch, tmp_path, start_error=CubbyError("STORAGE_ERROR", "数据库损坏", hint="恢复备份")
     )
     assert desktop.run_desktop(state["args"]) == 1
-    assert log[-1] == "context.close"
-    assert "启动失败" in state["messages"][0][1] and "检查文件端口" in state["messages"][0][1]
-
-
-def test_run_desktop_cleans_up_when_main_server_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(
-        monkeypatch, tmp_path, main_error=CubbyError("RUNTIME_UNAVAILABLE", "主服务启动失败", hint="检查主端口")
-    )
-    assert desktop.run_desktop(state["args"]) == 1
-    assert log == [
-        "file_app",
-        "main_app",
-        "start:file:127.0.0.1:9124",
-        "start:main:127.0.0.1:9123",
-        "stop:file",
-        "context.close",
-    ]
-    assert state["file_handle"].stopped is True
-    assert state["main_handle"].stopped is False
+    assert state["messages"] == [("Cubby", "启动失败：数据库损坏（恢复备份）", True)]
+    assert state["sessions"][0].stopped is True
 
 
 def test_run_desktop_cleans_up_when_launch_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(monkeypatch, tmp_path, launch_error=OSError("浏览器无法启动"))
+    state = _patch_desktop(monkeypatch, tmp_path, launch_error=OSError("浏览器无法启动"))
     assert desktop.run_desktop(state["args"]) == 1
-    assert state["file_handle"].stopped and state["main_handle"].stopped
-    assert log[-3:] == ["stop:main", "stop:file", "context.close"]
-    assert "启动桌面窗口失败" in state["messages"][0][1]
+    assert state["sessions"][0].stopped is True
+    assert state["log"][-2:] == ["launch", "session.stop:127.0.0.1"]
+    assert state["messages"][0][1] == "启动桌面窗口失败：浏览器无法启动"
+
+
+def test_run_desktop_cleans_up_when_window_watcher_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state = _patch_desktop(monkeypatch, tmp_path, watcher_error=OSError("桌面窗口未能打开"))
+    assert desktop.run_desktop(state["args"]) == 1
+    assert state["sessions"][0].stopped is True
+    assert state["messages"][0][1] == "启动桌面窗口失败：桌面窗口未能打开"
 
 
 def test_run_desktop_keyboard_interrupt_terminates_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(monkeypatch, tmp_path, wait_error=KeyboardInterrupt())
+    def _interrupt(state: dict[str, Any]) -> None:
+        raise KeyboardInterrupt
+
+    state = _patch_desktop(monkeypatch, tmp_path, poll_action=_interrupt)
     assert desktop.run_desktop(state["args"]) == 130
     assert state["proc"].terminated is True
-    assert log[-4:] == ["terminate", "stop:main", "stop:file", "context.close"]
+    assert state["log"][-2:] == ["session.stop:127.0.0.1", "terminate"]
+
+
+def test_run_desktop_reports_unexpected_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def _boom(state: dict[str, Any]) -> None:
+        raise RuntimeError("意外中断")
+
+    state = _patch_desktop(monkeypatch, tmp_path, poll_action=_boom)
+    assert desktop.run_desktop(state["args"]) == 1
+    assert state["messages"] == [("Cubby", "启动失败：意外中断", True)]
+    assert state["sessions"][0].stopped is True
+
+
+def test_terminate_browser_ignores_none_and_errors() -> None:
+    desktop._terminate_browser(None)
+    proc = _FakeProc([], terminate_error=True)
+    desktop._terminate_browser(proc)  # type: ignore[arg-type]
+    assert proc.terminated is False
 
 
 def test_ensure_standard_streams_fills_missing_pythonw_streams(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -460,13 +454,6 @@ def test_ensure_standard_streams_fills_missing_pythonw_streams(monkeypatch: pyte
     assert created is not None and created is not kept and sys.stderr is kept
     created.write("discard")
     created.close()
-
-
-def test_run_desktop_reports_unexpected_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    state, log = _patch_session(monkeypatch, tmp_path, wait_error=RuntimeError("意外中断"))
-    assert desktop.run_desktop(state["args"]) == 1
-    assert state["messages"] == [("Cubby", "启动失败：意外中断", True)]
-    assert log[-3:] == ["stop:main", "stop:file", "context.close"]
 
 
 def test_cli_desktop_dispatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

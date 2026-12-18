@@ -8,53 +8,47 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-import uvicorn
-from starlette.applications import Starlette
-
-from cubby_library.config import Config, load_config
+from cubby_library.config import Config, config_with_mode, load_config
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces import cli
-from cubby_library.interfaces.context import AppContext, build_context
-from cubby_library.interfaces.file_channel import create_file_app
-from cubby_library.interfaces.rest.app import create_app
+from cubby_library.interfaces.server_control import ServerControl
+from cubby_library.interfaces.server_runtime import ServiceSession
 from cubby_library.runtime import ensure_home, resolve_home
 
 APP_TITLE = "Cubby"
 WINDOW_OPEN_TIMEOUT = 20.0
 
 
-class MainServerHandle:
-    """后台运行的主服务句柄，支持优雅停止。"""
+class BrowserWatcher(Protocol):
+    """跟踪应用窗口是否已关闭的检测器。"""
 
-    def __init__(self, server: uvicorn.Server, thread: threading.Thread) -> None:
-        self._server = server
-        self._thread = thread
-
-    def stop(self) -> None:
-        self._server.should_exit = True
-        self._thread.join(timeout=5)
+    def is_closed(self) -> bool: ...
 
 
-def start_main_server(app: Starlette, host: str, port: int) -> MainServerHandle:
-    """在后台线程启动主服务：桌面窗口与主服务同进程，关闭窗口即可一并停止。"""
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False))
-    thread = threading.Thread(target=server.run, name="cubby-desktop-main", daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and not server.started and thread.is_alive():
-        time.sleep(0.02)
-    if not server.started:
-        server.should_exit = True
-        thread.join(timeout=1)
-        raise CubbyError("RUNTIME_UNAVAILABLE", "主服务启动失败", hint="检查主服务端口是否被占用")
-    return MainServerHandle(server, thread)
+class _WindowHandleWatcher:
+    """Windows：按新建的应用窗口句柄判断窗口是否仍存在（最小化时句柄仍在）。"""
+
+    def __init__(self, hwnd: int) -> None:
+        self._hwnd = hwnd
+
+    def is_closed(self) -> bool:
+        return not bool(_user32().IsWindow(self._hwnd))
+
+
+class _ProcessWatcher:
+    """macOS 等平台：浏览器进程退出即视为窗口已关闭。"""
+
+    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
+        self._proc = proc
+
+    def is_closed(self) -> bool:
+        return self._proc.poll() is not None
 
 
 def is_cubby_running(port: int, timeout: float = 0.6) -> bool:
@@ -235,21 +229,17 @@ def _wait_new_window(title: str, existing: set[int], timeout: float) -> int | No
     return None
 
 
-def _wait_windows_window(existing_windows: set[int]) -> None:
-    """等待本次新开的应用窗口关闭；最小化时窗口句柄仍存在，持续等待。"""
+def open_browser_watcher(
+    proc: subprocess.Popen[bytes], existing_windows: set[int], platform_name: str | None = None
+) -> BrowserWatcher:
+    """等待应用窗口出现并返回关闭检测器；窗口未能打开时抛出 OSError。"""
+    plat = os.name if platform_name is None else platform_name
+    if plat != "nt":
+        return _ProcessWatcher(proc)
     hwnd = _wait_new_window(APP_TITLE, existing_windows, timeout=WINDOW_OPEN_TIMEOUT)
     if hwnd is None:
         raise OSError("桌面窗口未能打开")
-    while bool(_user32().IsWindow(hwnd)):
-        time.sleep(0.25)
-
-
-def wait_browser_window(browser_process: subprocess.Popen[bytes], existing_windows: set[int]) -> None:
-    """等待应用窗口关闭：Windows 上浏览器引导进程会提前退出，因此按新建窗口句柄跟踪。"""
-    if os.name != "nt":
-        browser_process.wait()
-        return
-    _wait_windows_window(existing_windows)
+    return _WindowHandleWatcher(hwnd)
 
 
 def show_message(title: str, message: str, *, error: bool = False) -> None:
@@ -286,38 +276,65 @@ def _serve_args(args: argparse.Namespace) -> argparse.Namespace:
     return argparse.Namespace(host=args.host, port=args.port, file_port=args.file_port, no_browser=True)
 
 
-def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
-    file_handle: cli.FileServerHandle | None = None
-    main_handle: MainServerHandle | None = None
+def _terminate_browser(proc: subprocess.Popen[bytes] | None) -> None:
+    """结束应用窗口对应的浏览器进程；进程已退出时忽略。"""
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+
+
+def _restart_session(session: ServiceSession, control: ServerControl, mode: str) -> ServiceSession:
+    """按模式命令原地重启：旧会话停止后以新监听地址重建，WebUI 窗口保持打开。"""
+    next_config: Config = config_with_mode(session.config, mode)
+    if next_config.server.host == session.config.server.host:
+        return session
+    session.stop()
+    new_session = ServiceSession(session.home, next_config, control)
+    new_session.start()
+    return new_session
+
+
+def _window_loop(
+    session: ServiceSession,
+    control: ServerControl,
+    watcher: BrowserWatcher,
+    proc: subprocess.Popen[bytes],
+) -> int:
+    """等待窗口关闭或控制命令：窗口关闭/停止命令结束服务，模式命令原地重启。"""
+    try:
+        while not watcher.is_closed():
+            command = control.wait(timeout=0.25)
+            if command is None:
+                continue
+            if command.kind == "stop":
+                _terminate_browser(proc)
+                return 0
+            if command.mode is not None:
+                session = _restart_session(session, control, command.mode)
+        return 0
+    finally:
+        session.stop()
+
+
+def _run_session(home: Path, config: Config, browser: Path) -> int:
+    control = ServerControl()
+    session = ServiceSession(home, config, control)
     proc: subprocess.Popen[bytes] | None = None
     try:
-        file_app = create_file_app(context=context)
-        main_app = create_app(context=context)
-        file_handle = cli.start_file_server(file_app, effective.server.host, effective.server.file_port)
-        main_handle = start_main_server(main_app, effective.server.host, effective.server.port)
-        url = cli._browser_url(effective.server.host, effective.server.port)
+        session.start()
+        url = cli._browser_url(config.server.host, config.server.port)
         existing_windows = snapshot_windows()
-        proc = launch_browser(browser, url, context.home / "data" / "desktop-profile")
-        wait_browser_window(proc, existing_windows)
-        return 0
-    except CubbyError as exc:
-        show_message(APP_TITLE, f"启动失败：{_error_text(exc)}", error=True)
-        return 1
-    except OSError as exc:
-        show_message(APP_TITLE, f"启动桌面窗口失败：{exc}", error=True)
-        return 1
+        proc = launch_browser(browser, url, home / "data" / "desktop-profile")
+        watcher = open_browser_watcher(proc, existing_windows)
+        return _window_loop(session, control, watcher, proc)
     except KeyboardInterrupt:
-        if proc is not None:
-            proc.terminate()
+        _terminate_browser(proc)
         return 130
-    except Exception as exc:  # 兜底未预期异常：无控制台时也要让用户看到提示，而不是静默退出
-        show_message(APP_TITLE, f"启动失败：{exc}", error=True)
-        return 1
     finally:
-        if main_handle is not None:
-            main_handle.stop()
-        if file_handle is not None:
-            file_handle.stop()
+        session.stop()
 
 
 def run_desktop(args: argparse.Namespace) -> int:
@@ -340,11 +357,13 @@ def run_desktop(args: argparse.Namespace) -> int:
         show_message(APP_TITLE, message, error=True)
         return 1
     try:
-        context = build_context(home, effective)
+        return _run_session(home, effective, browser)
     except CubbyError as exc:
         show_message(APP_TITLE, f"启动失败：{_error_text(exc)}", error=True)
         return 1
-    try:
-        return _run_session(context, effective, browser)
-    finally:
-        context.close()
+    except OSError as exc:
+        show_message(APP_TITLE, f"启动桌面窗口失败：{exc}", error=True)
+        return 1
+    except Exception as exc:  # 兜底未预期异常：无控制台时也要让用户看到提示，而不是静默退出
+        show_message(APP_TITLE, f"启动失败：{exc}", error=True)
+        return 1

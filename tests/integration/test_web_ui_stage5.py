@@ -55,6 +55,9 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "无浏览器可播代理",
             "get_contract",
             "重算向量",
+            "服务设置",
+            "仅本机模式",
+            "局域网模式",
             "Authorization: Bearer ",
         ]
         for text in required_texts:

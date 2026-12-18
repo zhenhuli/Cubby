@@ -91,13 +91,19 @@
 | 命令 | 作用与行为 |
 | --- | --- |
 | `cubby serve` | 启动服务（等价双击启动脚本的核心）：参数 `--host/--port/--file-port/--no-browser`；未指定时读 `config/cubby.json` 与环境变量；启动后打印本机/局域网地址与文件通道状态 |
-| `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
+| `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错；运行中收到模式切换命令时原地重启服务并保持窗口打开 |
+| `cubby start [--mode local\|lan] [--port <n>] [--file-port <n>] [--timeout <秒>] [--json]` | Agent 后台启动入口：以分离进程启动 `python -m cubby_library desktop --home <home>`（Windows 优先 `pythonw.exe`）并等待 `/health` 就绪；`--mode` 先写入配置 `server.host`（local→`127.0.0.1`，lan→`0.0.0.0`）；已运行同模式只输出状态（JSON 含 `already_running: true`），指定不同模式时经回环 `POST /api/server/mode` 原地切换（`switched_mode: true`）；超时或进程提前退出返回非 0 并输出中文错误 |
+| `cubby stop [--timeout <秒>] [--json]` | 经回环 `POST /api/server/shutdown` 优雅停止正在运行的服务并等待健康检查消失；未运行时直接成功（JSON `stopped: false`）；超时返回非 0 |
+| `cubby status [--json]` | 汇总 `<home>/data/instance.json` 与健康探测，输出运行状态、模式、监听地址、本机/局域网访问地址、MCP 端点、PID、启动时间与运行根；未运行时输出配置模式与端口 |
+| `cubby restart [--mode local\|lan] [--port <n>] [--file-port <n>] [--timeout <秒>] [--json]` | 先经 `cubby stop` 的方式优雅停止（若在运行），再按 `cubby start` 方式启动，可同时切换模式 |
+| `cubby mode <local\|lan> [--timeout <秒>] [--json]` | 切换本机/局域网模式：服务运行中时经 `POST /api/server/mode` 原地重启并等待新模式生效（WebUI 窗口保持打开，同模式 `changed: false` 不重启）；未运行时只写入 `config/cubby.json` 的 `server.host`，下次启动生效（`restarted: false`） |
 | `cubby models pull [text\|image\|all] [--from <本地目录>]` | 拉取文本/图像 ONNX 模型：在线下载或从本地齐备目录拷贝；先落临时目录、校验必需文件与 ONNX 可加载后再原子移入 `models/<name>/`；失败不改动已有模型 |
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |
 | `cubby upload <file>` | 上传并入库：自动识别/指定 `--media-type`，计算 sha256 先查重；无重复则申请 URL 上传原文件（及视频必传 `--preview <file>`、可选 `--proxy <file>`），最后提交 `create_asset`。元数据参数：`--caption`（必填）、`--description`（必填）、`--tags a,b`（必填）、`--extra-keywords a,b`、`--attributes k=v`（可重复）、`--category`、`--transcript-file <file>`、`--duration`/`--width`/`--height`（视频必传全部、音频必传 duration）、`--batch-id`（`owner` 由令牌名称自动写入，不接受手工指定）；输出入库结果摘要或 `--json` 原始响应 |
 | `cubby download <asset_id> [-o <文件>] [--variant original\|preview\|proxy] [--force]` | 调 `get_download_url` 后从文件通道流式下载；目标文件已存在时默认拒绝覆盖 |
 
 - CLI 不是第二套业务逻辑：`upload`/`download` 内部通过 MCP 工具（`find_duplicate`、`get_upload_url`、`create_asset`、`get_download_url`）与签名文件通道完成，校验与落库仍由服务端唯一实现。
+- Agent 控制命令（`start/stop/status/restart/mode`）只通过本机回环 REST 或实例记录 `<home>/data/instance.json` 工作，不直接读写数据库；`start` 启动的桌面进程关闭 WebUI 窗口即停止服务，`stop` 与 `mode` 在本机服务运行时作用于同一进程，窗口保持打开。
 - 需要人工批量入库时使用 `cubby upload`；Agent 入库走 MCP 工具。Web UI 不提供上传入口（见 02 与 §5）。
 
 ## 4. REST `/api/*`（已确认）
@@ -121,6 +127,7 @@
 | 审计 / 用量 | `GET /api/audit`、`GET /api/usage` | 仅主机 | 治理页查看；用量默认近 90 天 |
 | 令牌管理 | `GET/POST /api/tokens`、`PATCH/DELETE /api/tokens/{token_id}`、`POST /api/tokens/{token_id}/reset` | 仅主机 | 本机令牌管理页；令牌明文仅在此组接口返回，不写日志 |
 | 向量 | `POST /api/vector/reindex` | 仅主机 | 触发缺失/失败向量重算；不接受指定模型之外的参数；模型缺失返回 503 `MODEL_UNAVAILABLE` |
+| 服务控制 | `GET /api/server/status`、`POST /api/server/mode`、`POST /api/server/shutdown` | 仅主机 | 仅本机回环主人可调用（局域网令牌返回 `FORBIDDEN`，未登录 401）。`status` 返回当前模式、监听地址、本机/局域网访问地址与本机 MCP 端点；`mode` 请求体 `{"mode":"local"\|"lan"}`，校验后写入 `config/cubby.json` 的 `server.host` 并记审计 `server.mode`，运行中且模式变化时经控制通道原地重启（响应含 `changed`、`restarting`），同模式 `changed=false` 不重启；`shutdown` 请求优雅停止服务（运行中的 desktop/serve 有控制通道），当前运行方式无控制通道时返回 503 `RUNTIME_UNAVAILABLE` |
 
 - 浏览器媒体预览直接走 `/api/assets/{id}/media`，不经过 8766 签名通道；8766 仅用于 MCP/CLI 的上传与下载。
 - 权限与界面联动：只读令牌登录时所有写按钮禁用；读写令牌只能编辑/归档/恢复自己创建的素材；本机主人全部可用（见 06 §3）。
@@ -129,7 +136,7 @@
 
 - **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。
 - **身份**：回环自动主人模式免登录；局域网未登录先显示登录页，输入令牌换 `cubby_session` Cookie；顶部状态栏显示当前身份（`主人` / `只读：令牌名` / `读写：令牌名`）、访问地址与退出登录。
-- **不做**：上传入口、建议/复核、非主机的彻底删除、多账号注册。
+- **不做**：上传入口、建议/复核、非主机的彻底删除、多账号注册、停止服务按钮（人关闭 WebUI 窗口即停止服务）。
 
 | 页面 / 区域 | 可见范围 | 内容与交互 |
 | --- | --- | --- |
@@ -141,6 +148,7 @@
 | 词表 | 仅主机（本机回环） | 查看/编辑分组与标签、别名、禁用词；保存走同一校验并递增版本 |
 | 审计 / 用量 | 仅主机 | 审计列表（时间、操作者、动作、资产、字段摘要；按动作/时间筛选）；用量统计（近 90 天入库/搜索/下载数量与分布） |
 | 令牌管理 | 仅主机（本机回环） | 令牌列表（名称、权限、启用状态、创建与最近使用时间）；创建/改名/改权限/停用/启用/重置/删除；每个令牌可一键“复制 MCP 配置”（含局域网地址、`/mcp` 与 Bearer 令牌）发给同事或 Agent；令牌明文仅本机此页可见、不写日志 |
+| 服务设置 | 仅主机（本机回环） | 显示当前运行模式（仅本机模式 / 局域网模式）、本机访问地址、本机 MCP 端点、局域网访问地址列表（逐项一键复制）；提供“切换为局域网模式 / 切换为仅本机模式”按钮（确认后 `POST /api/server/mode`，轮询 `GET /api/server/status` 等待服务原地重启，15 秒超时提示）；不提供关闭服务按钮，人关闭 WebUI 窗口即停止服务 |
 
 - **编辑体验**：表单字段与校验错误（`details.errors[]`）逐字段展示，错误提示来自服务端单一校验实现；提交保存时带 `if_revision` 防止并发覆盖；`vector_status` 为 `pending` 显示“向量计算中”，`failed` 显示“向量计算失败”，不阻断素材浏览与全文检索。
 - **媒体播放**：图片/音频/视频均经 `/api/assets/{id}/media`；原文件浏览器无法播放时，若存在 `proxy_key` 自动提供代理切换；不存在则显示“无浏览器可播代理”提示，不自动转码。

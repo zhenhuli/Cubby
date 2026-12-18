@@ -132,6 +132,7 @@
       <button type="button" class="nav-btn" data-page="audit" data-host-only="1" hidden>审计</button>
       <button type="button" class="nav-btn" data-page="usage" data-host-only="1" hidden>用量</button>
       <button type="button" class="nav-btn" data-page="tokens" data-host-only="1" hidden>令牌管理</button>
+      <button type="button" class="nav-btn" data-page="server" data-host-only="1" hidden>服务设置</button>
     </nav>
     <div class="topmeta">
       <span id="identity"></span>
@@ -271,6 +272,7 @@
               <option value="token.reset">token.reset</option>
               <option value="token.delete">token.delete</option>
               <option value="vocabulary.update">vocabulary.update</option>
+              <option value="server.mode">server.mode</option>
             </select>
           </div>
           <div class="field">
@@ -325,6 +327,15 @@
       <div id="token-message" class="notes" hidden></div>
       <div id="token-list" class="stack"></div>
     </section>
+
+    <section id="page-server" class="page" hidden>
+      <div class="page-head">
+        <h2>服务设置</h2>
+        <button id="server-refresh" type="button" class="btn">刷新</button>
+      </div>
+      <div id="server-error" class="error-box" hidden></div>
+      <div id="server-content" class="stack"></div>
+    </section>
   </main>
   <div id="toast" class="toast" hidden></div>
 </div>
@@ -345,6 +356,7 @@ const state = {
   vocab: null,
   audit: { offset: 0, limit: 50, total: 0 },
   tokens: [],
+  server: null,
 };
 
 function byId(id) { return document.getElementById(id); }
@@ -460,7 +472,7 @@ function showShell() {
     setHidden(button, !session.is_host);
   }
   setHidden(byId("health-reindex"), !session.is_host);
-  if (!session.is_host && ["vocabulary", "audit", "usage", "tokens"].includes(state.page)) {
+  if (!session.is_host && ["vocabulary", "audit", "usage", "tokens", "server"].includes(state.page)) {
     state.page = "library";
   }
   activatePage(state.page);
@@ -480,6 +492,7 @@ function activatePage(page) {
   if (page === "audit" && state.session.is_host) { loadAudit(); }
   if (page === "usage" && state.session.is_host) { loadUsage(); }
   if (page === "tokens" && state.session.is_host) { loadTokens(); }
+  if (page === "server" && state.session.is_host) { loadServer(); }
 }
 
 async function init() {
@@ -1315,6 +1328,81 @@ async function handleCreateToken(event) {
   } catch (err) { fillErrorBox(errorBox, err); }
 }
 
+// ---------- 服务设置 ----------
+function serverModeLabel(mode) { return mode === "lan" ? "局域网模式" : "仅本机模式"; }
+async function loadServer() {
+  const errorBox = byId("server-error");
+  setHidden(errorBox, true);
+  try {
+    state.server = await api("GET", "/api/server/status");
+    renderServer();
+  } catch (err) { fillErrorBox(errorBox, err); }
+}
+function serverCopyRow(label, value, okMessage) {
+  const copyBtn = el("button", { type: "button", class: "btn btn-small", text: "复制" });
+  copyBtn.addEventListener("click", () => copyText(value, okMessage || "已复制"));
+  return el("p", { class: "card-sub" }, [el("span", { class: "muted", text: label + "：" }), el("code", { text: value }), copyBtn]);
+}
+function renderServer() {
+  const box = byId("server-content");
+  clearNode(box);
+  const info = state.server || {};
+  const lanMode = info.mode === "lan";
+  const statusPanel = el("div", { class: "panel" });
+  statusPanel.appendChild(el("h3", null, [el("span", { text: "运行状态 " }), el("span", { class: "badge badge-ready", text: serverModeLabel(info.mode) })]));
+  statusPanel.appendChild(el("p", { class: "card-sub", text: "服务正在运行：关闭本窗口即停止服务，窗口在即服务在。" }));
+  statusPanel.appendChild(serverCopyRow("本机访问", info.local_url, "本机地址已复制"));
+  statusPanel.appendChild(serverCopyRow("本机 MCP 端点", info.mcp_local_url, "MCP 端点已复制"));
+  if (lanMode) {
+    const urls = info.lan_urls || [];
+    if (urls.length) {
+      for (const url of urls) { statusPanel.appendChild(serverCopyRow("局域网访问", url, "局域网地址已复制")); }
+    } else {
+      statusPanel.appendChild(el("p", { class: "card-sub muted", text: "未检测到局域网 IPv4 地址，请确认本机已连接可用的局域网。" }));
+    }
+  }
+  box.appendChild(statusPanel);
+  const switchPanel = el("div", { class: "panel" });
+  switchPanel.appendChild(el("h3", { text: "模式切换" }));
+  switchPanel.appendChild(el("p", { class: "card-sub", text: "仅本机模式：只有这台电脑能访问，本机主人免登录。" }));
+  switchPanel.appendChild(el("p", { class: "card-sub", text: "局域网模式：同一局域网的同事可通过上方地址访问（需访问令牌）；Windows 首次切换可能弹出防火墙提示，请允许专用网络访问。" }));
+  const targetMode = lanMode ? "local" : "lan";
+  const switchBtn = el("button", { type: "button", class: "btn btn-primary", text: lanMode ? "切换为仅本机模式" : "切换为局域网模式" });
+  switchBtn.addEventListener("click", () => { switchServerMode(targetMode, switchBtn); });
+  switchPanel.appendChild(el("div", { class: "actions" }, [switchBtn]));
+  box.appendChild(switchPanel);
+}
+async function waitServerMode(mode) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+    try {
+      const info = await api("GET", "/api/server/status");
+      if (info && info.mode === mode) { state.server = info; return; }
+    } catch (_err) { /* 服务重启期间连接会短暂失败，继续等待 */ }
+  }
+  throw { code: "TIMEOUT", message: "等待服务切换超时", hint: "请稍后刷新页面重试", details: {} };
+}
+async function switchServerMode(targetMode, button) {
+  const errorBox = byId("server-error");
+  setHidden(errorBox, true);
+  const prompt = targetMode === "lan"
+    ? "切换到局域网模式后，同一局域网的同事可用令牌访问本服务。确认切换？"
+    : "切换回仅本机模式后，局域网内其他设备将无法访问本服务。确认切换？";
+  if (!window.confirm(prompt)) { return; }
+  button.disabled = true;
+  try {
+    await api("POST", "/api/server/mode", { mode: targetMode });
+    await waitServerMode(targetMode);
+    renderServer();
+    showToast(targetMode === "lan" ? "已切换到局域网模式" : "已切换为仅本机模式");
+  } catch (err) {
+    fillErrorBox(errorBox, err);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // ---------- 事件绑定 ----------
 function bindEvents() {
   byId("login-form").addEventListener("submit", handleLogin);
@@ -1322,7 +1410,7 @@ function bindEvents() {
   for (const button of document.querySelectorAll(".nav-btn")) {
     button.addEventListener("click", () => {
       const page = button.dataset.page;
-      if (["vocabulary", "audit", "usage", "tokens"].includes(page) && !state.session.is_host) { return; }
+      if (["vocabulary", "audit", "usage", "tokens", "server"].includes(page) && !state.session.is_host) { return; }
       activatePage(page);
     });
   }
@@ -1355,6 +1443,7 @@ function bindEvents() {
   byId("audit-next").addEventListener("click", () => { state.audit.offset += state.audit.limit; loadAudit(); });
   byId("usage-refresh").addEventListener("click", loadUsage);
   byId("token-create-form").addEventListener("submit", handleCreateToken);
+  byId("server-refresh").addEventListener("click", loadServer);
 }
 
 bindEvents();

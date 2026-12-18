@@ -14,6 +14,7 @@ from cubby_library.auth.principal import Principal
 from cubby_library.auth.rate_limit import LoginRateLimiter
 from cubby_library.auth.session import SESSION_COOKIE_NAME
 from cubby_library.interfaces.context import AppContext
+from cubby_library.interfaces.server_control import ServerControl
 
 
 @dataclass
@@ -23,6 +24,7 @@ class RestState:
     context: AppContext
     clock: Callable[[], float] = time.time
     rate_limiter: LoginRateLimiter = field(default_factory=LoginRateLimiter)
+    control: ServerControl | None = None
 
     def now(self) -> float:
         return self.clock()
