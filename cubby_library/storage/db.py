@@ -11,7 +11,7 @@ from pathlib import Path
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _PRAGMAS = (
     "PRAGMA journal_mode=WAL",
     "PRAGMA foreign_keys=ON",
@@ -81,9 +81,50 @@ _VECTOR_FAILURES_STATEMENTS: tuple[str, ...] = (
     ),
 )
 
+_TERM_SEARCH_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE TABLE IF NOT EXISTS asset_terms (asset_id TEXT NOT NULL REFERENCES assets(asset_id) "
+        "ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('tag','keyword')), term TEXT NOT NULL, "
+        "PRIMARY KEY (asset_id, kind, term))"
+    ),
+    "CREATE INDEX IF NOT EXISTS idx_asset_terms_kind_term ON asset_terms(kind, term, asset_id)",
+    "CREATE INDEX IF NOT EXISTS idx_assets_status_id ON assets(status, asset_id)",
+    "CREATE INDEX IF NOT EXISTS idx_assets_status_created_id ON assets(status, created_at, asset_id)",
+    ("CREATE INDEX IF NOT EXISTS idx_assets_status_created_desc_id ON assets(status, created_at DESC, asset_id ASC)"),
+    (
+        "CREATE TRIGGER IF NOT EXISTS trg_asset_terms_assets_ai AFTER INSERT ON assets BEGIN "
+        "INSERT OR IGNORE INTO asset_terms(asset_id, kind, term) "
+        "SELECT new.asset_id, 'keyword', je.value FROM json_each(CASE WHEN json_valid(new.extra_keywords_json) "
+        "THEN new.extra_keywords_json ELSE '[]' END) AS je WHERE typeof(je.value) = 'text'; END"
+    ),
+    (
+        "CREATE TRIGGER IF NOT EXISTS trg_asset_terms_assets_au AFTER UPDATE OF extra_keywords_json ON assets "
+        "WHEN old.extra_keywords_json IS NOT new.extra_keywords_json BEGIN "
+        "DELETE FROM asset_terms WHERE asset_id = old.asset_id AND kind = 'keyword'; "
+        "INSERT OR IGNORE INTO asset_terms(asset_id, kind, term) "
+        "SELECT new.asset_id, 'keyword', je.value FROM json_each(CASE WHEN json_valid(new.extra_keywords_json) "
+        "THEN new.extra_keywords_json ELSE '[]' END) AS je WHERE typeof(je.value) = 'text'; END"
+    ),
+    (
+        "CREATE TRIGGER IF NOT EXISTS trg_asset_terms_tags_ai AFTER INSERT ON asset_tags BEGIN "
+        "INSERT OR IGNORE INTO asset_terms(asset_id, kind, term) VALUES(new.asset_id, 'tag', new.tag); END"
+    ),
+    (
+        "CREATE TRIGGER IF NOT EXISTS trg_asset_terms_tags_ad AFTER DELETE ON asset_tags BEGIN "
+        "DELETE FROM asset_terms WHERE asset_id = old.asset_id AND kind = 'tag' AND term = old.tag; END"
+    ),
+    "INSERT OR IGNORE INTO asset_terms(asset_id, kind, term) SELECT asset_id, 'tag', tag FROM asset_tags",
+    (
+        "INSERT OR IGNORE INTO asset_terms(asset_id, kind, term) "
+        "SELECT asset_id, 'keyword', je.value FROM assets, json_each(CASE WHEN json_valid(extra_keywords_json) "
+        "THEN extra_keywords_json ELSE '[]' END) AS je WHERE typeof(je.value) = 'text'"
+    ),
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, _SCHEMA_STATEMENTS),
     Migration(2, _VECTOR_FAILURES_STATEMENTS),
+    Migration(3, _TERM_SEARCH_STATEMENTS),
 )
 
 

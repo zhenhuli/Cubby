@@ -33,6 +33,7 @@ class LoadedVectors:
         k: int,
         *,
         positive_only: bool = True,
+        excluded: set[str] | None = None,
     ) -> list[tuple[str, float]]:
         """余弦相似度 Top-K；矩阵按 asset_id 排序并用稳定排序保证并列确定。"""
         if not self.ids or self.matrix.size == 0:
@@ -41,7 +42,13 @@ class LoadedVectors:
         if query.shape[0] != self.matrix.shape[1]:
             raise CubbyError("STORAGE_ERROR", "查询向量维度与缓存不一致", hint="执行 /api/vector/reindex 重算向量")
         if allowed is None:
-            selected = list(range(len(self.ids)))
+            excluded_indices = (
+                {self._index[asset_id] for asset_id in excluded if asset_id in self._index} if excluded else set()
+            )
+            if excluded_indices:
+                selected = [index for index in range(len(self.ids)) if index not in excluded_indices]
+            else:
+                selected = list(range(len(self.ids)))
         else:
             selected = [self._index[asset_id] for asset_id in self.ids if asset_id in allowed]
         if not selected:

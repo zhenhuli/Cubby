@@ -43,6 +43,20 @@ class AssetRow:
     archived_at: str | None
 
 
+@dataclass(frozen=True)
+class ScoringRow:
+    """重排打分的轻量资产行：不解析 technical 等无关 JSON/字段。"""
+
+    asset_id: str
+    media_type: str
+    caption: str
+    extra_keywords: list[str]
+    attributes: dict[str, Any]
+    transcript: str
+    preview_key: str | None
+    created_at: str
+
+
 def _storage_error(message: str, hint: str = "检查数据库完整性") -> CubbyError:
     return CubbyError("STORAGE_ERROR", message, hint=hint)
 
@@ -427,6 +441,56 @@ def load_assets_by_ids(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[s
     return result
 
 
+_SCORING_COLUMNS = (
+    "asset_id, media_type, caption, extra_keywords_json, attributes_json, transcript, preview_key, created_at, "
+    "CASE WHEN json_valid(technical_json) THEN json_type(technical_json) ELSE 'invalid' END AS technical_type"
+)
+
+
+def scoring_row_from_row(row: sqlite3.Row) -> ScoringRow:
+    """解析重排所需字段；仍校验 JSON 结构完整性，与 AssetRow 抛同样的存储错误。"""
+    if str(row["technical_type"]) != "object":
+        raise _storage_error("资产 JSON 列损坏")
+    try:
+        extra = json.loads(str(row["extra_keywords_json"]))
+        attributes = json.loads(str(row["attributes_json"]))
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise _storage_error("资产 JSON 列损坏") from exc
+    if not isinstance(extra, list) or not all(isinstance(item, str) for item in extra):
+        raise _storage_error("资产 extra_keywords_json 结构损坏")
+    if not isinstance(attributes, dict):
+        raise _storage_error("资产 attributes/technical 结构损坏")
+    raw_preview = row["preview_key"]
+    return ScoringRow(
+        asset_id=str(row["asset_id"]),
+        media_type=str(row["media_type"]),
+        caption=str(row["caption"]),
+        extra_keywords=[str(item) for item in extra],
+        attributes=dict(attributes),
+        transcript=str(row["transcript"]),
+        preview_key=str(raw_preview) if raw_preview is not None else None,
+        created_at=str(row["created_at"]),
+    )
+
+
+def load_scoring_rows(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[str, ScoringRow]:
+    """按 ID 批量读取重排轻量行，避免为全部融合候选解析 technical 等无关字段。"""
+    result: dict[str, ScoringRow] = {}
+    for start in range(0, len(asset_ids), 400):
+        chunk = asset_ids[start : start + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        try:
+            rows = conn.execute(
+                f"SELECT {_SCORING_COLUMNS} FROM assets WHERE asset_id IN ({placeholders})", chunk
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise _storage_error("批量读取资产失败") from exc
+        for row in rows:
+            parsed = scoring_row_from_row(row)
+            result[parsed.asset_id] = parsed
+    return result
+
+
 def list_candidate_ids(
     conn: sqlite3.Connection,
     *,
@@ -463,71 +527,13 @@ def list_candidate_ids(
     return str(row["ids"]).split("\x1f")
 
 
-def _match_clause(column: str, query_norm: str, terms: list[str]) -> tuple[str, list[str]]:
-    parts: list[str] = []
-    params: list[str] = []
-    if query_norm:
-        parts.append(f"instr(?, {column}) > 0")
-        params.append(query_norm)
-    for term in terms:
-        parts.append(f"({column} = ? OR instr({column}, ?) > 0 OR instr(?, {column}) > 0)")
-        params.extend([term, term, term])
-    return ("(" + " OR ".join(parts) + ")") if parts else "0", params
-
-
-def _rank_tag_sql(where: str, tag_cond: str, kw_cond: str) -> str:
-    return (
-        "SELECT asset_id, SUM(weight) AS score FROM ("
-        "SELECT assets.asset_id AS asset_id, ? AS weight FROM assets "
-        "JOIN asset_tags AS at ON at.asset_id = assets.asset_id "
-        f"WHERE {where} AND {tag_cond} "
-        "UNION ALL "
-        "SELECT assets.asset_id AS asset_id, ? AS weight FROM assets, "
-        "json_each(assets.extra_keywords_json) AS je "
-        f"WHERE {where} AND typeof(je.value) = 'text' AND {kw_cond}"
-        ") GROUP BY asset_id ORDER BY score DESC, asset_id ASC LIMIT ?"
-    )
-
-
-def rank_tag_matches(
-    conn: sqlite3.Connection,
-    *,
-    status: str,
-    media_type: str | None = None,
-    category: str | None = None,
-    owner: str | None = None,
-    batch_id: str | None = None,
-    include_tags: list[str] | None = None,
-    exclude_tags: list[str] | None = None,
-    duration_min: float | None = None,
-    duration_max: float | None = None,
-    query_norm: str,
-    terms: list[str],
-    tag_weight: float,
-    keyword_weight: float,
-    k: int,
-) -> list[tuple[str, float]]:
-    """SQL 侧完成硬过滤、标签/关键词匹配、聚合并只返回 Top K（避免回传海量行）。"""
-    where, params = _filter_clause(
-        status=status,
-        media_type=media_type,
-        category=category,
-        owner=owner,
-        batch_id=batch_id,
-        include_tags=include_tags,
-        exclude_tags=exclude_tags,
-        duration_min=duration_min,
-        duration_max=duration_max,
-    )
-    tag_cond, tag_params = _match_clause("at.tag", query_norm, terms)
-    kw_cond, kw_params = _match_clause("je.value", query_norm, terms)
-    sql = _rank_tag_sql(where, tag_cond, kw_cond)
-    sql_params: list[object] = [tag_weight, *params, *tag_params, keyword_weight, *params, *kw_params, k]
+def list_non_active_ids(conn: sqlite3.Connection) -> list[str]:
+    """默认检索只需排除非 active 资产，避免每次查询读取全部候选 ID。"""
     try:
-        rows = conn.execute(sql, sql_params).fetchall()
+        rows = conn.execute("SELECT asset_id FROM assets WHERE status <> 'active'").fetchall()
     except sqlite3.Error as exc:
-        raise _storage_error("检索候选匹配失败") from exc
-    return [(str(row["asset_id"]), float(row["score"])) for row in rows]
+        raise _storage_error("读取非活跃资产失败") from exc
+    return [str(row["asset_id"]) for row in rows]
 
 
 def load_tags_for_assets(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[str, list[str]]:

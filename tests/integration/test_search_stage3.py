@@ -157,6 +157,29 @@ def test_search_query_routes_reasons_and_degradation(tmp_path: Path) -> None:
         assert all("海边" not in entry["tags"] for entry in visible["items"])
 
 
+def test_search_default_excludes_archived_and_reports_corrupt_scoring_row(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home) as (ctx, main, files):
+        seeded = _seed(main, files)
+        image_a = seeded["a"]["asset_id"]
+        video_c = seeded["c"]["asset_id"]
+        tool_ok(main, "archive_asset", {"asset_id": image_a})
+        active = tool_ok(main, "search_assets", {"query": "海边"})
+        assert image_a not in {entry["asset_id"] for entry in active["items"]}
+        assert video_c in {entry["asset_id"] for entry in active["items"]}
+        archived = tool_ok(main, "search_assets", {"query": "海边", "status": "archived"})
+        assert image_a in {entry["asset_id"] for entry in archived["items"]}
+
+        conn = connect(ctx.db_path)
+        try:
+            conn.execute("UPDATE assets SET technical_json='{bad' WHERE asset_id=?", (video_c,))
+            conn.commit()
+        finally:
+            conn.close()
+        error = tool_err(main, "search_assets", {"query": "海边"})
+        assert error["code"] == "STORAGE_ERROR"
+
+
 def test_search_invalid_arguments(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     with harness(home) as (_ctx, main, files):

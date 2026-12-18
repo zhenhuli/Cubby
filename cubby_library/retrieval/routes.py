@@ -87,27 +87,15 @@ def tag_route(
     return tag_route_raw(pairs, tags_map, query_norm, terms, k=k)
 
 
-def tag_route_for_ids(
-    ranked_ids: Sequence[str],
-    rows_by_id: Mapping[str, AssetRow],
-    tags_map: Mapping[str, list[str]],
+def tag_match_details(
+    tags: Sequence[str],
+    keywords: Sequence[str],
     query_norm: str,
     terms: Sequence[str],
-) -> TagRouteResult:
-    """SQL 已产出 Top K 排序；只为这些资产重建命中标签/关键词明细。"""
-    if not terms:
-        return TagRouteResult((), {})
-    ids: list[str] = []
-    details: dict[str, tuple[list[str], list[str]]] = {}
-    for asset_id in ranked_ids:
-        row = rows_by_id.get(asset_id)
-        if row is None:
-            continue
-        matched_tags, matched_kw, _score = _tag_match(tags_map.get(asset_id, []), row.extra_keywords, query_norm, terms)
-        if matched_tags or matched_kw:
-            ids.append(asset_id)
-            details[asset_id] = (matched_tags, matched_kw)
-    return TagRouteResult(tuple(ids), details)
+) -> tuple[list[str], list[str]]:
+    """返回单个资产命中的标签与补充关键词（仅用于最终分页项的命中解释）。"""
+    matched_tags, matched_keywords, _score = _tag_match(tags, keywords, query_norm, terms)
+    return matched_tags, matched_keywords
 
 
 def _row_fulltext_text(row: AssetRow, tags: Sequence[str]) -> str:
@@ -122,38 +110,56 @@ def _row_fulltext_text(row: AssetRow, tags: Sequence[str]) -> str:
     return " ".join(parts).lower()
 
 
+def fulltext_match_terms(row: AssetRow, tags: Sequence[str], terms: Sequence[str]) -> list[str]:
+    """返回资产全文匹配到的查询词，仅用于最终分页项的命中解释。"""
+    text = _row_fulltext_text(row, tags)
+    return [term for term in terms if term.lower() in text]
+
+
 def _fulltext_candidates(
     conn: sqlite3.Connection,
-    allowed_ids: set[str],
+    allowed_ids: set[str] | None,
     terms: Sequence[str],
     k: int,
+    *,
+    excluded_ids: set[str] | None = None,
 ) -> tuple[list[str], dict[str, float]]:
+    if allowed_ids is not None and not allowed_ids:
+        return [], {}
     long_terms = [term for term in terms if len(term) >= 3]
     short_terms = [term for term in terms if len(term) < 3]
     ordered: list[str] = []
     bm25_raw: dict[str, float] = {}
+
+    def allowed(asset_id: str) -> bool:
+        return (allowed_ids is None or asset_id in allowed_ids) and (
+            excluded_ids is None or asset_id not in excluded_ids
+        )
+
     if long_terms:
         for asset_id, raw in fts_long_candidates(conn, long_terms, k):
-            if asset_id in allowed_ids:
+            if allowed(asset_id):
                 ordered.append(asset_id)
                 bm25_raw[asset_id] = raw
     for term in short_terms:
         for asset_id in fts_short_candidates(conn, term, k):
-            if asset_id in allowed_ids:
+            if allowed(asset_id):
                 ordered.append(asset_id)
     return dedupe_preserve(ordered), bm25_raw
 
 
 def _rank_fulltext(
     conn: sqlite3.Connection,
-    allowed_ids: set[str],
+    allowed_ids: set[str] | None,
     terms: Sequence[str],
     load_bundle: Callable[[list[str]], tuple[Mapping[str, AssetRow], Mapping[str, list[str]]]],
     k: int,
+    *,
+    excluded_ids: set[str] | None = None,
 ) -> FulltextRouteResult:
-    if not allowed_ids or not terms:
+    if (allowed_ids is not None and not allowed_ids) or not terms:
         return FulltextRouteResult((), {}, {})
-    ordered, bm25_raw = _fulltext_candidates(conn, allowed_ids, terms, k)
+    ordered, bm25_raw = _fulltext_candidates(conn, allowed_ids, terms, k, excluded_ids=excluded_ids)
     rows_map, tags_map = load_bundle(ordered)
     details: dict[str, list[str]] = {}
     ranked: list[str] = []
@@ -161,8 +167,7 @@ def _rank_fulltext(
         row = rows_map.get(asset_id)
         if row is None:
             continue
-        text = _row_fulltext_text(row, tags_map.get(asset_id, []))
-        matched = [term for term in terms if term.lower() in text]
+        matched = fulltext_match_terms(row, tags_map.get(asset_id, []), terms)
         if not matched:
             continue
         details[asset_id] = matched
@@ -170,6 +175,21 @@ def _rank_fulltext(
         if len(ranked) >= k:
             break
     return FulltextRouteResult(tuple(ranked), {asset_id: details[asset_id] for asset_id in ranked}, bm25_raw)
+
+
+def fulltext_route_index(
+    conn: sqlite3.Connection,
+    allowed_ids: set[str] | None,
+    terms: Sequence[str],
+    *,
+    excluded_ids: set[str] | None = None,
+    k: int = ROUTE_K,
+) -> FulltextRouteResult:
+    """索引侧全文召回：不装载候选资产行/标签，命中词与明细留到分页项构建时计算。"""
+    if (allowed_ids is not None and not allowed_ids) or not terms:
+        return FulltextRouteResult((), {}, {})
+    ordered, bm25_raw = _fulltext_candidates(conn, allowed_ids, terms, k, excluded_ids=excluded_ids)
+    return FulltextRouteResult(tuple(ordered[:k]), {}, bm25_raw)
 
 
 def fulltext_route(
@@ -190,15 +210,3 @@ def fulltext_route(
         return subset, tags_map
 
     return _rank_fulltext(conn, set(allowed), terms, bundle, k)
-
-
-def fulltext_route_lazy(
-    conn: sqlite3.Connection,
-    allowed_ids: set[str],
-    terms: Sequence[str],
-    load_bundle: Callable[[list[str]], tuple[Mapping[str, AssetRow], Mapping[str, list[str]]]],
-    *,
-    k: int = ROUTE_K,
-) -> FulltextRouteResult:
-    """仅供检索服务使用：按 FTS 候选按需加载少量资产行与标签。"""
-    return _rank_fulltext(conn, allowed_ids, terms, load_bundle, k)

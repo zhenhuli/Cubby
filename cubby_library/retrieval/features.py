@@ -56,10 +56,18 @@ def tag_coverage(tags: Sequence[str], extra_keywords: Sequence[str], query_norm:
         return 0.0
     total = 0.0
     for term in terms:
-        if any(_term_matches(tag, term) for tag in tags):
+        hit = False
+        for tag in tags:
+            if tag and (tag == term or term in tag or tag in term):
+                hit = True
+                break
+        if hit:
             total += TAG_WEIGHT
-        elif any(_term_matches(keyword, term) for keyword in extra_keywords):
-            total += KEYWORD_WEIGHT
+            continue
+        for keyword in extra_keywords:
+            if keyword and (keyword == term or term in keyword or keyword in term):
+                total += KEYWORD_WEIGHT
+                break
     return clamp01(total / len(terms))
 
 
@@ -101,16 +109,12 @@ def quality_score(
     tags: Sequence[str],
 ) -> float:
     """适用字段完整度：按媒体类型适用项归一。"""
-    applicable: list[bool] = []
+    total = 3
+    passed = int(bool(attributes)) + int(bool(extra_keywords)) + int(len(tags) >= 3)
     if media_type in ("video", "audio"):
-        applicable.append(bool(preview_key))
-        applicable.append(bool(transcript.strip()))
-    applicable.append(bool(attributes))
-    applicable.append(bool(extra_keywords))
-    applicable.append(len(tags) >= 3)
-    if not applicable:
-        return 0.0
-    return sum(1 for item in applicable if item) / len(applicable)
+        total += 2
+        passed += int(bool(preview_key)) + int(bool(transcript.strip()))
+    return passed / total if total else 0.0
 
 
 @lru_cache(maxsize=8192)
@@ -160,13 +164,16 @@ def feature_values(data: FeatureInput) -> dict[str, float | None]:
     }
 
 
+_RERANK_ITEMS = tuple(RERANK_WEIGHTS.items())
+
+
 def score_candidate(data: FeatureInput, weights: Mapping[str, float] | None = None) -> float:
     """缺失特征按剩余可用特征重新归一化权重后加权求和。"""
-    active_weights = RERANK_WEIGHTS if weights is None else weights
+    items = _RERANK_ITEMS if weights is None else tuple(weights.items())
     values = feature_values(data)
     weighted = 0.0
     total_weight = 0.0
-    for name, weight in active_weights.items():
+    for name, weight in items:
         value = values.get(name)
         if value is None:
             continue

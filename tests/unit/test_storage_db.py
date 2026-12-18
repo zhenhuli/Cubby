@@ -323,6 +323,60 @@ def test_backup_database_failure_maps_storage_error(tmp_path: Path) -> None:
     assert excinfo.value.code == "STORAGE_ERROR"
 
 
+def test_migration_v3_backfills_and_maintains_asset_terms(tmp_path: Path) -> None:
+    db_path = tmp_path / "library.db"
+    assert migrate(db_path, migrations=MIGRATIONS[:2]) == 2
+    conn = connect(db_path)
+    try:
+        with transaction(conn):
+            conn.execute(
+                "INSERT INTO assets(asset_id, asset_key, file_hash, media_type, caption, extra_keywords_json, "
+                "created_at, updated_at) VALUES(?, ?, ?, 'image', 'cat', ?, ?, ?)",
+                (
+                    "as_0123456789ab",
+                    "images/2026/12/abcdef012345.png",
+                    "a" * 64,
+                    '["猫","动物"]',
+                    utc_now_iso(),
+                    utc_now_iso(),
+                ),
+            )
+            conn.execute(
+                "INSERT INTO asset_tags(asset_id, tag, created_at) VALUES(?, ?, ?)",
+                ("as_0123456789ab", "宠物", utc_now_iso()),
+            )
+    finally:
+        conn.close()
+    assert migrate(db_path) == SCHEMA_VERSION
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT kind, term FROM asset_terms WHERE asset_id=? ORDER BY kind, term", ("as_0123456789ab",)
+        ).fetchall()
+        assert [(row["kind"], row["term"]) for row in rows] == [
+            ("keyword", "动物"),
+            ("keyword", "猫"),
+            ("tag", "宠物"),
+        ]
+        conn.execute("UPDATE assets SET extra_keywords_json=? WHERE asset_id=?", ('["狗"]', "as_0123456789ab"))
+        conn.execute("DELETE FROM asset_tags WHERE asset_id=?", ("as_0123456789ab",))
+        conn.execute(
+            "INSERT INTO asset_tags(asset_id, tag, created_at) VALUES(?, ?, ?)",
+            ("as_0123456789ab", "新标签", utc_now_iso()),
+        )
+        conn.execute("UPDATE assets SET extra_keywords_json='{bad' WHERE asset_id=?", ("as_0123456789ab",))
+        conn.commit()
+        rows = conn.execute(
+            "SELECT kind, term FROM asset_terms WHERE asset_id=? ORDER BY kind, term", ("as_0123456789ab",)
+        ).fetchall()
+        assert [(row["kind"], row["term"]) for row in rows] == [("tag", "新标签")]
+        conn.execute("DELETE FROM assets WHERE asset_id=?", ("as_0123456789ab",))
+        conn.commit()
+        assert conn.execute("SELECT count(*) AS total FROM asset_terms").fetchone()["total"] == 0
+    finally:
+        conn.close()
+
+
 def test_foreign_keys_cascade_and_check_constraints(tmp_path: Path) -> None:
     db_path = tmp_path / "library.db"
     migrate(db_path)
