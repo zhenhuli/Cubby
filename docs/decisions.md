@@ -377,3 +377,13 @@
 - 决策：产品名称统一为 **Cubby**，不再起中文名，也不在界面与文档标题中显示“素材小屋”中文别名。Web UI 标题与品牌、REST 应用标题、MCP 使用说明、CLI 描述、README 标题、包描述与核心包文档字符串统一改为 Cubby（应用描述保留“本机 / 局域网小型全能素材库”的功能说明）；同步更新对应测试断言。D-001 等历史决策记录按只追加原则保留原样。
 - 原因：用户明确不喜欢“素材小屋”，并决定直接使用 Cubby 作为唯一名称，避免中英文别名不一致。
 - 影响：仅用户可见名称与文档文本调整，不改变包名 `cubby_library`、CLI `cubby`、环境变量 `CUBBY_*`、数据目录、接口与配置。
+
+## D-051 阶段 6 macOS 实机验收与 Python 3.14 bench 测试加载修复
+- 日期：2026-12-18
+- 决策：
+  1. macOS 实机验收在 macOS 15.5（arm64）、Python 3.14.7、onnxruntime 1.32.0、numpy 2.5.5、tokenizers 1.0.0、Pillow 13.0.0 环境完成：由 Windows 仓库 `git bundle` 克隆到 `~/Desktop/Cubby`（基线提交 `8a9991a`，工作树干净、无模型/运行数据、`.command`/`.sh` 可执行位保持），在仓库外虚拟环境 `~/cubby-venv` 执行 `pip install .[dev]` 安装；所有验收数据、模型、截图与脚本存放在 `~/cubby-acceptance`，未进入仓库。验收完成后整合 Windows 端同时产生的产品名称统一提交 `3cfbe65`（D-050），本决策编号顺延为 D-051。
+  2. 首次全量 `scripts/verify.py` 在 macOS 暴露 P1 兼容问题：`tests/unit/test_stage5_cli_bench.py::_load_bench()` 使用 `importlib.util.module_from_spec` 加载 `scripts/bench.py` 后未登记 `sys.modules`，Python 3.14 的 `dataclasses` 处理 `from __future__ import annotations` 时查不到模块并抛 `AttributeError`。修复为在 `exec_module` 前登记 `sys.modules[spec.name] = module`（并导入 `sys`），属测试加载器标准用法，不修改产品代码、校验规则或门禁门槛；修复后全量 `verify.py` 通过：469 passed、总分支覆盖率 94.33%、validation 98.50%、storage 90.41%、retrieval 97.05%、embedding 96.56%、auth 98.70%，其余检查全部通过。
+  3. macOS 验收证据：两启动脚本中文 Python 版本提示、127.0.0.1/0.0.0.0 绑定、地址打印与 SIGINT 优雅退出（退出码 0、端口释放）通过；`cubby doctor` 空运行根缺模型 WARN、在线 `cubby models pull all` 成功且复查跳过、`doctor` 全 PASS；真实模型 `eval_retrieval.py` 达到 `Recall@10=1.0000`、`MRR=1.0000`、向量 22/22 就绪、2.13 秒；50,000 资产 fake 模式 60 秒混合并发与 real 模式单请求全部目标达标（fake：搜索 p95 47.74ms、冷查 876.11ms、列表 3.19ms、创建 7.40ms、媒体 2.13ms、启动 6.09ms、混合检索 p95 1480.43ms、混合入库 p95 49.55ms、973 请求/错误 0、RSS 675.8MB；real：搜索 p95 95.38ms、冷查 1000.80ms、列表 3.34ms、创建 8.23ms、媒体 1.87ms、启动 2.57ms、RSS 1026.3MB）；Chromium headless 本机主人浏览器全流程（素材库网格/列表/分页、搜索、详情预览、视频 poster/proxy、音频、编辑校验与保存、归档/恢复、彻底删除二次确认、健康度与重算、词表、审计筛选、用量、令牌创建/改权限/复制 MCP 配置）与 LAN 只读登录（只读身份、主机页隐藏、无写按钮、退出回登录页）通过，无 JS 异常；LAN MCP Bearer 只读/读写权限边界与写入检索下载 SHA-256 一致、`delete_asset` 主机专属拒绝均通过。
+  4. 问题记录：仅 1 项 P2 观察项——浏览器自动请求 `/favicon.ico` 返回 404（未提供 favicon，仅控制台资源提示，不影响功能），不阻断发布；P1 已修复且全量 verify 复验通过。同步回填 `docs/release-notes-v0.1.0.md` macOS 验收结果、更新 README 状态与索引。
+- 原因：完成用户要求的 macOS 实机完整验收；Python 3.14 是 macOS 默认可用 Python，测试加载器未登记 `sys.modules` 违反 importlib 对 dataclass 模块的约定，会导致跨平台门禁失败，必须在发布前修复并重新验证两平台要求。
+- 影响：v0.1.0 两平台（Windows/macOS）验收结果齐备且均通过，无 P0/P1 遗留；后续用 `spec_from_file_location` 动态加载包含 dataclass 的脚本时须先登记 `sys.modules`；本提交仅中文 commit，包含测试加载器修复与验收文档回填，不打标签、不 push。

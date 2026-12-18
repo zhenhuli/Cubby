@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import types
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ def _load_bench() -> types.ModuleType:
     spec = importlib.util.spec_from_file_location("cubby_bench_script", ROOT / "scripts" / "bench.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

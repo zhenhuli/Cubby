@@ -1,6 +1,6 @@
 # Cubby v0.1.0 发布说明
 
-> 状态：Windows 发布候选验收通过（2026-12-18）；macOS 实机验收待用户复制仓库到 macOS 机器后完成。  
+> 状态：Windows 与 macOS 发布候选验收均通过（2026-12-18）；本版本尚未打 Git 标签、未 push；发布提交/标签由用户明确指令后执行。  
 > 本版本尚未打 Git 标签、未 push；发布提交/标签由用户明确指令后执行。
 
 ## 版本与交付物
@@ -59,11 +59,22 @@
 
 ### 结论
 
-Windows 发布候选验收通过；无 P0/P1 阻断项。**macOS 尚未执行验收**，不作为本次 Windows 结论的一部分，保留为发布前待办（见下一节交接清单）。
+Windows 发布候选验收通过；无 P0/P1 阻断项。macOS 实机验收已于同日完成（见下一节），两平台结果齐备。
+
+## macOS 验收结果（2026-12-18）
+
+- 环境与复制：macOS 15.5（arm64/Apple Silicon）、Python 3.14.7、onnxruntime 1.32.0、numpy 2.5.5、tokenizers 1.0.0、Pillow 13.0.0；由 Windows 仓库 git bundle 克隆到 `~/Desktop/Cubby`（基线提交 `8a9991a`，工作树干净、无模型/运行数据、`.command`/`.sh` 保持可执行）；安装与运行在仓库外虚拟环境 `~/cubby-venv` 完成。
+- 安装与门禁：`pip install .[dev]`（含运行依赖与测试依赖）成功；首次全量 `python3 scripts/verify.py` 暴露 1 项 P1 兼容问题：`tests/unit/test_stage5_cli_bench.py` 的 `_load_bench()` 用 `module_from_spec` 加载 `scripts/bench.py` 后未注册到 `sys.modules`，Python 3.14 在 `dataclasses` 解析 `from __future__ import annotations` 时触发 `AttributeError`。按标准 importlib 用法在 `exec_module` 前登记 `sys.modules[spec.name] = module` 修复（仅测试加载器，不改产品代码/门禁规则）；复跑全量 `verify.py` 通过：**469 passed**，总分支覆盖率 **94.33%**（门槛 85%），核心分组 validation **98.50%**、storage **90.41%**、retrieval **97.05%**、embedding **96.56%**、auth **98.70%**（均 ≥90%），ruff/format/mypy --strict/结构检查/文档/契约/安全红线/前端依赖检查全部通过。
+- 启动脚本：`launchers/start-local.command` 绑定 127.0.0.1:8765/8766，本机主人免登录，`/health`、`/api/config`、`/api/session` 正常；`launchers/start-lan.command` 绑定 0.0.0.0:8765/8766 并打印本机/局域网地址（本机 192.168.2.127）与 MCP 端点；两脚本以不可满足的 Python 3.9.6 假解释器验证中文版本提示（提示含 Python 3.11+ 与安装指引，退出码 1）；向进程组发送 SIGINT 模拟 `Ctrl+C`，两脚本均优雅退出（退出码 0）且 8765/8766 端口释放。
+- 模型与评测：空运行根 `cubby doctor` 显示缺模型 WARN 与 `cubby models pull` 补齐命令；在线 `cubby models pull all` 成功拉取文本/图像模型并校验通过，再次 pull 跳过，`doctor` 所有检查 PASS；`python3 scripts/eval_retrieval.py --models-from <models>` 在真实 ONNX 上完成 22 资产/16 查询：text/image 向量 22/22 就绪、0 失败，**Recall@10=1.0000、MRR=1.0000**，总耗时 2.13 秒，与 D-046 基线一致且无降级 notes。
+- 性能基准（50,000 资产）：fake 模式 60 秒混合并发（20 客户端）建库 7.65s、冷查询 876.11ms、搜索 p95 47.74ms、列表 3.19ms、创建 7.40ms、媒体首字节 2.13ms、启动 6.09ms、混合 973 请求（检索 p95 **1480.43ms ≤2000**、入库 p95 49.55ms、错误 0）、RSS 675.8MB，**全部目标达标**；real 模式单请求（真实 ONNX 查询编码器，不跑混合）冷查询 1000.80ms、搜索 p95 95.38ms、列表 3.34ms、创建 8.23ms、媒体首字节 1.87ms、启动 2.57ms、RSS 1026.3MB，均达标。
+- 浏览器验收（macOS 本机 Chromium headless，端到端 25 条合成素材：23 图 + 1 视频 + 1 音频）：本机主人免登录；素材库网格/列表切换与分页（20+5）、自然语言搜索命中与命中原因、图片详情原图预览、视频 poster 与 proxy 切换、音频播放器；编辑逐字段校验错误（caption/description/tags）与保存后 revision 递增；归档/恢复；主机彻底删除错误确认被拒、输入完整 asset_id 后删除成功；健康度模型可用/向量覆盖 24/24 与 23/23/重算向量按钮；词表分组/别名/禁用词保存版本递增为 2；审计按动作 `asset.purge` + 日期筛选（1/32 条）；用量页；令牌创建只读令牌、读写令牌权限切换与恢复、复制 MCP 配置（剪贴板内容含 `/mcp`、`Bearer` 与 `get_contract`）。全程无 JS 报错/未捕获异常，除故意触发编辑校验 400 与浏览器自动请求 `/favicon.ico` 404（见问题记录）外无预期外 4xx/5xx。另以无模型运行根验证健康度页显示文本/图像模型“不可用”+原因+补齐命令，重算按钮按预期返回 503 `MODEL_UNAVAILABLE` 并给出 `cubby models pull text/image` 提示。
+- 局域网验收：用 `http://192.168.2.127:8765/` 打开登录页，错误令牌被拒并显示 401 提示；只读令牌 `mac-readonly` 登录后身份为“只读：mac-readonly”，词表/审计/用量/令牌管理入口隐藏，详情页无编辑/归档/恢复/彻底删除按钮，退出后回到登录页；HTTP/MCP 边界：未登录 `/api/session` 401，只读 Cookie 访问主机专属接口/修改资产 403，只读 Bearer MCP `get_contract`/`search_assets` 正常而写工具 `archive_asset`/`get_upload_url` 返回 `FORBIDDEN`；读写令牌 `mac-writer` 通过 LAN Bearer MCP 完成 `initialize`/`tools/list`(12)/`get_contract`/`get_upload_url`→PUT→`create_asset`（owner=mac-writer）→双向量就绪→`search_assets` 命中→`get_download_url` 下载 SHA-256 与原图一致，自己的资产可归档/恢复，`delete_asset` 返回 `FORBIDDEN(host_only)`，主机按 owner 过滤命中 1 条。
+- 问题记录与结论：P1 兼容问题已修复并复验通过；仅记录 1 项 P2 观察项——浏览器自动请求 `/favicon.ico` 返回 404（项目未提供 favicon，仅控制台资源提示，不影响功能与安全），不阻断发布。**macOS 发布候选验收通过；Windows 与 macOS 两平台结果均通过，无 P0/P1 遗留。**
 
 ## macOS 交接验收步骤
 
-用户将仓库复制到 macOS 机器后按以下顺序验收（保持与本文件相同的版本/提交）：
+以下为 macOS 实机验收步骤（2026-12-18 已按此执行，结果见上一节）：
 
 1. 环境：安装 Python 3.11+（建议 3.12 或 3.13，确保 `python3` 与 `pip3` 可用）；如使用虚拟环境请先激活；确认复制后的 `.command`/`.sh` 有执行权限，若复制过程丢失可执行 `chmod +x launchers/*.command scripts/dev-env.sh`。
 2. 安装：仓库根执行 `python3 -m pip install .`；确认无模型/无运行数据被带入仓库。
@@ -78,7 +89,8 @@ Windows 发布候选验收通过；无 P0/P1 阻断项。**macOS 尚未执行验
 
 ## 已知限制与注意事项
 
-- macOS 实机结果待验收，不伪造跨平台通过；Windows 结果基于本机（6 核 12 线程、Python 3.15.1 自动测试与 Python 3.13.16 真实模型/干净验收）。
+- 两平台验收结果：Windows 结果基于本机（6 核 12 线程、Python 3.15.1 自动测试与 Python 3.13.16 真实模型/干净验收）；macOS 结果基于 macOS 15.5 arm64、Python 3.14.7 + onnxruntime 1.32.0 自动测试/真实模型/性能基准/浏览器验收，均无 P0/P1 遗留。
+- 已知小问题：浏览器自动请求 `/favicon.ico` 返回 404（未提供 favicon），仅控制台资源提示，不影响功能（macOS 验收记录为 P2 观察项）。
 - `onnxruntime` 在部分新 Python 版本暂无 wheel（如本机 Python 3.15）；此时向量降级为标签/全文，安装匹配版本 `onnxruntime` 后重算向量即可恢复。
 - 模型权重不随仓库/发布包分发，首次使用需联网拉取或离线 `--from` 拷贝。
 - 局域网模式由 Windows 防火墙首次放行；验收时请允许专用网络端口 8765/8766 或自定端口。
