@@ -1,4 +1,4 @@
-"""数据目录解析、持久化与初始化（cubby home set / --home，见 docs/08 §1.1）。"""
+"""数据目录解析、环境区分与初始化（CUBBY_ENV=prod|dev，见 docs/08 §1.1）。"""
 
 from __future__ import annotations
 
@@ -12,22 +12,42 @@ from pathlib import Path
 from cubby_library.errors import CubbyError
 
 RUNTIME_DIRS = ("data", "config", "logs", "models")
-_POINTER_FILENAME = "home.json"
+ENVIRONMENTS = ("prod", "dev")
+DEFAULT_ENVIRONMENT = "prod"
+_ENVIRONMENT_ENV_VAR = "CUBBY_ENV"
+_POINTER_FILENAMES = {"prod": "home.json", "dev": "home-dev.json"}
+
+
+def current_environment(env: Mapping[str, str] | None = None) -> str:
+    """解析当前环境：仅接受 prod/dev，未设置或空值默认 prod。"""
+    effective_env = os.environ if env is None else env
+    raw = effective_env.get(_ENVIRONMENT_ENV_VAR)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_ENVIRONMENT
+    value = str(raw).strip().lower()
+    if value not in ENVIRONMENTS:
+        raise CubbyError(
+            "CONFIG_ERROR",
+            f"无效的 {_ENVIRONMENT_ENV_VAR}：{raw}",
+            hint=f"{_ENVIRONMENT_ENV_VAR} 只能设置为 prod 或 dev",
+        )
+    return value
 
 
 def pointer_path(platform: str | None = None, env: Mapping[str, str] | None = None) -> Path:
-    """返回保存数据目录指针的配置文件路径（仅保存路径字符串，不含业务数据）。"""
+    """返回当前环境保存数据目录指针的配置文件路径（正式与开发使用不同文件）。"""
     effective_platform = platform or sys.platform
     effective_env = os.environ if env is None else env
+    filename = _POINTER_FILENAMES[current_environment(effective_env)]
     if effective_platform == "win32":
         raw_base = effective_env.get("APPDATA", "").strip()
         base = Path(raw_base).expanduser() if raw_base else Path.home() / "AppData" / "Roaming"
-        return base / "Cubby" / _POINTER_FILENAME
+        return base / "Cubby" / filename
     if effective_platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Cubby" / _POINTER_FILENAME
+        return Path.home() / "Library" / "Application Support" / "Cubby" / filename
     raw_base = effective_env.get("XDG_CONFIG_HOME", "").strip()
     base = Path(raw_base).expanduser() if raw_base else Path.home() / ".config"
-    return base / "cubby" / _POINTER_FILENAME
+    return base / "cubby" / filename
 
 
 def _corrupt_pointer(file: Path, reason: str) -> CubbyError:
@@ -122,9 +142,9 @@ def set_saved_home(target: str | Path, pointer: Path | None = None) -> Path:
     home = Path(text).expanduser().resolve()
     if home.exists() and not home.is_dir():
         raise CubbyError("CONFIG_ERROR", f"数据目录路径不是文件夹：{home}", hint="请指定一个目录")
+    file = pointer if pointer is not None else pointer_path()
     ensure_home(home)
     _verify_writable(home)
-    file = pointer if pointer is not None else pointer_path()
     payload = json.dumps({"path": str(home)}, ensure_ascii=False, indent=2) + "\n"
     _atomic_write_pointer(file, payload)
     return home
@@ -135,11 +155,12 @@ def resolve_home(explicit: str | Path | None = None, *, pointer: Path | None = N
     if explicit is not None and str(explicit).strip():
         return Path(explicit).expanduser().resolve()
     file = pointer if pointer is not None else pointer_path()
+    environment = current_environment()
     saved = load_saved_home(file)
     if saved is None:
         raise CubbyError(
             "CONFIG_ERROR",
-            "尚未设置 Cubby 数据目录",
+            f"尚未设置 Cubby 数据目录（当前环境：{environment}）",
             hint=(
                 "请先询问用户要把 Cubby 数据保存在哪个目录（不要默认放 C 盘），"
                 "然后执行：cubby home set <目录>；单次临时使用可加 --home <目录>"

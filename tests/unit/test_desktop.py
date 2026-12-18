@@ -20,6 +20,11 @@ from cubby_library.interfaces import cli, desktop
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture(autouse=True)
+def _clear_cubby_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
+
+
 class _FakeHandle:
     def __init__(self, log: list[str], name: str) -> None:
         self.log = log

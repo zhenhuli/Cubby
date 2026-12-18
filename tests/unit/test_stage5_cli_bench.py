@@ -10,18 +10,27 @@ from typing import Any
 
 import pytest
 
+from cubby_library.errors import CubbyError
 from cubby_library.interfaces import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _load_bench() -> types.ModuleType:
-    spec = importlib.util.spec_from_file_location("cubby_bench_script", ROOT / "scripts" / "bench.py")
+def _load_script(module_name: str, filename: str) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(module_name, ROOT / "scripts" / filename)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def _load_bench() -> types.ModuleType:
+    return _load_script("cubby_bench_script", "bench.py")
+
+
+def _load_eval() -> types.ModuleType:
+    return _load_script("cubby_eval_script", "eval_retrieval.py")
 
 
 def test_startup_prints_local_lan_and_mcp(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
@@ -61,16 +70,29 @@ def test_browser_url_scheduling_and_open_browser_guard(monkeypatch: pytest.Monke
     assert result is None and captured == ["http://127.0.0.1:8765/"]
 
 
-def test_dev_scripts_are_cross_platform_and_use_explicit_home() -> None:
-    dev_cmd = (ROOT / "scripts" / "dev-env.cmd").read_text(encoding="utf-8")
-    dev_sh = (ROOT / "scripts" / "dev-env.sh").read_text(encoding="utf-8")
+def test_dev_scripts_initialize_venv_and_activate_dev_environment() -> None:
     assert not (ROOT / "launchers").exists()
-    for content in (dev_cmd, dev_sh):
-        assert "CUBBY_HOME" not in content
-        assert "--home" in content and "8865" in content and "8866" in content and "dev-env" in content
-    assert '--home "%~dp0..\\dev-env"' in dev_cmd
-    assert '--home "$ROOT/dev-env"' in dev_sh
-    assert dev_sh.startswith("#!/usr/bin/env bash")
+    assert not (ROOT / "scripts" / "dev-env.cmd").exists()
+    assert not (ROOT / "scripts" / "dev-env.sh").exists()
+    assert not (ROOT / "dev-env").exists()
+
+    setup_ps1 = (ROOT / "scripts" / "setup-dev.ps1").read_text(encoding="utf-8")
+    setup_sh = (ROOT / "scripts" / "setup-dev.sh").read_text(encoding="utf-8")
+    shell_ps1 = (ROOT / "scripts" / "dev-shell.ps1").read_text(encoding="utf-8")
+    shell_cmd = (ROOT / "scripts" / "dev-shell.cmd").read_text(encoding="utf-8")
+    shell_sh = (ROOT / "scripts" / "dev-shell.sh").read_text(encoding="utf-8")
+
+    for content in (setup_ps1, setup_sh):
+        assert ".venv" in content and 'pip install -e ".[dev]"' in content
+        assert "CUBBY_HOME" not in content and "dev-env" not in content and "--home" not in content
+    for content in (shell_ps1, shell_cmd, shell_sh):
+        assert "CUBBY_ENV" in content and "dev" in content and ".venv" in content
+        assert "CUBBY_HOME" not in content and "dev-env" not in content and "--home" not in content
+    assert "Activate.ps1" in shell_ps1
+    assert "activate.bat" in shell_cmd and "CUBBY_ENV=dev" in shell_cmd
+    assert "export CUBBY_ENV=dev" in shell_sh and ".venv/bin/activate" in shell_sh
+    assert setup_sh.startswith("#!/usr/bin/env bash")
+    assert shell_sh.startswith("#!/usr/bin/env bash")
 
 
 def test_release_workflow_builds_wheel_and_source_zip() -> None:
@@ -107,7 +129,7 @@ def test_bench_p95_and_smoke_run() -> None:
     args = types.SimpleNamespace(
         mode="fake",
         assets=60,
-        models_from=str(ROOT / "dev-env" / "models"),
+        models_from=None,
         concurrency_seconds=0.0,
         mixed_clients=2,
         search_samples=2,
@@ -164,3 +186,28 @@ def test_bench_p95_and_smoke_run() -> None:
         )
         == 2
     )
+
+
+def test_eval_and_bench_default_model_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: Any) -> None:
+    bench = _load_bench()
+    eval_script = _load_eval()
+    env_models = tmp_path / "env-models"
+    monkeypatch.setenv("CUBBY_EVAL_MODELS_DIR", str(env_models))
+    assert bench._default_models_from() == env_models
+    assert eval_script._default_models_from() == env_models
+
+    monkeypatch.delenv("CUBBY_EVAL_MODELS_DIR", raising=False)
+    home = tmp_path / "current-home"
+    monkeypatch.setattr(bench.runtime, "resolve_home", lambda: home)
+    assert bench._default_models_from() == home / "models"
+    assert eval_script._default_models_from() == home / "models"
+
+    def _no_home() -> Path:
+        raise CubbyError("CONFIG_ERROR", "尚未设置 Cubby 数据目录", hint="cubby home set <目录>")
+
+    monkeypatch.setattr(bench.runtime, "resolve_home", _no_home)
+    assert bench._default_models_from() is None
+    assert eval_script._default_models_from() is None
+    assert eval_script.main([]) == 2
+    err = capsys.readouterr().err
+    assert "CUBBY_EVAL_MODELS_DIR" in err and "--models-from" in err

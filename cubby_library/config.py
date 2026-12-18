@@ -1,4 +1,4 @@
-"""配置加载：默认值 → config/cubby.json → CUBBY_* 环境变量覆盖（docs/03 §3）。"""
+"""配置加载：环境默认值 → config/cubby.json → CUBBY_* 环境变量覆盖（docs/03 §3）。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from cubby_library.errors import CubbyError
+from cubby_library.runtime import current_environment
 from cubby_library.validation.common import field_error
 from cubby_library.validation.limits import ValidationLimits
 from cubby_library.validation.schemas import validate_schema
@@ -35,6 +36,10 @@ DEFAULT_CONFIG_DATA: dict[str, Any] = {
         "max_attributes": 20,
     },
     "retention": {"usage_days": 90, "audit_days": 365},
+}
+_ENVIRONMENT_SERVER_PORTS: dict[str, dict[str, int]] = {
+    "prod": {"port": 8765, "file_port": 8766},
+    "dev": {"port": 8865, "file_port": 8866},
 }
 
 
@@ -75,8 +80,12 @@ class Config:
     retention: RetentionConfig
 
 
-def default_config_data() -> dict[str, Any]:
-    return copy.deepcopy(DEFAULT_CONFIG_DATA)
+def default_config_data(environment: str = "prod") -> dict[str, Any]:
+    if environment not in _ENVIRONMENT_SERVER_PORTS:
+        raise CubbyError("CONFIG_ERROR", f"无效的环境：{environment}", hint="环境只能是 prod 或 dev")
+    data = copy.deepcopy(DEFAULT_CONFIG_DATA)
+    data["server"].update(_ENVIRONMENT_SERVER_PORTS[environment])
+    return data
 
 
 def config_path(home: Path) -> Path:
@@ -216,8 +225,9 @@ def _build_config(data: dict[str, Any]) -> Config:
 
 
 def load_config(home: Path, env: Mapping[str, str] | None = None) -> Config:
-    """加载有效配置；未知键/类型/范围错误统一抛 CONFIG_ERROR。"""
-    data = default_config_data()
+    """加载有效配置；环境变量 CUBBY_ENV 选择 prod/dev 默认值，其余错误统一抛 CONFIG_ERROR。"""
+    effective_env = os.environ if env is None else env
+    data = default_config_data(current_environment(effective_env))
     path = config_path(home)
     if path.is_file():
         try:
@@ -227,7 +237,7 @@ def load_config(home: Path, env: Mapping[str, str] | None = None) -> Config:
                 [field_error("$", "invalid", "配置文件无法读取或不是合法 JSON", "修正 cubby.json")]
             ) from exc
         data = _merge_file_data(data, raw)
-    data = _apply_env(data, os.environ if env is None else env)
+    data = _apply_env(data, effective_env)
     try:
         validate_schema("config.json", data)
     except CubbyError as exc:

@@ -42,7 +42,17 @@ _SECRET_PATTERNS = (
     re.compile(r"sk-[A-Za-z0-9]{20,}"),
     re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}"),
 )
-SKIP_SCAN_DIRS = {".git", "dev-env", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "data", "models"}
+SKIP_SCAN_DIRS = {
+    ".git",
+    ".venv",
+    "dev-env",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    "data",
+    "models",
+}
 SKIP_SCAN_FILES = {".coverage"}
 
 

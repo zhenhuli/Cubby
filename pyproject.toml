@@ -39,7 +39,7 @@ cubby_library = ["static/*.html", "contracts/schema/*.json", "contracts/guides/*
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-exclude = ["dev-env", "data", "config", "logs", "models"]
+extend-exclude = [".venv", "dev-env", "data", "config", "logs", "models"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "C90", "RUF"]

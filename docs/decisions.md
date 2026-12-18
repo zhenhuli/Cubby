@@ -442,3 +442,16 @@
   4. 开发环境脚本 `scripts/dev-env.cmd` / `dev-env.sh` 改为显式传 `--home <repo>/dev-env`（端口固定 `8865/8866`），不再设置 `CUBBY_HOME`，不读写正式环境保存目录。删除 `launchers/` 全部双击/启动脚本（取代 D-041 第 3 条、D-047 第 3 条中的 launchers 部分及 D-034 中结合 launchers 的安装/启动约定）；桌面模式入口保留 `cubby desktop`，命令行保留 `cubby serve`。
 - 原因：原先 `runtime.py` 以包所在位置推导默认数据目录，wheel 安装后包位于 `site-packages`，导致数据目录与程序安装位置耦合且会落到 C 盘；用户不接受 C 盘默认或自动猜盘符，要求数据目录独立于安装/升级并由用户明确指定一次。正式 wheel 与开发完整源码包职责不同；launchers 与精简安装方向冲突。
 - 影响：`runtime.py`、CLI `home set/show`、`desktop.py`、远程 CLI `_resolve_server`（显式 `--server` 不依赖本地数据目录）、`scripts/dev-env.*`、README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md`、相关测试同步更新；仓库不再包含 `launchers/`；CI 以 tag 生成 `Cubby-<版本>.zip` 与 wheel 两类 Release 附件。
+
+## D-057 开发与正式双环境标准方案（pipx/.venv + CUBBY_ENV 隔离）
+- 日期：2026-12-18
+- 决策：
+  1. 新增环境变量 `CUBBY_ENV`，仅接受 `prod`（未设置或空值默认）与 `dev`，其他值返回 `CONFIG_ERROR`；只用于选择环境默认值、数据目录指针与默认端口，不写入 `config/cubby.json`，配置文件 Schema 保持不变。
+  2. 数据目录指针按环境拆分：正式环境继续使用 `home.json`，开发环境使用同目录下 `home-dev.json`（Windows `%APPDATA%\Cubby\`、macOS `~/Library/Application Support/Cubby/`、Linux `~/.config/cubby/`）；旧正式环境指针自动沿用，不做数据迁移；`cubby home set/show` 只操作当前环境的指针，输出与 JSON 增加 `environment` 字段，两个环境各自必须由用户显式执行一次 `cubby home set <目录>`。
+  3. 配置默认端口按环境取值：正式环境 `8765/8766`，开发环境 `8865/8866`；优先级保持 CLI > `CUBBY_*` 环境变量 > 当前环境数据目录下 `config/cubby.json` > 当前环境默认值。
+  4. 正式环境安装改为独立隔离环境：README 主推荐 `pipx install <wheel URL>`（可先安装 pipx），不再建议全局 `python -m pip install <wheel>`；源码 zip 正式安装使用 pipx 或独立 venv；升级用 `pipx install --force <新 wheel>`，自动沿用已保存的数据目录指针。开发环境统一使用仓库 `.venv` + `pip install -e ".[dev]"`。
+  5. 新增开发环境脚本：`scripts/setup-dev.ps1` / `setup-dev.sh` 创建 `.venv` 并执行 editable 安装；`scripts/dev-shell.ps1` / `dev-shell.cmd` / `dev-shell.sh` 激活 `.venv` 并设置 `CUBBY_ENV=dev`（支持 PowerShell 点源或 `pwsh -NoExit -File`、Windows Terminal/cmd `cmd /k`、macOS/Linux `. scripts/dev-shell.sh`；IDE 自动激活 `.venv` 还需配置 `CUBBY_ENV=dev` 或走 dev-shell，direnv `.envrc` 同时激活 `.venv` 并 export）。删除 `scripts/dev-env.cmd` / `scripts/dev-env.sh`，仓库不再把 `dev-env/` 作为固定开发数据目录。
+  6. `scripts/bench.py` 与 `scripts/eval_retrieval.py` 默认模型目录不再硬编码 `dev-env/models`：优先 `CUBBY_EVAL_MODELS_DIR`，其次当前环境数据目录下 `models/`，无法解析时要求显式 `--models-from`。
+  7. `scripts/verify.py` 的扫描排除目录与 `pyproject.toml` 的 ruff 排除项增加 `.venv`；同步更新 `test_runtime.py`、`test_config.py`、`test_cli_home.py`、`test_cli.py`、`test_desktop.py`、`test_stage5_cli_bench.py`、`test_health_smoke.py` 及 README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md`。
+- 原因：同机开发与正式环境需要可预期的 `cubby` 命令解析（由当前终端 `PATH` 决定：普通终端指向 pipx 正式安装，开发终端激活 `.venv` 后指向仓库源码）以及独立的运行配置与数据目录；原先固定 `dev-env/` 数据目录与 `dev-env.*` 脚本耦合在仓库内，不符合 pipx/venv + 环境变量配置的常见做法，也无法让正式与开发环境以对称方式各自保存数据目录并同时运行。用户要求按标准方案调研后实施并移除 `dev-env.cmd`。
+- 影响：`runtime.py`（`CUBBY_ENV`、`current_environment`、分环境指针）、`config.py`（环境默认端口）、`cli_home.py`（environment 输出）、`scripts/bench.py`、`scripts/eval_retrieval.py`、`scripts/verify.py`、`pyproject.toml`、新增 `scripts/setup-dev.*` 与 `scripts/dev-shell.*`、删除 `scripts/dev-env.*`、README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md` 与相关测试；旧正式 `home.json` 不变，无需用户迁移；不涉及接口 Schema、数据表或模型变更。

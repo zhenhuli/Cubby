@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from PIL import Image, ImageDraw  # noqa: E402
 
+from cubby_library import runtime  # noqa: E402
 from cubby_library.auth.principal import host_principal  # noqa: E402
 from cubby_library.config import load_config  # noqa: E402
 from cubby_library.embedding.provider import (  # noqa: E402
@@ -29,11 +30,11 @@ from cubby_library.embedding.provider import (  # noqa: E402
     missing_runtime_dependencies,
     text_model_name,
 )
+from cubby_library.errors import CubbyError  # noqa: E402
 from cubby_library.interfaces.context import build_context  # noqa: E402
 from cubby_library.storage.db import connect  # noqa: E402
 from cubby_library.storage.objects import ObjectStore  # noqa: E402
 
-DEFAULT_MODELS_FROM = ROOT / "dev-env" / "models"
 DEFAULT_DESCRIPTION = (
     "画面主体清晰，构图稳定，色调统一，光线柔和，适合作为短视频与剪辑素材使用；"
     "包含你描述的主体、场景、氛围与可用段落信息，便于检索后直接判断用途。"
@@ -518,12 +519,22 @@ def run_eval(models_from: Path, *, limit: int = 10, verbose: bool = True) -> dic
             ctx.close()
 
 
+def _default_models_from() -> Path | None:
+    configured = os.environ.get("CUBBY_EVAL_MODELS_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    try:
+        return runtime.resolve_home() / "models"
+    except CubbyError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cubby 真实模型检索质量评测（Recall@10 / MRR）")
     parser.add_argument(
         "--models-from",
-        default=os.environ.get("CUBBY_EVAL_MODELS_DIR", str(DEFAULT_MODELS_FROM)),
-        help="包含文本/图像模型子目录的 models 目录（默认 dev-env/models）",
+        default=None,
+        help="包含文本/图像模型子目录的 models 目录（默认 CUBBY_EVAL_MODELS_DIR，其次当前环境数据目录下 models）",
     )
     parser.add_argument("--limit", type=int, default=10, help="每个查询取前 K 条（默认 10）")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 结果")
@@ -531,8 +542,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit <= 0:
         print("错误：--limit 必须为正整数", file=sys.stderr)
         return 2
+    raw_models = args.models_from or _default_models_from()
+    if raw_models is None:
+        print(
+            "错误：未解析到模型目录，请设置 CUBBY_EVAL_MODELS_DIR、先执行 cubby home set <目录>，"
+            "或显式传入 --models-from <目录>",
+            file=sys.stderr,
+        )
+        return 2
     try:
-        report = run_eval(Path(args.models_from), limit=args.limit, verbose=not args.json)
+        report = run_eval(Path(raw_models), limit=args.limit, verbose=not args.json)
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
         print(f"评测失败：{exc}", file=sys.stderr)
         print("可先执行 cubby models pull all --from <本地模型目录> 或在线拉取模型后重试。", file=sys.stderr)

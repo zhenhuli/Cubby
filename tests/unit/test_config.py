@@ -49,7 +49,13 @@ def test_default_config_data_is_isolated_copy() -> None:
     copied = default_config_data()
     copied["server"]["port"] = 1
     assert DEFAULT_CONFIG_DATA["server"]["port"] == 8765
+    assert "environment" not in default_config_data()
+    dev = default_config_data("dev")
+    assert dev["server"]["port"] == 8865 and dev["server"]["file_port"] == 8866
     assert config_path(Path("home")) == Path("home") / "config" / "cubby.json"
+    with pytest.raises(CubbyError) as exc:
+        default_config_data("staging")
+    assert exc.value.code == "CONFIG_ERROR"
 
 
 def test_load_config_file_merge(tmp_path: Path) -> None:
@@ -230,8 +236,34 @@ def test_load_config_env_semantic_conflict(tmp_path: Path) -> None:
     assert error.details["errors"][0]["field"] == "server.file_port"
 
 
+def test_load_config_dev_environment_defaults_and_overrides(tmp_path: Path) -> None:
+    dev = load_config(tmp_path, env={"CUBBY_ENV": "dev"})
+    assert dev.server.port == 8865 and dev.server.file_port == 8866
+    prod = load_config(tmp_path, env={"CUBBY_ENV": " PROD "})
+    assert prod.server.port == 8765 and prod.server.file_port == 8766
+
+    _write_config(tmp_path, {"server": {"port": 9200}})
+    file_override = load_config(tmp_path, env={"CUBBY_ENV": "dev"})
+    assert file_override.server.port == 9200 and file_override.server.file_port == 8866
+    env_override = load_config(tmp_path, env={"CUBBY_ENV": "dev", "CUBBY_FILE_PORT": "9201"})
+    assert env_override.server.port == 9200 and env_override.server.file_port == 9201
+
+
+def test_load_config_rejects_invalid_environment(tmp_path: Path) -> None:
+    error = _expect_config_error(tmp_path, env={"CUBBY_ENV": "staging"})
+    assert "CUBBY_ENV" in error.message
+    assert error.hint is not None and "prod" in error.hint and "dev" in error.hint
+
+
 def test_load_config_reads_process_env_when_env_is_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("CUBBY_HOST", "CUBBY_PORT", "CUBBY_FILE_PORT", "CUBBY_VECTOR_MODE", "CUBBY_OPEN_BROWSER"):
+    for name in (
+        "CUBBY_ENV",
+        "CUBBY_HOST",
+        "CUBBY_PORT",
+        "CUBBY_FILE_PORT",
+        "CUBBY_VECTOR_MODE",
+        "CUBBY_OPEN_BROWSER",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CUBBY_PORT", "9999")
     config = load_config(tmp_path)
@@ -239,3 +271,7 @@ def test_load_config_reads_process_env_when_env_is_none(tmp_path: Path, monkeypa
 
     explicit = load_config(tmp_path, env={})
     assert explicit.server.port == 8765
+
+    monkeypatch.setenv("CUBBY_ENV", "dev")
+    monkeypatch.delenv("CUBBY_PORT", raising=False)
+    assert load_config(tmp_path).server.port == 8865

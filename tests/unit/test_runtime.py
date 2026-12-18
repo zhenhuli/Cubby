@@ -9,6 +9,11 @@ from cubby_library import runtime
 from cubby_library.errors import CubbyError
 
 
+@pytest.fixture(autouse=True)
+def _clear_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
+
+
 def _pointer(tmp_path: Path) -> Path:
     return tmp_path / "config" / "Cubby" / "home.json"
 
@@ -17,15 +22,71 @@ def test_pointer_path_platforms(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert runtime.pointer_path("win32", {"APPDATA": str(tmp_path / "appdata")}) == (
         tmp_path / "appdata" / "Cubby" / "home.json"
     )
+    assert runtime.pointer_path("win32", {"APPDATA": str(tmp_path / "appdata"), "CUBBY_ENV": "dev"}) == (
+        tmp_path / "appdata" / "Cubby" / "home-dev.json"
+    )
     fallback_win = runtime.pointer_path("win32", {})
     assert fallback_win.parts[-4:] == ("AppData", "Roaming", "Cubby", "home.json")
     monkeypatch.setattr(runtime.Path, "home", classmethod(lambda cls: Path("/Users/tester")))
     assert runtime.pointer_path("darwin", {}) == Path("/Users/tester/Library/Application Support/Cubby/home.json")
+    assert runtime.pointer_path("darwin", {"CUBBY_ENV": "dev"}) == Path(
+        "/Users/tester/Library/Application Support/Cubby/home-dev.json"
+    )
     assert runtime.pointer_path("linux", {"XDG_CONFIG_HOME": "/xdg-config"}) == Path("/xdg-config/cubby/home.json")
+    assert runtime.pointer_path("linux", {"XDG_CONFIG_HOME": "/xdg-config", "CUBBY_ENV": "dev"}) == Path(
+        "/xdg-config/cubby/home-dev.json"
+    )
     assert runtime.pointer_path("linux", {}) == Path("/Users/tester/.config/cubby/home.json")
     monkeypatch.setattr(runtime.sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "env-appdata"))
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
     assert runtime.pointer_path() == tmp_path / "env-appdata" / "Cubby" / "home.json"
+    monkeypatch.setenv("CUBBY_ENV", "dev")
+    assert runtime.pointer_path() == tmp_path / "env-appdata" / "Cubby" / "home-dev.json"
+
+
+def test_current_environment_defaults_and_validation() -> None:
+    assert runtime.current_environment({}) == "prod"
+    assert runtime.current_environment({"CUBBY_ENV": ""}) == "prod"
+    assert runtime.current_environment({"CUBBY_ENV": " DEV "}) == "dev"
+    with pytest.raises(CubbyError) as exc:
+        runtime.current_environment({"CUBBY_ENV": "staging"})
+    assert exc.value.code == "CONFIG_ERROR"
+    assert "CUBBY_ENV" in exc.value.message and "prod" in exc.value.hint and "dev" in exc.value.hint
+
+
+def test_prod_and_dev_saved_home_are_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
+    prod_home = tmp_path / "prod-home"
+    runtime.set_saved_home(prod_home)
+    assert runtime.pointer_path().name == "home.json"
+    assert runtime.resolve_home() == prod_home.resolve()
+
+    monkeypatch.setenv("CUBBY_ENV", "dev")
+    assert runtime.pointer_path().name == "home-dev.json"
+    assert runtime.load_saved_home() is None
+    with pytest.raises(CubbyError) as missing_dev:
+        runtime.resolve_home()
+    assert "尚未设置" in missing_dev.value.message and "dev" in missing_dev.value.message
+    dev_home = tmp_path / "dev-home"
+    runtime.set_saved_home(dev_home)
+    assert runtime.resolve_home() == dev_home.resolve()
+    assert (tmp_path / "appdata" / "Cubby" / "home.json").is_file()
+    assert (tmp_path / "appdata" / "Cubby" / "home-dev.json").is_file()
+
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
+    assert runtime.resolve_home() == prod_home.resolve()
+
+
+def test_invalid_environment_rejected_before_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CUBBY_ENV", "staging")
+    target = tmp_path / "never-created"
+    with pytest.raises(CubbyError) as exc:
+        runtime.set_saved_home(target)
+    assert exc.value.code == "CONFIG_ERROR" and "CUBBY_ENV" in exc.value.message
+    assert not target.exists()
 
 
 def test_set_and_resolve_saved_home(tmp_path: Path) -> None:

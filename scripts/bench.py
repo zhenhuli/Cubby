@@ -27,10 +27,12 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
+from cubby_library import runtime  # noqa: E402
 from cubby_library.auth.principal import host_principal  # noqa: E402
 from cubby_library.config import load_config  # noqa: E402
 from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash  # noqa: E402
 from cubby_library.embedding.provider import EncoderSet, missing_files_in_folder, missing_runtime_dependencies  # noqa: E402
+from cubby_library.errors import CubbyError  # noqa: E402
 from cubby_library.interfaces.context import build_context  # noqa: E402
 from cubby_library.interfaces.rest.app import create_app  # noqa: E402
 from cubby_library.storage.db import connect, transaction  # noqa: E402
@@ -163,7 +165,17 @@ def _make_png(index: int) -> bytes:
     return buffer.getvalue()
 
 
-def _prepare_home(temp_root: Path, mode: str, models_from: Path) -> Path:
+def _default_models_from() -> Path | None:
+    configured = os.environ.get("CUBBY_EVAL_MODELS_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    try:
+        return runtime.resolve_home() / "models"
+    except CubbyError:
+        return None
+
+
+def _prepare_home(temp_root: Path, mode: str, models_from: Path | None) -> Path:
     home = temp_root / "home"
     (home / "config").mkdir(parents=True, exist_ok=True)
     (home / "config" / "cubby.json").write_text(
@@ -171,6 +183,10 @@ def _prepare_home(temp_root: Path, mode: str, models_from: Path) -> Path:
         encoding="utf-8",
     )
     if mode == "real":
+        if models_from is None:
+            raise FileNotFoundError(
+                "未解析到模型目录：请设置 CUBBY_EVAL_MODELS_DIR、先执行 cubby home set <目录>，或显式传入 --models-from"
+            )
         config = load_config(home, env={})
         missing_deps = missing_runtime_dependencies()
         if missing_deps:
@@ -463,7 +479,10 @@ def _target_row(metrics: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def run_bench(args: argparse.Namespace) -> dict[str, Any]:
-    models_from = Path(args.models_from)
+    raw_models = getattr(args, "models_from", None)
+    models_from = Path(raw_models) if raw_models else None
+    if args.mode == "real" and models_from is None:
+        models_from = _default_models_from()
     with tempfile.TemporaryDirectory(prefix="cubby-bench-") as directory:
         started = time.perf_counter()
         home = _prepare_home(Path(directory), args.mode, models_from)
@@ -561,7 +580,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--assets", type=int, default=50000, help="合成资产数量（默认 50000）")
     parser.add_argument(
-        "--models-from", default=os.environ.get("CUBBY_EVAL_MODELS_DIR", str(ROOT / "dev-env" / "models"))
+        "--models-from",
+        default=None,
+        help="包含文本/图像模型子目录的 models 目录（默认 CUBBY_EVAL_MODELS_DIR，其次当前环境数据目录下 models）",
     )
     parser.add_argument("--concurrency-seconds", type=float, default=60.0, help="混合并发持续秒数（默认 60）")
     parser.add_argument("--mixed-clients", type=int, default=20, help="混合并发客户端数（默认 20）")

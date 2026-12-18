@@ -5,10 +5,12 @@
 
 ## 1. 服务与端口
 
+默认端口按环境取值：正式环境（`prod`，未设置 `CUBBY_ENV` 时默认）主服务 `8765`、文件通道 `8766`；开发环境（`CUBBY_ENV=dev`）主服务 `8865`、文件通道 `8866`，两者可同时运行。下表以正式环境为例。
+
 | 端口 | 服务 | 路径 |
 | --- | --- | --- |
-| 8765（`server.port`） | MCP `streamable-http` + REST + Web UI | `/mcp`、`/api/*`、`/`（内嵌静态页） |
-| 8766（`server.file_port`） | 文件通道 + 健康检查 | `PUT /upload/<token>`、`GET /download/<token>`、`GET /health` |
+| 8765（`server.port`，开发环境默认 8865） | MCP `streamable-http` + REST + Web UI | `/mcp`、`/api/*`、`/`（内嵌静态页） |
+| 8766（`server.file_port`，开发环境默认 8866） | 文件通道 + 健康检查 | `PUT /upload/<token>`、`GET /download/<token>`、`GET /health` |
 
 - 两个端口监听地址与主服务配置一致（本机模式 `127.0.0.1`，局域网模式 `0.0.0.0`）。
 - 返回给调用方的文件通道 URL 主机：默认取请求中校验过的 `Host` 头；配置 `server.public_host` 存在时以配置为准（NAT/反向代理场景）。
@@ -42,7 +44,7 @@
 
 ## 2. MCP 工具集（已确认，12 个）
 
-- 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用 8765 端口。
+- 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用主服务端口（正式环境默认 8765，开发环境默认 8865）。
 - 鉴权：本机回环（`127.0.0.1`/`::1`）免令牌，自动主人权限；局域网 `/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie），按令牌权限与资产归属判定。
 - 契约来源：`get_contract` 是 Agent 获取词表、JSON Schema 与执行指南的唯一来源；工具入参出参与 `contracts/schema/*.json` 一致；错误统一为 `{error:{code,message,hint,details}}`（03 §5）。
 
@@ -86,13 +88,13 @@
 
 ## 3. CLI `cubby`
 
-安装后命令入口为 `cubby`（`python -m cubby_library` 等价）。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
+安装后命令入口为 `cubby`（`python -m cubby_library` 等价）；正式环境由 pipx/独立 venv 提供，开发环境在仓库 `.venv` 中 editable 安装，具体解析到哪套由当前终端 `PATH` 决定。`CUBBY_ENV`（`prod|dev`，未设置默认 `prod`）选择当前环境：决定数据目录指针（`home.json` 或 `home-dev.json`）、默认端口与默认配置，不写入 `config/cubby.json`，非法值报 `CONFIG_ERROR`。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用当前环境通过 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录，也不回退到其他环境的指针。开发终端由 `scripts/dev-shell.*` 激活 `.venv` 并设置 `CUBBY_ENV=dev`。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
 
 | 命令 | 作用与行为 |
 | --- | --- |
-| `cubby home set <目录>` | 校验并创建数据目录及 `data/ config/ logs/ models/`，原子写入目录指针（仅路径字符串）；用户未指定前不设默认目录 |
-| `cubby home show [--home <目录>] [--json]` | 显示当前生效数据目录、来源（`--home` 或已保存）与配置文件位置；未设置时退出码非 0 并提示先执行 `cubby home set <目录>`；已保存目录损坏/不存在/不可写时明确报错不 fallback |
-| `cubby serve` | 启动服务：参数 `--home/--host/--port/--file-port/--no-browser`；未指定时读 `config/cubby.json` 与环境变量；启动后打印本机/局域网地址与文件通道状态 |
+| `cubby home set <目录>` | 校验并创建数据目录及 `data/ config/ logs/ models/`，按当前环境原子写入目录指针（正式 `home.json`、开发 `home-dev.json`，仅路径字符串）；用户未指定前不设默认目录 |
+| `cubby home show [--home <目录>] [--json]` | 显示当前环境（`environment`）、生效数据目录、来源（`--home` 或已保存）与配置文件位置；未设置时退出码非 0 并提示先执行 `cubby home set <目录>`；已保存目录损坏/不存在/不可写时明确报错不 fallback |
+| `cubby serve` | 启动服务：参数 `--home/--host/--port/--file-port/--no-browser`；未指定时读当前环境数据目录下 `config/cubby.json` 与 `CUBBY_*` 环境变量，优先级 CLI > `CUBBY_*` > 文件 > 当前环境默认值；启动后打印本机/局域网地址与文件通道状态 |
 | `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
 | `cubby models pull [text\|image\|all] [--from <本地目录>]` | 拉取文本/图像 ONNX 模型：在线下载或从本地齐备目录拷贝；先落临时目录、校验必需文件与 ONNX 可加载后再原子移入 `models/<name>/`；失败不改动已有模型 |
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |

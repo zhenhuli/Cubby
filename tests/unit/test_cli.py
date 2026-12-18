@@ -14,6 +14,11 @@ from cubby_library.interfaces.file_channel import FileChannelState
 from cubby_library.interfaces.rest.deps import RestState
 
 
+@pytest.fixture(autouse=True)
+def _clear_cubby_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CUBBY_ENV", raising=False)
+
+
 class _FakeHandle:
     def __init__(self) -> None:
         self.stopped = False
@@ -100,6 +105,20 @@ def test_serve_reads_config_and_env(monkeypatch, tmp_path: Path) -> None:
     code = cli.main(["serve"])
     assert code == 0
     assert captured == [("127.0.0.2", 9200)]
+
+
+def test_serve_dev_environment_uses_dev_default_ports(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    captured: dict[str, tuple[str, int]] = {}
+    monkeypatch.setattr(cli, "resolve_home", lambda _explicit: tmp_path / "home")
+    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: captured.__setitem__("main", (host, port)))
+    monkeypatch.setattr(
+        cli,
+        "start_file_server",
+        lambda app, host, port: (captured.__setitem__("file", (host, port)), _FakeHandle())[1],
+    )
+    monkeypatch.setenv("CUBBY_ENV", "dev")
+    assert cli.main(["serve", "--no-browser"]) == 0
+    assert captured == {"main": ("127.0.0.1", 8865), "file": ("127.0.0.1", 8866)}
 
 
 def test_serve_cli_overrides_config_and_env(monkeypatch, tmp_path: Path) -> None:

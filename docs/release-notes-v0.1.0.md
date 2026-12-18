@@ -5,25 +5,25 @@
 ## 版本与交付物
 
 - 版本号：`0.1.0`（`pyproject.toml`、`cubby_library/__init__.py`、MCP `serverInfo.version` 与 `/health` 一致）。
-- 交付物（D-056）：GitHub Release 附件 `Cubby-0.1.0.zip`（完整源码快照，与仓库跟踪文件一致，可走开发模式或 `pip install .` 后删除源码）与 `cubby_library-0.1.0-py3-none-any.whl`（正式安装）；打包时把 `contracts/schema/*.json` 与 `contracts/guides/*.md` 随 wheel 打入 `cubby_library/contracts`，安装后无需依赖仓库目录即可启动。CI（`.github/workflows/release.yml`）在 `v*` 标签校验版本一致后自动构建并发布这两类附件。
-- 发布物不包含模型权重、虚拟环境、`dev-env/` 运行数据、旧 `video-studio` 仓库数据或任何真实令牌。
+- 交付物（D-056/D-057）：GitHub Release 附件 `Cubby-0.1.0.zip`（完整源码快照，与仓库跟踪文件一致，可走开发模式或 pipx/独立 venv 安装后删除源码）与 `cubby_library-0.1.0-py3-none-any.whl`（正式安装）；打包时把 `contracts/schema/*.json` 与 `contracts/guides/*.md` 随 wheel 打入 `cubby_library/contracts`，安装后无需依赖仓库目录即可启动。CI（`.github/workflows/release.yml`）在 `v*` 标签校验版本一致后自动构建并发布这两类附件。
+- 发布物不包含模型权重、虚拟环境（含 `.venv/`）、任何运行数据（旧 `dev-env/` 已移除）、旧 `video-studio` 仓库数据或任何真实令牌。
 - 适用上限：单库 ≤5 万条资产、局域网同时 10–20 人；超出建议使用商业素材库。
 
 ## 本版本包含
 
-- 阶段 0–5 全部功能：数据目录与配置、契约 Schema 与指南、SQLite 迁移/备份/恢复、对象存储与 8766 签名文件通道、严格字段校验与入库/去重/修改/归档/恢复/彻底删除、FTS5 全文检索、本地 ONNX 文本/图像向量编码与后台 worker、四路召回 RRF + 重排检索、多令牌与 Cookie 会话鉴权、REST `/api/*`、MCP `/mcp`（12 个工具）、单文件 Web UI、桌面应用模式、开发环境脚本、评测与性能基准脚本。
+- 阶段 0–5 全部功能：数据目录与配置（`CUBBY_ENV=prod|dev` 双环境隔离与独立指针）、契约 Schema 与指南、SQLite 迁移/备份/恢复、对象存储与 8766 签名文件通道、严格字段校验与入库/去重/修改/归档/恢复/彻底删除、FTS5 全文检索、本地 ONNX 文本/图像向量编码与后台 worker、四路召回 RRF + 重排检索、多令牌与 Cookie 会话鉴权、REST `/api/*`、MCP `/mcp`（12 个工具）、单文件 Web UI、桌面应用模式、`.venv` 开发环境与开发终端脚本、评测与性能基准脚本。
 - 阶段 5 遗留并发检索问题修复（D-048）：`asset_terms` 词项索引与触发器同步、默认查询排除集快路径、全文路轻量索引召回、分页项按需命中解释、轻量打分行、列表分页索引；50,000 资产全部基准目标达标。
 - 打包修复（D-049）：wheel/sdist 携带 `contracts/`，修复干净环境安装后启动报“配置字段不符合 Schema”的问题。
 
 ## 安装与启动
 
 - 环境要求：Python 3.11+。真实 ONNX 向量需要对应 Python 版本的 `onnxruntime`（本机验收使用 Python 3.13.16 + onnxruntime 1.32.0；系统默认 Python 3.15.1 无对应 wheel 时服务仍可启动并自动降级为标签/全文检索）。
-- 正式安装（D-056）：`python -m pip install https://github.com/zhenhuli/Cubby/releases/download/v0.1.0/cubby_library-0.1.0-py3-none-any.whl`（国内镜像可用 `-i https://pypi.tuna.tsinghua.edu.cn/simple`）；也可以下载 `Cubby-0.1.0.zip` 解压后在根目录 `python -m pip install .`，安装完成后源码目录可删除。
-- 数据目录（D-056）：不设默认目录；首次使用必须由用户指定位置并执行一次 `cubby home set <目录>`（会创建并校验 `data/config/logs/models`，保存指针位置独立于程序安装目录）；`cubby home show` 查看；`--home <目录>` 仅单次覆盖；升级 wheel 自动沿用已保存目录。未设置/指针损坏/目录不存在或不可写时报错并提示重新 `home set`。
+- 正式安装（D-056/D-057）：推荐用 pipx 安装 wheel：`pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.1.0/cubby_library-0.1.0-py3-none-any.whl`（未装 pipx 可先 `py -m pip install --user pipx` / `brew install pipx`，再 `pipx ensurepath`；国内镜像可用 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"`）；也可以下载 `Cubby-0.1.0.zip` 解压后用 `pipx install <解压目录>`（或独立 venv 中 `python -m pip install .`），安装完成后源码目录可删除；不建议全局 `python -m pip install`。
+- 数据目录（D-056/D-057）：不设默认目录；首次使用必须由用户指定位置并在对应环境执行一次 `cubby home set <目录>`（会创建并校验 `data/config/logs/models`，保存指针位置独立于程序安装目录）；`CUBBY_ENV` 取 `prod`（默认）或 `dev`，分别对应 `home.json` 与 `home-dev.json` 指针；`cubby home show [--json]` 查看当前环境、目录、来源与配置文件；`--home <目录>` 仅单次覆盖；升级 wheel 自动沿用已保存目录。未设置/指针损坏/目录不存在或不可写时报错并提示重新 `home set`。
 - 启动：
-  - 命令行：`cubby serve`（或 `python -m cubby_library serve`），默认主服务 `8765`、文件通道 `8766`；参数 `--home/--host/--port/--file-port/--no-browser`。
+  - 命令行：`cubby serve`（或 `python -m cubby_library serve`），默认端口按环境取值（正式 `8765/8766`，开发 `8865/8866`）；参数 `--home/--host/--port/--file-port/--no-browser`；配置优先级 CLI > `CUBBY_*` > 当前环境 `config/cubby.json` > 当前环境默认值。
   - 桌面模式：`cubby desktop`（本机 Edge/Chrome 应用窗口，关闭窗口即停止服务）。
-  - 开发环境：完整源码 zip 或 git clone 后 `scripts/dev-env.cmd` / `scripts/dev-env.sh`（显式 `--home <repo>/dev-env`，`8865/8866`，不影响正式保存的数据目录）。
+  - 开发环境（D-057）：完整源码 zip 或 git clone 后运行 `scripts/setup-dev.ps1`（macOS/Linux 为 `bash scripts/setup-dev.sh`）创建 `.venv` 并执行 `pip install -e ".[dev]"`；再用 `scripts/dev-shell.cmd`（`cmd /k`）、`scripts/dev-shell.ps1`（`pwsh -NoExit -File` 或点源）或 `. scripts/dev-shell.sh` 进入开发终端，脚本激活 `.venv` 并设置 `CUBBY_ENV=dev`；开发环境需单独执行一次 `cubby home set <目录>` 保存读取 `home-dev.json`，默认端口 `8865/8866`，不影响正式保存的数据目录，两环境可同时运行。旧 `scripts/dev-env.*` 已删除。
 - 模型：`cubby models pull [text|image|all] [--from <本地模型目录>] [--home <数据目录>]`；启动服务不会自动联网下载模型。
 - MCP：本机 `http://127.0.0.1:8765/mcp` 免令牌为主人；局域网 `http://<局域网IP>:8765/mcp` 使用 `Authorization: Bearer <令牌>`，令牌可在 Web UI 令牌管理页“复制 MCP 配置”获得，接入后先调用 `get_contract`。
 
@@ -61,7 +61,7 @@ Windows 发布候选验收通过；无 P0/P1 阻断项。macOS 实机验收已�
 
 ## macOS 验收结果（2026-12-18）
 
-> 本节及下节 macOS 验收步骤为 D-056 调整前的历史记录（其中 launchers 已移除、数据目录与安装方式已按 D-056 更新）；现行方式见 README 与本文件顶部。
+> 本节及下节 macOS 验收步骤为 D-056/D-057 调整前的历史记录（其中 launchers 已移除、数据目录与安装方式已按 D-056/D-057 更新）；现行方式见 README 与本文件顶部。
 
 - 环境与复制：macOS 15.5（arm64/Apple Silicon）、Python 3.14.7、onnxruntime 1.32.0、numpy 2.5.5、tokenizers 1.0.0、Pillow 13.0.0；由 Windows 仓库 git bundle 克隆到 `~/Desktop/Cubby`（基线提交 `8a9991a`，工作树干净、无模型/运行数据、`.command`/`.sh` 保持可执行）；安装与运行在仓库外虚拟环境 `~/cubby-venv` 完成。
 - 安装与门禁：`pip install .[dev]`（含运行依赖与测试依赖）成功；首次全量 `python3 scripts/verify.py` 暴露 1 项 P1 兼容问题：`tests/unit/test_stage5_cli_bench.py` 的 `_load_bench()` 用 `module_from_spec` 加载 `scripts/bench.py` 后未注册到 `sys.modules`，Python 3.14 在 `dataclasses` 解析 `from __future__ import annotations` 时触发 `AttributeError`。按标准 importlib 用法在 `exec_module` 前登记 `sys.modules[spec.name] = module` 修复（仅测试加载器，不改产品代码/门禁规则）；复跑全量 `verify.py` 通过：**469 passed**，总分支覆盖率 **94.33%**（门槛 85%），核心分组 validation **98.50%**、storage **90.41%**、retrieval **97.05%**、embedding **96.56%**、auth **98.70%**（均 ≥90%），ruff/format/mypy --strict/结构检查/文档/契约/安全红线/前端依赖检查全部通过。
@@ -74,7 +74,7 @@ Windows 发布候选验收通过；无 P0/P1 阻断项。macOS 实机验收已�
 
 ## macOS 交接验收步骤（历史记录）
 
-> 以下为 2026-12-18 调整前的验收步骤记录（其中 launchers 启动脚本与旧安装方式已于 D-056 移除/调整）；现行安装、数据目录与开发模式步骤以 README 与 D-056 为准。
+> 以下为 2026-12-18 调整前的验收步骤记录（其中 launchers 启动脚本、旧安装方式与 `dev-env` 数据目录已于 D-056/D-057 移除/调整）；现行安装、数据目录与开发模式步骤以 README 与 D-056/D-057 为准。
 
 1. 环境：安装 Python 3.11+（建议 3.12 或 3.13，确保 `python3` 与 `pip3` 可用）；如使用虚拟环境请先激活；确认复制后的 `.command`/`.sh` 有执行权限，若复制过程丢失可执行 `chmod +x launchers/*.command scripts/dev-env.sh`。
 2. 安装：仓库根执行 `python3 -m pip install .`；确认无模型/无运行数据被带入仓库。

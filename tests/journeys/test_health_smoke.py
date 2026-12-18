@@ -33,6 +33,7 @@ def test_minimal_health_journey(tmp_path: Path) -> None:
     home = tmp_path / "home"
     env = os.environ.copy()
     env.pop("CUBBY_HOME", None)
+    env.pop("CUBBY_ENV", None)
     proc = subprocess.Popen(
         [
             sys.executable,
