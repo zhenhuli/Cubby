@@ -11,8 +11,7 @@ build/
 dist/
 .venv/
 
-# Cubby 运行数据（开发与正式环境隔离）
-dev-env/
+# Cubby 运行数据（不应放在仓库内）
 data/
 config/
 logs/

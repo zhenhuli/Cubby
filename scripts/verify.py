@@ -45,7 +45,6 @@ _SECRET_PATTERNS = (
 SKIP_SCAN_DIRS = {
     ".git",
     ".venv",
-    "dev-env",
     "__pycache__",
     ".pytest_cache",
     ".ruff_cache",
