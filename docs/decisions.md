@@ -423,3 +423,12 @@
   7. 补充回归测试：HTTP 截断/分块中断/大小不一致/异常状态，GET 非有限数字与下划线数字，服务层非有限 duration，非正方形中心裁剪与 `shortest_edge`，`public_host` IPv6/scheme/端口变体，以及并发首次迁移。
 - 原因：第二轮只读代码审查在测试未覆盖分支发现 1 项 P2（CLI 截断下载静默成功）与 5 项 P3（HTTPException 泄漏、GET NaN/Infinity 过滤、图像裁剪几何失真、public_host URL 生成错误、并发迁移竞态）；均已用最小探针复现并核实。
 - 影响：无新增依赖、无 Schema 或接口字段变更；CLI 失败路径统一为 `CubbyError` 并清理临时文件；自定义图像模型配置的预处理语义与 HuggingFace 一致；`public_host` 的 scheme/IPv6 行为补充测试约束；数据库旁路锁文件为轻量持久锁文件（不删除以避免等待进程竞态），不改变业务数据与迁移版本。
+
+## D-055 修复 Windows 批处理启动脚本换行编码
+- 日期：2026-12-18
+- 决策：
+  1. 将 `launchers/start-local.cmd`、`launchers/start-lan.cmd`、`scripts/dev-env.cmd` 统一为 CRLF 换行（保持 UTF-8 无 BOM 与 `chcp 65001`），修复 `cmd.exe` 按错误字节位置切分中文行导致乱码片段被当作命令执行的问题。
+  2. 新增根目录 `.gitattributes`，设置 `*.cmd text eol=crlf`，保证 Windows/macOS/Linux 检出时批处理脚本仍为 CRLF。
+  3. 补充单元测试检查全部 `.cmd` 脚本为 UTF-8 无 BOM、使用 CRLF 且无裸 LF，并校验 `.gitattributes` 规则存在。
+- 原因：Windows 双击启动脚本时，LF 换行的 UTF-8 批处理在 `cmd.exe` 中解析错位，中文提示被拆成 `'柊鍙屽嚮鏈剼鏈€?'` 等乱码命令并报“不是内部或外部命令”；用安全副本在 936 代码页复现，转为 CRLF 后输出与执行均正常。
+- 影响：仅修正 Windows 批处理脚本换行与仓库检出规则，macOS `.command` 脚本、服务行为和接口不变。

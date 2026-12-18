@@ -1,0 +1,2 @@
+# Windows 批处理必须使用 CRLF，避免 cmd.exe 在 UTF-8 中文脚本上解析错位。
+*.cmd text eol=crlf

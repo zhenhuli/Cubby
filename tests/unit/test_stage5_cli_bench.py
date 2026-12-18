@@ -81,6 +81,22 @@ def test_launchers_and_dev_scripts_exist_and_are_cross_platform() -> None:
     assert dev_sh.startswith("#!/usr/bin/env bash")
 
 
+def test_windows_batch_scripts_use_crlf_without_bom() -> None:
+    cmd_files = [
+        *sorted((ROOT / "launchers").glob("*.cmd")),
+        *sorted((ROOT / "scripts").glob("*.cmd")),
+    ]
+    assert cmd_files
+    for path in cmd_files:
+        data = path.read_bytes()
+        data.decode("utf-8")
+        assert not data.startswith(b"\xef\xbb\xbf"), path
+        assert b"\r\n" in data, path
+        assert b"\n" not in data.replace(b"\r\n", b""), path
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "*.cmd text eol=crlf" in attrs
+
+
 def test_bench_p95_and_smoke_run() -> None:
     bench = _load_bench()
     assert bench._p95([]) == 0.0
