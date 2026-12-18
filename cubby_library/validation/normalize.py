@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -71,6 +72,9 @@ def normalize_attributes(raw: Mapping[str, object]) -> tuple[dict[str, Attribute
             continue
         if raw_value is not None and not isinstance(raw_value, (str, int, float, bool)):
             errors.append(field_error(field, "type", "属性值类型不支持", "只允许字符串、数字、布尔或 null"))
+            continue
+        if isinstance(raw_value, float) and not math.isfinite(raw_value):
+            errors.append(field_error(field, "range", "属性值必须是有限数字", "改用有限的数值或字符串"))
             continue
         normalized[key] = raw_value
     return normalized, errors

@@ -67,7 +67,7 @@ def image_dimensions(data: bytes, expected_mime: str) -> tuple[int, int]:
             image.load()
             actual_mime = _FORMAT_MIMES.get(str(image.format))
             width, height = image.size
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise CubbyError("UNSUPPORTED_MEDIA", "图片解码失败", hint="上传有效的 JPEG/PNG/WebP 图片") from exc
     if actual_mime != expected_mime:
         raise CubbyError("UNSUPPORTED_MEDIA", "图片实际格式与 mime 不一致", hint="检查文件扩展名与请求 mime")

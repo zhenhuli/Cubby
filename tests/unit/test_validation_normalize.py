@@ -100,6 +100,18 @@ def test_normalize_attributes_errors() -> None:
     ]
 
 
+def test_normalize_attributes_rejects_non_finite_numbers() -> None:
+    normalized, errors = normalize_attributes(
+        {"nan": float("nan"), "inf": float("inf"), "负无穷": float("-inf"), "ok": 1.5}
+    )
+    assert normalized == {"ok": 1.5}
+    assert [(item["field"], item["code"]) for item in errors] == [
+        ("attributes.nan", "range"),
+        ("attributes.inf", "range"),
+        ("attributes.负无穷", "range"),
+    ]
+
+
 def test_sanitize_source_filename_strips_paths_and_controls() -> None:
     assert sanitize_source_filename("/tmp/素材/  视频\x00名  称.mp4 ") == "视频名 称.mp4"
     assert sanitize_source_filename("C:\\Users\\demo\\clip.mp4") == "clip.mp4"

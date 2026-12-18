@@ -48,13 +48,13 @@
         "max_attributes"
       ],
       "properties": {
-        "caption_min": { "type": "integer", "minimum": 1, "maximum": 4000 },
-        "caption_max": { "type": "integer", "minimum": 1, "maximum": 4000 },
-        "description_min": { "type": "integer", "minimum": 1, "maximum": 20000 },
-        "description_max": { "type": "integer", "minimum": 1, "maximum": 20000 },
-        "max_tags": { "type": "integer", "minimum": 1, "maximum": 1000 },
-        "tag_max_len": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "max_attributes": { "type": "integer", "minimum": 1, "maximum": 1000 }
+        "caption_min": { "type": "integer", "minimum": 2, "maximum": 120 },
+        "caption_max": { "type": "integer", "minimum": 2, "maximum": 120 },
+        "description_min": { "type": "integer", "minimum": 20, "maximum": 4000 },
+        "description_max": { "type": "integer", "minimum": 20, "maximum": 4000 },
+        "max_tags": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "tag_max_len": { "type": "integer", "minimum": 1, "maximum": 40 },
+        "max_attributes": { "type": "integer", "minimum": 1, "maximum": 20 }
       },
       "additionalProperties": false
     },

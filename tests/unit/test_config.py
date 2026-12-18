@@ -137,7 +137,14 @@ def test_load_config_read_oserror(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         ({"storage": {"max_json_body_kb": 0}}, "storage.max_json_body_kb", "range"),
         ({"vector": {"mode": "auto"}}, "vector.mode", "enum"),
         ({"validation": {"caption_min": 0}}, "validation.caption_min", "range"),
+        ({"validation": {"caption_min": 130}}, "validation.caption_min", "range"),
+        ({"validation": {"caption_max": 200}}, "validation.caption_max", "range"),
+        ({"validation": {"description_min": 5000}}, "validation.description_min", "range"),
+        ({"validation": {"description_max": 5000}}, "validation.description_max", "range"),
         ({"validation": {"max_tags": 0}}, "validation.max_tags", "range"),
+        ({"validation": {"max_tags": 21}}, "validation.max_tags", "range"),
+        ({"validation": {"tag_max_len": 41}}, "validation.tag_max_len", "range"),
+        ({"validation": {"max_attributes": 21}}, "validation.max_attributes", "range"),
         ({"retention": {"usage_days": 0}}, "retention.usage_days", "range"),
     ],
 )
@@ -152,8 +159,8 @@ def test_load_config_schema_errors(tmp_path: Path, data: dict[str, object], fiel
     ("data", "field"),
     [
         ({"server": {"port": 9000, "file_port": 9000}}, "server.file_port"),
-        ({"validation": {"caption_min": 130}}, "validation.caption_min"),
-        ({"validation": {"description_min": 5000}}, "validation.description_min"),
+        ({"validation": {"caption_min": 50, "caption_max": 10}}, "validation.caption_min"),
+        ({"validation": {"description_min": 100, "description_max": 50}}, "validation.description_min"),
     ],
 )
 def test_load_config_semantic_errors(tmp_path: Path, data: dict[str, object], field: str) -> None:

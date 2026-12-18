@@ -28,7 +28,7 @@ from cubby_library.retrieval.routes import (
     tokenize_query,
 )
 from cubby_library.storage.asset_terms import rank_tag_matches
-from cubby_library.storage.assets import AssetRow
+from cubby_library.storage.assets import AssetRow, candidate_filter_sql
 from cubby_library.storage.db import connect, migrate, utc_now_iso
 
 
@@ -270,6 +270,80 @@ def test_fulltext_route_legacy_ranks_verifies_and_index_filters(tmp_path: Any) -
         conn.close()
 
 
+def test_fulltext_route_index_applies_hard_filter_before_limit(tmp_path: Any) -> None:
+    db_path = tmp_path / "library.db"
+    migrate(db_path)
+    conn = connect(db_path)
+    try:
+        stamp = utc_now_iso()
+        rows = (
+            ("as_aaaaaaaaaaaa", "archived", "海边日落"),
+            ("as_bbbbbbbbbbbb", "archived", "海边日落"),
+            ("as_cccccccccccc", "active", "海边日落 编号 abcdef"),
+            ("as_dddddddddddd", "archived", "晚霞"),
+            ("as_eeeeeeeeeeee", "archived", "晚霞"),
+            ("as_ffffffffffff", "active", "晚霞 编号 xyz"),
+        )
+        for asset_id, status, caption in rows:
+            conn.execute(
+                "INSERT INTO assets(asset_id, asset_key, file_hash, media_type, caption, status, "
+                "created_at, updated_at) VALUES(?, ?, ?, 'image', ?, ?, ?, ?)",
+                (asset_id, f"images/2026/12/{asset_id}.png", asset_id[-1] * 64, caption, status, stamp, stamp),
+            )
+            conn.execute(
+                "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, "
+                "attributes_text) VALUES(?, ?, '', '', '', '', '')",
+                (asset_id, caption),
+            )
+        conn.commit()
+        filter_sql, filter_params = candidate_filter_sql(
+            status="active",
+            media_type=None,
+            category=None,
+            owner=None,
+            batch_id=None,
+            include_tags=None,
+            exclude_tags=None,
+            duration_min=None,
+            duration_max=None,
+        )
+        long_hit = fulltext_route_index(
+            conn,
+            None,
+            ["海边日落"],
+            k=1,
+            excluded_ids={"as_aaaaaaaaaaaa", "as_bbbbbbbbbbbb"},
+            filter_sql=filter_sql,
+            filter_params=filter_params,
+        )
+        assert long_hit.ids == ("as_cccccccccccc",)
+        short_hit = fulltext_route_index(
+            conn,
+            None,
+            ["晚霞"],
+            k=1,
+            excluded_ids={"as_dddddddddddd", "as_eeeeeeeeeeee"},
+            filter_sql=filter_sql,
+            filter_params=filter_params,
+        )
+        assert short_hit.ids == ("as_ffffffffffff",)
+    finally:
+        conn.close()
+
+
+def test_tag_route_and_exact_match_fold_query_case() -> None:
+    row = _row("as_aaaaaaaaaaaa", caption="Cosplay 合集", extra_keywords=["Cosplay"])
+    tags_map = {"as_aaaaaaaaaaaa": ["cosplay"]}
+    result = tag_route([row], tags_map, "Cosplay", ["Cosplay"])
+    assert result.ids == ("as_aaaaaaaaaaaa",)
+    assert result.details["as_aaaaaaaaaaaa"] == (["cosplay"], ["Cosplay"])
+    assert routes.tag_match_details(["cosplay"], ["cosplay"], "Cosplay", ["Cosplay"]) == (["cosplay"], ["cosplay"])
+    assert tag_coverage(["cosplay"], [], "Cosplay", ["Cosplay"]) == 1.0
+    assert tag_coverage([], ["cosplay"], "COSPLAY", ["COSPLAY"]) == 0.5
+    assert exact_match_score("cosplay", [], {}, "Cosplay") == (1.0, "caption")
+    assert exact_match_score("Cosplay 场景", [], {}, "COSPLAY") == (0.8, "caption")
+
+
 def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path: Any) -> None:
     db_path = tmp_path / "library.db"
     migrate(db_path)
@@ -281,6 +355,7 @@ def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path
             ("as_bbbbbbbbbbbb", "active", ["红色连衣裙"], []),
             ("as_cccccccccccc", "archived", ["长查询词"], []),
             ("as_dddddddddddd", "active", ["超长查询词尾缀"], ["关键词"]),
+            ("as_eeeeeeeeeeee", "active", ["cosplay"], []),
         ]
         for asset_id, status, tags, keywords in payloads:
             conn.execute(
@@ -317,6 +392,7 @@ def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path
             return dict(rows)
 
         assert ranked("海边日落晚霞", exclude_asset_ids=[]) == {"as_aaaaaaaaaaaa": 1.5}
+        assert ranked("Cosplay", exclude_asset_ids=[]) == {"as_eeeeeeeeeeee": 1.0}
         assert ranked("连衣裙", exclude_asset_ids=[]) == {"as_bbbbbbbbbbbb": 1.0}
         long_query = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉超长查询词尾缀"
         assert ranked(long_query, exclude_asset_ids=["as_cccccccccccc"]) == {"as_dddddddddddd": 1.0}

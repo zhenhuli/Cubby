@@ -137,6 +137,21 @@ def test_media_helpers_and_dimensions(tmp_path: Path) -> None:
         image_dimensions(png, "image/jpeg")
 
 
+def test_image_dimensions_rejects_decompression_bomb() -> None:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", 20000, 20000, 8, 2, 0, 0, 0)
+    bomb = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b"")
+    with pytest.raises(CubbyError) as error:
+        image_dimensions(bomb, "image/png")
+    assert error.value.code == "UNSUPPORTED_MEDIA"
+
+
 def _row(**overrides: Any) -> AssetRow:
     values: dict[str, Any] = {
         "asset_id": "as_aaaaaaaaaaaa",

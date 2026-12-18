@@ -52,6 +52,17 @@ class QueryCountingImage:
         return self.inner.encode_images(images)
 
 
+def test_search_query_case_insensitive_tag_route(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home) as (ctx, main, files):
+        asset = create_image(main, files, caption="Cosplay 舞台合影", tags=["Cosplay", "舞台"])["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        body = tool_ok(main, "search_assets", {"query": "COSPLAY"})
+        item = next(item for item in body["items"] if item["asset_id"] == asset["asset_id"])
+        assert "tag" in item["match_reason"]["routes"]
+        assert item["match_reason"]["tags"] == ["cosplay"]
+
+
 def _seed_library(main: Any, files: Any, ctx: Any) -> dict[str, dict[str, Any]]:
     cat = create_image(
         main,

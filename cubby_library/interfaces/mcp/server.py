@@ -124,6 +124,10 @@ def _handle_message(
     return {"jsonrpc": "2.0", "id": message_id, "result": result}
 
 
+def _reject_json_constant(value: str) -> object:
+    raise ValueError(f"非法 JSON 常量：{value}")
+
+
 async def _read_json_value(request: Request, max_bytes: int) -> object:
     total = 0
     chunks: list[bytes] = []
@@ -141,8 +145,8 @@ async def _read_json_value(request: Request, max_bytes: int) -> object:
     if not raw.strip():
         raise _ParseError
     try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (UnicodeDecodeError, ValueError) as exc:
         raise _ParseError from exc
 
 

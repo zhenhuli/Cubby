@@ -387,3 +387,16 @@
   4. 问题记录：仅 1 项 P2 观察项——浏览器自动请求 `/favicon.ico` 返回 404（未提供 favicon，仅控制台资源提示，不影响功能），不阻断发布；P1 已修复且全量 verify 复验通过。同步回填 `docs/release-notes-v0.1.0.md` macOS 验收结果、更新 README 状态与索引。
 - 原因：完成用户要求的 macOS 实机完整验收；Python 3.14 是 macOS 默认可用 Python，测试加载器未登记 `sys.modules` 违反 importlib 对 dataclass 模块的约定，会导致跨平台门禁失败，必须在发布前修复并重新验证两平台要求。
 - 影响：v0.1.0 两平台（Windows/macOS）验收结果齐备且均通过，无 P0/P1 遗留；后续用 `spec_from_file_location` 动态加载包含 dataclass 的脚本时须先登记 `sys.modules`；本提交仅中文 commit，包含测试加载器修复与验收文档回填，不打标签、不 push。
+
+## D-052 全面代码审查缺陷修复（非有限数值、全文过滤顺序、可调校验边界、大小写折叠、缓存竞态、解压炸弹）
+- 日期：2026-12-18
+- 决策：
+  1. 非有限数值（NaN/Infinity）修复：`normalize_attributes` 拒绝非有限浮点并返回 `range` 字段错误；REST `read_json_object` 与 MCP `_read_json_value` 使用 `parse_constant` 拒绝非标准 JSON 常量（REST 返回 400 `INVALID_ARGUMENT`、MCP 返回 400 `-32700`）；存储 JSON 序列化启用 `allow_nan=False`，避免非法 JSON 落库导致后续读取与检索持续 500。
+  2. 全文召回硬过滤下推：`storage/assets.py` 将硬过滤条件函数公开为 `candidate_filter_sql` 并把列限定到 `assets` 表；`fts_long_candidates`/`fts_short_candidates` 支持可选 `filter_sql`/`filter_params`，在 SQL 内 JOIN `assets` 先过滤再 `LIMIT`；检索服务全文路始终下推硬过滤，保持 docs/05 §3.1“硬过滤先于四路召回”，未传过滤时保留原 SQL 行为兼容旧调用与孤立 FTS 行测试。
+  3. `config.json` 的 `validation` 可调范围收紧为契约边界内（caption 2–120、description 20–4000、max_tags 1–20、tag_max_len 1–40、max_attributes 1–20）：与 docs/03 §2.3、§7.1 固定校验边界及 `asset_create.json`/`asset_update.json` 保持一致，配置只能在契约区间内收紧（如调小 `caption_max`）不能放宽，越界在加载时报 `CONFIG_ERROR`（`range`），避免“配置接受但实际不生效”。
+  4. 查询大小写折叠：`_tag_match`、`rank_tag_matches`、`tag_coverage`、`exact_match_score` 对查询词与标签/关键词/标题比较统一使用 `casefold()`，修复大写或混合大小写英文查询不命中标签路与精确匹配的问题；标签存储规范化保持不变（仍为小写）。
+  5. 向量缓存代际防护：`VectorCache` 增加代际计数，`invalidate` 递增代际；`load` 完成加载后仅在代际未变时写回缓存，防止并发失效期间的旧快照污染缓存。
+  6. 图片解压炸弹映射：`image_dimensions` 捕获 Pillow `Image.DecompressionBombError` 并统一返回 `UNSUPPORTED_MEDIA`。
+  7. 补充上述行为变化的单元/集成测试（校验、REST/MCP 解析、全文过滤先于截断、配置范围、大小写匹配、缓存竞态、解压炸弹）。
+- 原因：全面代码审查发现 1 项 P1（非有限数值可致资产持久化损坏并持续 500）与 5 项 P2/P3（全文过滤顺序违背契约、可调校验上限与 schema 冲突、大小写查询漏召回、缓存并发竞态、超大声明尺寸图片异常未映射）；均经复现确认后按最小改动修复。
+- 影响：非法 JSON 常量在接口层直接拒绝，规范化校验与存储序列化双重兜底；全文召回在硬过滤候选集内截断 Top K；`config.validation` 仅允许收紧，契约与 `docs/03` 边界不变、无需改写已确认章节；查询匹配对英文大小写不敏感；缓存失效与加载并发安全；无需前端与接口字段变化；本提交仅中文 commit，不 push。

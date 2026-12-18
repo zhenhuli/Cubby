@@ -70,6 +70,10 @@ def client_ip(request: Request) -> str:
     return client.host
 
 
+def _reject_json_constant(value: str) -> object:
+    raise ValueError(f"非法 JSON 常量：{value}")
+
+
 async def read_json_object(request: Request, max_bytes: int) -> dict[str, object]:
     """限制大小并解析 JSON 对象请求体；失败统一抛 CubbyError。"""
     total = 0
@@ -88,8 +92,8 @@ async def read_json_object(request: Request, max_bytes: int) -> dict[str, object
     if not raw.strip():
         raise_invalid([field_error("$", "required", "请求体不能为空", "提供 JSON 对象")], guide="")
     try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        data = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (UnicodeDecodeError, ValueError):
         raise_invalid([field_error("$", "invalid", "请求体不是合法 JSON", "提供 JSON 对象")], guide="")
     if not isinstance(data, dict):
         raise_invalid([field_error("$", "type", "请求体必须是 JSON 对象", "提供 JSON 对象")], guide="")

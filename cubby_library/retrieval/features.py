@@ -50,24 +50,20 @@ def _term_matches(value: str, term: str) -> bool:
 
 
 def tag_coverage(tags: Sequence[str], extra_keywords: Sequence[str], query_norm: str, terms: Sequence[str]) -> float:
-    """查询切词命中 tags(1.0) 与 extra_keywords(0.5) 的加权覆盖比例。"""
+    """查询切词命中 tags(1.0) 与 extra_keywords(0.5) 的加权覆盖比例（大小写折叠匹配）。"""
     del query_norm
     if not terms:
         return 0.0
+    folded_tags = [tag.casefold() for tag in tags if tag]
+    folded_keywords = [keyword.casefold() for keyword in extra_keywords if keyword]
     total = 0.0
     for term in terms:
-        hit = False
-        for tag in tags:
-            if tag and (tag == term or term in tag or tag in term):
-                hit = True
-                break
-        if hit:
+        folded_term = term.casefold()
+        if any(folded_term == tag or folded_term in tag or tag in folded_term for tag in folded_tags):
             total += TAG_WEIGHT
             continue
-        for keyword in extra_keywords:
-            if keyword and (keyword == term or term in keyword or keyword in term):
-                total += KEYWORD_WEIGHT
-                break
+        if any(folded_term == kw or folded_term in kw or kw in folded_term for kw in folded_keywords):
+            total += KEYWORD_WEIGHT
     return clamp01(total / len(terms))
 
 
@@ -80,12 +76,14 @@ def exact_match_score(
     """返回 (field_exact 分数, 命中字段名)，取最高权重命中。"""
     if not query_norm:
         return 0.0, None
+    query_lower = query_norm.strip().casefold()
+    if not query_lower:
+        return 0.0, None
     caption_norm = caption.strip().casefold()
-    if caption_norm == query_norm:
+    if caption_norm == query_lower:
         return 1.0, "caption"
-    if query_norm in caption_norm:
+    if query_lower in caption_norm:
         return 0.8, "caption"
-    query_lower = query_norm.casefold()
     for keyword in extra_keywords:
         normalized = keyword.strip().casefold()
         if normalized and (query_lower in normalized or normalized in query_lower):

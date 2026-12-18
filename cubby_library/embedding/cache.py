@@ -77,11 +77,13 @@ class VectorCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._entries: dict[tuple[str, str], LoadedVectors] = {}
+        self._generation = 0
 
     def load(self, conn: sqlite3.Connection, modality: str, model: str) -> LoadedVectors:
         key = (modality, model)
         with self._lock:
             cached = self._entries.get(key)
+            generation = self._generation
         if cached is not None:
             return cached
         stored = load_model_vectors(conn, modality, model)
@@ -102,11 +104,13 @@ class VectorCache:
             raise CubbyError("STORAGE_ERROR", "向量缓存维度不一致", hint="执行 /api/vector/reindex 重算向量") from exc
         loaded = LoadedVectors(ids, matrix)
         with self._lock:
-            self._entries[key] = loaded
+            if self._generation == generation:
+                self._entries[key] = loaded
         return loaded
 
     def invalidate(self, modality: str | None = None) -> None:
         with self._lock:
+            self._generation += 1
             if modality is None:
                 self._entries.clear()
                 return

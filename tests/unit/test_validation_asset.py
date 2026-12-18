@@ -463,6 +463,13 @@ def test_patch_schema_errors(patch: dict[str, Any], field: str, code: str) -> No
     assert _has_error(error, field, code), error.details["errors"]
 
 
+def test_create_and_patch_reject_non_finite_attributes() -> None:
+    error = _create_error(image_payload(attributes={"score": float("nan")}))
+    assert _has_error(error, "attributes.score", "range")
+    error = _patch_error({"attributes": {"score": float("inf")}})
+    assert _has_error(error, "attributes.score", "range")
+
+
 def test_patch_python_validation_errors() -> None:
     error = _patch_error({"attributes": {"  ": "v"}})
     assert _has_error(error, "attributes", "required")

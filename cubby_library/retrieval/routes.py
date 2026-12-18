@@ -42,8 +42,14 @@ def _tag_match(
     query_norm: str,
     terms: Sequence[str],
 ) -> tuple[list[str], list[str], float]:
+    folded_query = query_norm.casefold()
+    folded_terms = [term.casefold() for term in terms]
+
     def matches(value: str) -> bool:
-        return value in query_norm or any(term == value or term in value or value in term for term in terms)
+        folded = value.casefold()
+        return bool(folded) and (
+            folded in folded_query or any(term == folded or term in folded or folded in term for term in folded_terms)
+        )
 
     matched_tags = [tag for tag in tags if matches(tag)]
     matched_keywords = [keyword for keyword in keywords if matches(keyword)]
@@ -123,6 +129,8 @@ def _fulltext_candidates(
     k: int,
     *,
     excluded_ids: set[str] | None = None,
+    filter_sql: str | None = None,
+    filter_params: Sequence[object] = (),
 ) -> tuple[list[str], dict[str, float]]:
     if allowed_ids is not None and not allowed_ids:
         return [], {}
@@ -137,12 +145,14 @@ def _fulltext_candidates(
         )
 
     if long_terms:
-        for asset_id, raw in fts_long_candidates(conn, long_terms, k):
+        long_rows = fts_long_candidates(conn, long_terms, k, filter_sql=filter_sql, filter_params=filter_params)
+        for asset_id, raw in long_rows:
             if allowed(asset_id):
                 ordered.append(asset_id)
                 bm25_raw[asset_id] = raw
     for term in short_terms:
-        for asset_id in fts_short_candidates(conn, term, k):
+        short_ids = fts_short_candidates(conn, term, k, filter_sql=filter_sql, filter_params=filter_params)
+        for asset_id in short_ids:
             if allowed(asset_id):
                 ordered.append(asset_id)
     return dedupe_preserve(ordered), bm25_raw
@@ -183,12 +193,22 @@ def fulltext_route_index(
     terms: Sequence[str],
     *,
     excluded_ids: set[str] | None = None,
+    filter_sql: str | None = None,
+    filter_params: Sequence[object] = (),
     k: int = ROUTE_K,
 ) -> FulltextRouteResult:
     """索引侧全文召回：不装载候选资产行/标签，命中词与明细留到分页项构建时计算。"""
     if (allowed_ids is not None and not allowed_ids) or not terms:
         return FulltextRouteResult((), {}, {})
-    ordered, bm25_raw = _fulltext_candidates(conn, allowed_ids, terms, k, excluded_ids=excluded_ids)
+    ordered, bm25_raw = _fulltext_candidates(
+        conn,
+        allowed_ids,
+        terms,
+        k,
+        excluded_ids=excluded_ids,
+        filter_sql=filter_sql,
+        filter_params=filter_params,
+    )
     return FulltextRouteResult(tuple(ordered[:k]), {}, bm25_raw)
 
 

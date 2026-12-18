@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import threading
 from typing import Any
 
 import numpy as np
@@ -83,6 +84,36 @@ def test_cache_load_and_invalidations(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert cache.load(None, "text", "m").ids == ("as_a",)  # type: ignore[arg-type]
     cache.invalidate()
+    assert cache.load(None, "text", "m").ids == ("as_b",)  # type: ignore[arg-type]
+
+
+def test_cache_load_drops_stale_snapshot_after_invalidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = VectorCache()
+    started = threading.Event()
+    release = threading.Event()
+    calls = {"count": 0}
+
+    def loader(conn: object, modality: str, model: str) -> list[StoredVector]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            started.set()
+            assert release.wait(5)
+            return [_stored("as_a", 2, [1.0, 0.0])]
+        return [_stored("as_b", 2, [0.0, 1.0])]
+
+    monkeypatch.setattr(cache_mod, "load_model_vectors", loader)
+    result: dict[str, tuple[str, ...]] = {}
+
+    def run() -> None:
+        result["ids"] = cache.load(None, "text", "m").ids  # type: ignore[arg-type]
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    assert started.wait(5)
+    cache.invalidate("text")
+    release.set()
+    thread.join(5)
+    assert result["ids"] == ("as_a",)
     assert cache.load(None, "text", "m").ids == ("as_b",)  # type: ignore[arg-type]
 
 

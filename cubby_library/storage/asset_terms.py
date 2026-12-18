@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from cubby_library.storage.assets import _filter_clause, _storage_error
+from cubby_library.storage.assets import _storage_error, candidate_filter_sql
 
 _MAX_SUBSTRING_QUERY_LENGTH = 20
 
@@ -81,7 +81,7 @@ def rank_tag_matches(
     exclude_asset_ids: list[str] | None = None,
 ) -> list[tuple[str, float]]:
     """SQL 侧借助 asset_terms 覆盖索引完成匹配、聚合并只返回 Top K。"""
-    match_cond, match_params = _term_match_clause("t.term", query_norm, terms)
+    match_cond, match_params = _term_match_clause("t.term", query_norm.casefold(), [term.casefold() for term in terms])
     if exclude_asset_ids is not None and len(exclude_asset_ids) <= 400:
         sql = _rank_terms_sql(match_cond, len(exclude_asset_ids))
         sql_params: list[object] = [
@@ -92,7 +92,7 @@ def rank_tag_matches(
             k,
         ]
     else:
-        where, params = _filter_clause(
+        where, params = candidate_filter_sql(
             status=status,
             media_type=media_type,
             category=category,

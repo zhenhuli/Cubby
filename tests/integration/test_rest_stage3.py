@@ -70,6 +70,14 @@ def test_rest_asset_detail_patch_and_lifecycle(tmp_path: Path) -> None:
         assert unknown.status_code == 400
         bad_body = main.patch(f"/api/assets/{asset_id}", content=b"{bad")
         assert bad_body.status_code == 400
+        non_finite = main.patch(
+            f"/api/assets/{asset_id}",
+            content=b'{"attributes":{"score":NaN}}',
+            headers={"content-type": "application/json"},
+        )
+        assert non_finite.status_code == 400
+        assert non_finite.json()["error"]["details"]["errors"][0]["field"] == "$"
+        assert main.get(f"/api/assets/{asset_id}").status_code == 200
         missing = main.patch("/api/assets/as_000000000000", json={"caption": "x"})
         assert missing.status_code == 404
         archived = main.post(f"/api/assets/{asset_id}/archive")

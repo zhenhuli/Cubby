@@ -31,6 +31,7 @@ from cubby_library.storage.asset_terms import rank_tag_matches
 from cubby_library.storage.assets import (
     AssetRow,
     ScoringRow,
+    candidate_filter_sql,
     count_assets_filtered,
     list_assets_page,
     list_candidate_ids,
@@ -336,6 +337,25 @@ class SearchService:
             return None, non_active, sorted(non_active)
         return set(list_candidate_ids(conn, **filter_args)), None, None
 
+    def _fulltext_route(
+        self,
+        conn: sqlite3.Connection,
+        allowed: set[str] | None,
+        excluded: set[str] | None,
+        terms: list[str],
+        filter_args: Mapping[str, Any],
+    ) -> FulltextRouteResult:
+        """全文召回把硬过滤下推到 SQL，确保先过滤再截断 Top K。"""
+        filter_sql, filter_params = candidate_filter_sql(**filter_args)
+        return fulltext_route_index(
+            conn,
+            allowed,
+            terms,
+            excluded_ids=excluded,
+            filter_sql=filter_sql,
+            filter_params=filter_params,
+        )
+
     def _search_with_query(
         self,
         conn: sqlite3.Connection,
@@ -356,7 +376,7 @@ class SearchService:
             exclude_asset_ids=exclude_asset_ids,
         )
         tag_ids = [asset_id for asset_id, _score in ranked_tags]
-        fulltext_result = fulltext_route_index(conn, allowed, terms, excluded_ids=excluded)
+        fulltext_result = self._fulltext_route(conn, allowed, excluded, terms, filter_args)
         text_ids, text_scores, text_degraded = self._semantic_route(conn, "text", query_norm, allowed, excluded)
         visual_ids, visual_scores, visual_degraded = self._semantic_route(conn, "image", query_norm, allowed, excluded)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_degraded, visual_degraded)

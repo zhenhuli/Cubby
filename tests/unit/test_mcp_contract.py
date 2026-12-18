@@ -61,6 +61,18 @@ def test_mcp_initialize_protocol_and_notifications(tmp_path: Path) -> None:
         assert "event: message" in sse.text and '"result": {}' in sse.text
 
 
+def test_mcp_rejects_non_finite_json_constants(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home) as (_ctx, main, _files):
+        response = main.post(
+            "/mcp",
+            content=b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":NaN}}',
+            headers={"content-type": "application/json", "accept": "application/json"},
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == -32700
+
+
 def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     with harness(home) as (_ctx, main, _files):

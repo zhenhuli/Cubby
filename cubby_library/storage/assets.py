@@ -134,7 +134,7 @@ def get_asset_tags(conn: sqlite3.Connection, asset_id: str) -> list[str]:
 
 
 def _json_text(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def insert_asset_row(conn: sqlite3.Connection, row: AssetRow) -> None:
@@ -285,7 +285,7 @@ def find_referencing_asset_id(conn: sqlite3.Connection, object_key: str) -> str 
     return str(row["asset_id"]) if row is not None else None
 
 
-def _filter_clause(
+def candidate_filter_sql(
     *,
     status: str,
     media_type: str | None,
@@ -297,11 +297,12 @@ def _filter_clause(
     duration_min: float | None,
     duration_max: float | None,
 ) -> tuple[str, list[object]]:
-    conditions = ["status=?"]
+    """返回与列表/检索共用的硬过滤 SQL 条件（列以 assets 表名限定）及参数。"""
+    conditions = ["assets.status=?"]
     params: list[object] = [status]
     for column, value in (("media_type", media_type), ("category", category), ("owner", owner), ("batch_id", batch_id)):
         if value is not None:
-            conditions.append(f"{column}=?")
+            conditions.append(f"assets.{column}=?")
             params.append(value)
     for tag in include_tags or []:
         conditions.append("EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id=assets.asset_id AND t.tag=?)")
@@ -310,13 +311,13 @@ def _filter_clause(
         conditions.append("NOT EXISTS (SELECT 1 FROM asset_tags t WHERE t.asset_id=assets.asset_id AND t.tag=?)")
         params.append(tag)
     if duration_min is not None or duration_max is not None:
-        conditions.append("json_extract(technical_json, '$.duration') IS NOT NULL")
-        conditions.append("json_type(technical_json, '$.duration') IN ('integer', 'real')")
+        conditions.append("json_extract(assets.technical_json, '$.duration') IS NOT NULL")
+        conditions.append("json_type(assets.technical_json, '$.duration') IN ('integer', 'real')")
         if duration_min is not None:
-            conditions.append("CAST(json_extract(technical_json, '$.duration') AS REAL) >= ?")
+            conditions.append("CAST(json_extract(assets.technical_json, '$.duration') AS REAL) >= ?")
             params.append(duration_min)
         if duration_max is not None:
-            conditions.append("CAST(json_extract(technical_json, '$.duration') AS REAL) <= ?")
+            conditions.append("CAST(json_extract(assets.technical_json, '$.duration') AS REAL) <= ?")
             params.append(duration_max)
     return " AND ".join(conditions), params
 
@@ -335,7 +336,7 @@ def list_assets_filtered(
     duration_max: float | None = None,
 ) -> list[AssetRow]:
     """按硬过滤条件返回全部候选资产（按 created_at 倒序、asset_id 升序）。"""
-    where, params = _filter_clause(
+    where, params = candidate_filter_sql(
         status=status,
         media_type=media_type,
         category=category,
@@ -368,7 +369,7 @@ def count_assets_filtered(
     duration_max: float | None = None,
 ) -> int:
     """统计硬过滤命中的资产总数（列表分页用）。"""
-    where, params = _filter_clause(
+    where, params = candidate_filter_sql(
         status=status,
         media_type=media_type,
         category=category,
@@ -403,7 +404,7 @@ def list_assets_page(
     offset: int = 0,
 ) -> list[AssetRow]:
     """SQL 分页读取资产，避免空查询列表加载全库。"""
-    where, params = _filter_clause(
+    where, params = candidate_filter_sql(
         status=status,
         media_type=media_type,
         category=category,
@@ -505,7 +506,7 @@ def list_candidate_ids(
     duration_max: float | None = None,
 ) -> list[str]:
     """返回硬过滤命中的资产 ID（供语义路候选集与全文路过滤）。"""
-    where, params = _filter_clause(
+    where, params = candidate_filter_sql(
         status=status,
         media_type=media_type,
         category=category,
