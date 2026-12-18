@@ -57,7 +57,10 @@ def fts_short_candidates(
         "assets_fts.caption LIKE ? ESCAPE '\\' OR assets_fts.tags LIKE ? ESCAPE '\\' "
         "OR assets_fts.extra_keywords LIKE ? ESCAPE '\\' OR assets_fts.attributes_text LIKE ? ESCAPE '\\'"
     )
-    sql = f"SELECT DISTINCT assets_fts.asset_id AS asset_id FROM assets_fts{join} WHERE ({like}){extra} LIMIT ?"
+    sql = (
+        f"SELECT DISTINCT assets_fts.asset_id AS asset_id FROM assets_fts{join} "
+        f"WHERE ({like}){extra} ORDER BY assets_fts.asset_id LIMIT ?"
+    )
     params: list[object] = [pattern, pattern, pattern, pattern, *(filter_params if filter_sql else ()), limit]
     try:
         rows = conn.execute(sql, params).fetchall()

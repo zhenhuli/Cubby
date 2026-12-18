@@ -76,7 +76,7 @@ class VectorWorker:
         self.objects = ObjectStore(objects_root)
         self.provider = provider
         self.cache = cache
-        self._queue: queue.Queue[tuple[str, str | None] | None] = queue.Queue()
+        self._queue: queue.Queue[tuple[str, str | None]] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._stopped = threading.Event()
 
@@ -93,9 +93,10 @@ class VectorWorker:
         if thread is None:
             return
         self._stopped.set()
-        self._queue.put(None)
         thread.join(timeout=5.0)
-        self._thread = None
+        # 超时未退出时保留 _thread 引用，避免紧接 start() 在旧线程尚未收尾时再起一个重复 worker。
+        if not thread.is_alive():
+            self._thread = None
 
     def enqueue_asset(self, asset_id: str) -> None:
         self._queue.put(("asset", asset_id))
@@ -112,17 +113,20 @@ class VectorWorker:
         return self._queue.unfinished_tasks == 0
 
     def _dispatch(self, kind: str, payload: str | None) -> None:
+        if self._stopped.is_set():
+            return
         if kind == "scan":
             self._scan_pending()
         elif payload is not None:
             self._process_asset_task(payload)
 
     def _loop(self) -> None:
-        while True:
-            item = self._queue.get()
+        while not self._stopped.is_set():
             try:
-                if item is None:
-                    return
+                item = self._queue.get(timeout=_QUEUE_TIMEOUT)
+            except queue.Empty:
+                continue
+            try:
                 self._dispatch(*item)
             except Exception:
                 _LOG.debug("向量 worker 任务异常", exc_info=True)

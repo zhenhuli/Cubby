@@ -220,6 +220,8 @@ def test_load_config_env_zero_open_browser(tmp_path: Path) -> None:
     [
         ({"CUBBY_PORT": "abc"}, "CUBBY_PORT", "type"),
         ({"CUBBY_FILE_PORT": "abc"}, "CUBBY_FILE_PORT", "type"),
+        ({"CUBBY_PORT": "9_100"}, "CUBBY_PORT", "type"),
+        ({"CUBBY_FILE_PORT": "9_101"}, "CUBBY_FILE_PORT", "type"),
         ({"CUBBY_OPEN_BROWSER": "yes"}, "CUBBY_OPEN_BROWSER", "enum"),
         ({"CUBBY_VECTOR_MODE": "auto"}, "vector.mode", "enum"),
         ({"CUBBY_PORT": "70000"}, "server.port", "range"),

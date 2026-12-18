@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -161,6 +162,8 @@ def test_worker_encodes_media_and_handles_updates_and_purge(tmp_path: Path) -> N
         new_preview = upload_object(files, main, "preview", "image/jpeg", image_bytes("JPEG", color=(40, 60, 220)))
         changed = main.patch(f"/api/assets/{video['asset_id']}", json={"preview_key": new_preview["object_key"]}).json()
         assert changed["vector_status"] == {"text": "ready", "image": "pending"}
+        assert not (home / "data" / "objects" / video["preview_key"]).exists()
+        assert (home / "data" / "objects" / new_preview["object_key"]).exists()
         assert ctx.services.vectors.wait_idle(5.0)
         assert image_encoder.calls == 3
         visual = tool_ok(main, "search_assets", {"query": "蓝色"})
@@ -283,3 +286,38 @@ def test_partial_models_reindex_and_search_notes(tmp_path: Path) -> None:
         create_image(main, files)
         failed = main.post("/api/vector/reindex")
         assert failed.status_code == 503 and failed.json()["error"]["code"] == "MODEL_UNAVAILABLE"
+
+
+class BlockingTextEncoder:
+    def __init__(self) -> None:
+        self.inner = FakeTextEncoder()
+        self.model_name = self.inner.model_name
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        self.calls += 1
+        self.started.set()
+        assert self.release.wait(5.0)
+        return self.inner.encode_texts(texts)
+
+
+def test_worker_stop_skips_queued_assets_and_clears_thread(tmp_path: Path) -> None:
+    """回归：stop() 后队列中尚未开始的资产任务不再编码，线程退出后 _thread 置空。"""
+    home = make_home(tmp_path)
+    encoder = BlockingTextEncoder()
+    with harness(home, encoders=EncoderSet(encoder, FakeImageEncoder()), start_worker=False) as (ctx, main, files):
+        create_image(main, files, caption="窗台上的橘猫", tags=["室内", "暖光", "治愈"])
+        create_image(main, files, image_bytes(color=(20, 200, 20)), caption="绿色草地", tags=["室外", "草地", "自然"])
+        create_image(main, files, image_bytes(color=(20, 20, 200)), caption="蓝色大海", tags=["海边", "日落", "晚霞"])
+        worker = ctx.services.vectors.worker
+        worker.start()
+        assert encoder.started.wait(5.0)
+        stopper = threading.Thread(target=worker.stop)
+        stopper.start()
+        encoder.release.set()
+        stopper.join(timeout=5.0)
+        assert not stopper.is_alive()
+        assert worker._thread is None
+        assert encoder.calls == 1

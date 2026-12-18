@@ -219,8 +219,11 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[None]:
-    """显式写事务：成功提交，异常回滚。"""
-    conn.execute("BEGIN IMMEDIATE")
+    """显式写事务：成功提交，异常回滚；加锁失败与提交失败统一映射为 STORAGE_ERROR。"""
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.Error as exc:
+        raise CubbyError("STORAGE_ERROR", "数据库事务失败", hint="检查数据库状态后重试") from exc
     try:
         yield
         conn.execute("COMMIT")

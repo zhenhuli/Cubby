@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -63,6 +64,7 @@ from cubby_library.validation import (
 )
 from cubby_library.validation.common import field_error
 
+_LOG = logging.getLogger(__name__)
 _CATEGORIES = {"image": ("",), "video": ("clip", "raw"), "audio": ("bgm", "voice", "sfx")}
 _TEXT_FIELDS = ("category", "caption", "description", "extra_keywords", "attributes", "transcript", "batch_id")
 
@@ -318,6 +320,7 @@ class AssetService:
             try:
                 self.objects.delete(key)
             except CubbyError:
+                _LOG.warning("对象清理失败 key=%s", key)
                 if "cleanup_failed" not in notes:
                     notes.append("cleanup_failed")
         return notes
@@ -476,6 +479,7 @@ class AssetService:
 
     def update_asset(self, principal: Principal, asset_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         invalidated: list[str] = []
+        stale_keys: list[str] = []
         result: dict[str, Any] | None = None
         with self._connection() as conn:
             with transaction(conn):
@@ -506,8 +510,11 @@ class AssetService:
                     detail=update_audit_detail(changes),
                 )
                 invalidated = self._invalidate_for_update(conn, row, updated, existing_tags, tags)
+                stale_keys = self._unreferenced_upload_keys(conn, updated, [row.preview_key, row.proxy_key])
                 status = self._status_from_presence(updated, self._presence(conn, asset_id))
                 result = asset_to_dict(updated, tags, status)
+            if stale_keys:
+                self._cleanup_objects(stale_keys)
             if invalidated:
                 for modality in invalidated:
                     self.runtime.invalidate(modality)

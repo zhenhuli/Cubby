@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from cubby_library.auth.principal import Principal
@@ -9,6 +10,8 @@ from cubby_library.errors import CubbyError
 from cubby_library.interfaces.mcp.tool_definitions import find_tool
 from cubby_library.services import LibraryServices
 from cubby_library.validation import validate_payload_against_schema
+
+_LOG = logging.getLogger(__name__)
 
 
 def _dispatch_query(
@@ -89,5 +92,6 @@ def run_tool(
     except CubbyError as exc:
         return True, exc.to_dict()
     except Exception:
+        _LOG.exception("MCP 工具 %s 执行异常", name)
         error = CubbyError("INTERNAL_ERROR", "服务器内部错误", hint="请稍后重试；详细原因已记录到服务端日志")
         return True, error.to_dict()

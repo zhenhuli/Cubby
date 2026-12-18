@@ -485,3 +485,18 @@
   3. 测试同步：`tests/helpers.py` 的 `upload_object` 不再接受 `file_name`；入库旅程测试通过 `create_asset.source_filename` 断言中文文件名写入 `technical.source_filename`；`test_mcp_contract.py` 断言 `get_upload_url` 传 `file_name` 返回 `INVALID_ARGUMENT`；新增 `tests/unit/test_storage_usage.py` 覆盖 usage 统计口径与时间过滤。
 - 原因：第三轮代码审查发现两处语义/契约偏差：每个资产入库即写带 `asset_id` 的 `ingest` 事件，使 `count_usage_by_asset` 把所有资产的使用次数至少记为 1，`usage` 特征（权重 0.03）基线失真，违背 docs/05 “无使用记录为 0”；`get_upload_url` 接受 `file_name` 但服务端完全未使用，与 docs/03 §2.1 的 `source_filename` 来源描述冲突。
 - 影响：`storage/usage.py`、`interfaces/mcp/tool_definitions.py`、`interfaces/cli_remote.py`、`docs/03 §2.1` 与相关测试；不改数据库结构、无需迁移，`/api/usage` 报告的入库/搜索/下载统计口径不变。
+
+## D-061 第三轮代码审查（三）：P3 批次修复（参数解析、旧对象清理、异常日志、worker 停止、密钥原子创建、事务错误映射、短词排序）
+- 日期：2026-12-18
+- 决策：
+  1. 治理端点严格整数：`interfaces/rest/common.py` 新增 `parse_strict_int`（拒绝下划线数字字面量，与 D-054 数值参数口径一致），`governance_routes._optional_int` 改用它；`config._parse_env_int` 同样拒绝 `CUBBY_PORT`/`CUBBY_FILE_PORT` 的下划线写法。
+  2. 替换 `preview_key`/`proxy_key` 清理旧对象：`services/assets.py:update_asset` 提交后复用 `_unreferenced_upload_keys` 找出不再被任何资产引用的旧对象并删除，清理失败记 warning 日志（`cleanup_failed`）。
+  3. 异常日志补齐：MCP `handlers.run_tool` 捕获未预期异常时 `_LOG.exception("MCP 工具 %s 执行异常", name)`；REST `internal_error_handler` 记录异常堆栈，使 `INTERNAL_ERROR` 文案“详细原因已记录到服务端日志”属实；响应仍不返回堆栈/路径/用户内容。
+  4. 向量 worker 停止语义：`stop()` 不再投递哨兵，`_loop` 用 `_QUEUE_TIMEOUT` 轮询并在 `_stopped` 置位后退出，`_dispatch` 入口检查 `_stopped`，排队中的资产任务不再逐个编码；`join(5s)` 超时保留 `_thread` 引用，避免旧线程未收尾时 `start()` 再起重复 worker。
+  5. 会话密钥原子创建：`auth/keys.py` 先写随机名临时文件再以 `os.link` 原子发布（不支持硬链接的文件系统退回独占 `open("x")` 写入），并发首启不会读到已创建但未写完的空文件；临时文件在 `finally` 清理。
+  6. 写事务错误映射：`storage/db.py:transaction` 把 `BEGIN IMMEDIATE` 失败（写锁等待超时）也映射为 `STORAGE_ERROR`，不再向 REST 泄漏裸 `sqlite3.OperationalError`（500 `INTERNAL_ERROR`）。
+  7. 短词全文候选：`storage/search.py:fts_short_candidates` 增加 `ORDER BY assets_fts.asset_id`，命中超过上限时截断结果确定可复现。
+  8. 评估后保持不变：`services/search.py` 的 `cache.load` 维度不一致/向量损坏继续按设计返回 `STORAGE_ERROR`（提示重算向量），不做静默降级；`routes.py` 的 `lower()`/`casefold()` 差异与标点查询语义不调整。
+  9. 测试补充：治理端点 `limit/offset/days` 下划线参数 400、`CUBBY_PORT`/`CUBBY_FILE_PORT` 下划线 400、MCP 未预期异常写日志且响应不泄漏细节、更新封面后旧对象文件被删除、`worker.stop()` 后排队任务不再编码且线程引用清空、密钥目录不残留临时文件、`BEGIN IMMEDIATE` 失败映射 `STORAGE_ERROR`。
+- 原因：第三轮只读代码审查列出的 P3 缺陷（5–10 及 11 中可安全收敛的两项）逐项修复，避免参数口径不一致、孤儿对象泄漏、日志承诺不实、停止缓慢与并发首启误报。
+- 影响：`interfaces/rest/common.py`、`interfaces/rest/governance_routes.py`、`config.py`、`services/assets.py`、`interfaces/mcp/handlers.py`、`embedding/worker.py`、`auth/keys.py`、`storage/db.py`、`storage/search.py` 与相关测试；不改数据库结构、接口 Schema 与错误码。

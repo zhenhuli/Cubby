@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -11,6 +12,18 @@ from starlette.responses import JSONResponse
 
 from cubby_library.errors import CubbyError
 from cubby_library.validation.common import field_error, raise_invalid
+
+_LOG = logging.getLogger(__name__)
+
+
+def parse_strict_int(raw: str, key: str) -> int:
+    """解析查询参数整数：拒绝下划线数字字面量等宽松写法（与 D-054 数值参数口径一致）。"""
+    if "_" in raw:
+        raise_invalid([field_error(key, "type", f"{key} 必须是整数", "传入合法整数")], guide="")
+    try:
+        return int(raw)
+    except ValueError:
+        raise_invalid([field_error(key, "type", f"{key} 必须是整数", "传入合法整数")], guide="")
 
 
 def error_response(exc: CubbyError) -> JSONResponse:
@@ -51,7 +64,8 @@ async def http_exception_handler(_request: Request, exc: Exception) -> JSONRespo
     return error_response(error)
 
 
-async def internal_error_handler(_request: Request, _exc: Exception) -> JSONResponse:
+async def internal_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    _LOG.error("REST 未预期异常", exc_info=exc)
     return internal_error_response()
 
 

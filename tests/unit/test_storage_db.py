@@ -426,6 +426,24 @@ def test_windows_lock_maps_unexpected_oserror(tmp_path: Path, monkeypatch: Any) 
     assert len(attempts) == 1
 
 
+def test_transaction_begin_failure_maps_storage_error(tmp_path: Path) -> None:
+    """回归：写锁等待超时（BEGIN IMMEDIATE 失败）统一映射 STORAGE_ERROR，不泄漏裸 sqlite3 异常。"""
+    db_path = tmp_path / "library.db"
+    migrate(db_path)
+    holder = connect(db_path)
+    contender = connect(db_path)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        contender.execute("PRAGMA busy_timeout = 1")
+        with pytest.raises(CubbyError) as excinfo, transaction(contender):
+            pass
+        assert excinfo.value.code == "STORAGE_ERROR"
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+        contender.close()
+
+
 def test_migrate_concurrent_first_start_succeeds(tmp_path: Path) -> None:
     db_path = tmp_path / "data" / "library.db"
     barrier = threading.Barrier(2)

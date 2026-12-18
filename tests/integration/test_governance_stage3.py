@@ -121,6 +121,8 @@ def test_audit_usage_reindex_and_permissions(tmp_path: Path) -> None:
         assert filtered["total"] >= 3 and len(filtered["items"]) == 1
         assert main.get("/api/audit", params={"limit": 0}).status_code == 400
         assert main.get("/api/audit", params={"limit": "abc"}).status_code == 400
+        assert main.get("/api/audit", params={"limit": "1_0"}).status_code == 400
+        assert main.get("/api/audit", params={"offset": "0_0"}).status_code == 400
 
         usage = main.get("/api/usage")
         assert usage.status_code == 200
@@ -136,6 +138,7 @@ def test_audit_usage_reindex_and_permissions(tmp_path: Path) -> None:
         assert main.get("/api/usage", params={"days": 7}).json()["period_days"] == 7
         assert main.get("/api/usage", params={"days": 0}).status_code == 400
         assert main.get("/api/usage", params={"days": "abc"}).status_code == 400
+        assert main.get("/api/usage", params={"days": "1_0"}).status_code == 400
 
         reindex = main.post("/api/vector/reindex")
         assert reindex.status_code == 503

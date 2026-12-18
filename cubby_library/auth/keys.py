@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 from contextlib import suppress
 from pathlib import Path
@@ -35,18 +36,48 @@ def _read_secret(path: Path) -> bytes:
     return text.encode("utf-8")
 
 
+def _exclusive_write(path: Path, secret_text: str) -> bool:
+    """独占写入密钥文件；目标已存在返回 False。"""
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(secret_text + "\n")
+    except FileExistsError:
+        return False
+    with suppress(OSError):
+        path.chmod(0o600)
+    return True
+
+
+def _publish_secret(path: Path, secret_text: str) -> bool:
+    """先写临时文件再以硬链接原子发布完整内容；目标已存在返回 False（由调用方读取既有密钥）。"""
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with tmp.open("x", encoding="utf-8") as handle:
+            handle.write(secret_text + "\n")
+        with suppress(OSError):
+            tmp.chmod(0o600)
+        try:
+            os.link(tmp, path)
+            return True
+        except FileExistsError:
+            return False
+        except OSError:
+            # 个别文件系统不支持硬链接：退回独占创建。
+            return _exclusive_write(path, secret_text)
+    finally:
+        with suppress(OSError):
+            tmp.unlink()
+
+
 def _create_secret(path: Path) -> bytes:
     secret_text = secrets.token_hex(32)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8") as handle:
-            handle.write(secret_text + "\n")
-    except FileExistsError:
-        return _read_secret(path)
+        published = _publish_secret(path, secret_text)
     except OSError as exc:
         raise CubbyError("STORAGE_ERROR", "写入会话密钥失败", hint="检查 config/ 目录权限") from exc
-    with suppress(OSError):
-        path.chmod(0o600)
+    if not published:
+        return _read_secret(path)
     return secret_text.encode("utf-8")
 
 

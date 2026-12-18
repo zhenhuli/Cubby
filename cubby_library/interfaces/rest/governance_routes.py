@@ -6,19 +6,15 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from cubby_library.interfaces.rest.asset_routes import services_for
-from cubby_library.interfaces.rest.common import read_json_object
+from cubby_library.interfaces.rest.common import parse_strict_int, read_json_object
 from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
-from cubby_library.validation.common import field_error, raise_invalid
 
 
 def _optional_int(request: Request, key: str, default: int | None) -> int | None:
     raw = request.query_params.get(key)
     if raw is None or raw == "":
         return default
-    try:
-        return int(raw)
-    except ValueError:
-        raise_invalid([field_error(key, "type", f"{key} 必须是整数", "传入合法整数")], guide="")
+    return parse_strict_int(raw, key)
 
 
 async def api_health_endpoint(request: Request) -> JSONResponse:

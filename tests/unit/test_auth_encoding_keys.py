@@ -71,6 +71,13 @@ def test_load_or_create_secret_generates_and_reuses(tmp_path: Path) -> None:
     assert load_or_create_secret(home) == first
 
 
+def test_load_or_create_secret_leaves_no_temp_file(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    secret = load_or_create_secret(home)
+    assert len(secret) == 64
+    assert sorted(path.name for path in (home / "config").iterdir()) == ["session-secret.txt"]
+
+
 def test_secret_file_validation_errors(tmp_path: Path) -> None:
     home = tmp_path / "home"
     path = session_secret_path(home)

@@ -137,8 +137,12 @@ def _parse_env_int(env: Mapping[str, str], name: str, errors: list[dict[str, str
     raw = env.get(name)
     if raw is None or not str(raw).strip():
         return None
+    text = str(raw).strip()
+    if "_" in text:
+        errors.append(field_error(name, "type", f"{name} 必须是整数", "使用数字端口"))
+        return None
     try:
-        return int(str(raw).strip())
+        return int(text)
     except ValueError:
         errors.append(field_error(name, "type", f"{name} 必须是整数", "使用数字端口"))
         return None

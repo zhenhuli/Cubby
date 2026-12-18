@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from cubby_library import __version__
 from cubby_library.interfaces.mcp.descriptions import INSTRUCTIONS
@@ -188,6 +191,23 @@ def test_mcp_tool_argument_validation_errors(tmp_path: Path) -> None:
         assert legacy_name["details"]["errors"][0]["field"] == "file_name"
         bad_download = tool_err(main, "get_download_url", {"asset_id": "as_000000000000"})
         assert bad_download["code"] == "NOT_FOUND"
+
+
+def test_mcp_internal_error_is_logged_without_leaking_detail(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path)
+    with harness(home) as (ctx, main, _files):
+
+        def boom(*_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("内部堆栈细节")
+
+        monkeypatch.setattr(ctx.services.assets, "get_asset", boom)
+        with caplog.at_level(logging.ERROR, logger="cubby_library.interfaces.mcp.handlers"):
+            error = tool_err(main, "get_asset", {"asset_id": "as_000000000000"})
+        assert error["code"] == "INTERNAL_ERROR"
+        assert "内部堆栈细节" not in json.dumps(error, ensure_ascii=False)
+        assert "内部堆栈细节" in caplog.text
 
 
 def test_get_contract_sections_and_versions(tmp_path: Path) -> None:
