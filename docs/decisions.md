@@ -456,6 +456,15 @@
 - 原因：同机开发与正式环境需要可预期的 `cubby` 命令解析（由当前终端 `PATH` 决定：普通终端指向 pipx 正式安装，开发终端激活 `.venv` 后指向仓库源码）以及独立的运行配置与数据目录；原先固定 `dev-env/` 数据目录与 `dev-env.*` 脚本耦合在仓库内，不符合 pipx/venv + 环境变量配置的常见做法，也无法让正式与开发环境以对称方式各自保存数据目录并同时运行。用户要求按标准方案调研后实施并移除 `dev-env.cmd`。
 - 影响：`runtime.py`（`CUBBY_ENV`、`current_environment`、分环境指针）、`config.py`（环境默认端口）、`cli_home.py`（environment 输出）、`scripts/bench.py`、`scripts/eval_retrieval.py`、`scripts/verify.py`、`pyproject.toml`、新增 `scripts/setup-dev.*` 与 `scripts/dev-shell.*`、删除 `scripts/dev-env.*`、README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md` 与相关测试；旧正式 `home.json` 不变，无需用户迁移；不涉及接口 Schema、数据表或模型变更。
 
+## D-058 第三轮代码审查（一）：迁移锁跨平台类型/等待语义与 EncoderProvider 并发装载
+- 日期：2026-12-18
+- 决策：
+  1. `storage/db.py` 的 Windows 分支改用 `importlib.import_module("msvcrt")`（与 `fcntl` 同法），mypy `--strict` 在非 Windows 平台不再解析 `msvcrt` 属性；Windows 排他锁由 `LK_LOCK` 改为 `LK_NBLCK` 轮询（仅对 `EACCES/EDEADLK/EAGAIN` 重试，其余错误立即报 `STORAGE_ERROR`），等待语义与 POSIX `flock(LOCK_EX)` 对齐，不再约 10 秒即失败。
+  2. `embedding/provider.py` 的 `EncoderProvider` 新增 `RLock`：懒加载文本/图像模型在锁内完成并一次性提交编码器与 `ModelInfo`（装载函数不修改实例状态），`text_info`/`image_info`/`text_encoder`/`image_encoder`/`reload` 全程持锁；慢加载期间的并发读取等待而不是命中半初始化状态。
+  3. 新增回归测试：并发 `text_info()` 只装载一次且不抛异常（`tests/unit/test_embedding_stage4.py`）；Windows 锁轮询重试、非竞争错误映射与解锁参数（`tests/unit/test_storage_db.py`，用假 `msvcrt` 模块模拟）。
+- 原因：第三轮只读代码审查发现两项高优先级缺陷并已复现：D-054 新增的 `msvcrt` 代码使 macOS/Linux 上 `scripts/verify.py --quick` 的 mypy 门禁失败（4 个 attr-defined 错误）；`EncoderProvider` 先置 `_text_loaded`/`_image_loaded` 再加载，worker 启动扫描与请求线程并发时可复现 `AssertionError`。
+- 影响：仅 `storage/db.py` 与 `embedding/provider.py` 行为修正，不改 Schema、接口与数据；`verify.py --quick` 在 macOS 恢复通过。
+
 ## D-059 Web UI 两期视觉改版：「暖纸画廊 · 收纳格秩序」（一期：壳 / 素材库 / 素材详情）
 - 日期：2026-12-18
 - 决策：

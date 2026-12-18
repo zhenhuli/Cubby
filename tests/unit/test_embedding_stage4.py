@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -233,6 +234,46 @@ def test_provider_real_loading_success_and_failures(tmp_path: Path, monkeypatch:
     )
     prov.reload()
     assert prov.image_info().available is False
+
+
+def test_provider_lazy_load_is_thread_safe(tmp_path: Path, monkeypatch: Any) -> None:
+    """回归：慢加载期间并发 text_info 不得命中半初始化状态（docs/07 并发安全）。"""
+    config = _config(tmp_path)
+    monkeypatch.setattr(provider, "_base_info", lambda kind, home, cfg: ModelInfo("slow-text", True, "", ""))
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+
+    def slow_text_encoder(path: Path, *, model_name: str) -> Any:
+        calls.append(model_name)
+        started.set()
+        assert release.wait(5.0)
+        return FakeTextEncoder(model_name)
+
+    monkeypatch.setattr(provider, "OnnxTextEncoder", slow_text_encoder)
+    prov = EncoderProvider(tmp_path, config)
+    results: list[ModelInfo] = []
+    errors: list[BaseException] = []
+
+    def reader() -> None:
+        try:
+            results.append(prov.text_info())
+        except BaseException as exc:  # 保留线程内失败供断言
+            errors.append(exc)
+
+    first = threading.Thread(target=reader)
+    first.start()
+    assert started.wait(5.0)
+    second = threading.Thread(target=reader)
+    second.start()
+    second.join(timeout=0.3)
+    release.set()
+    first.join(timeout=5.0)
+    second.join(timeout=5.0)
+    assert not errors
+    assert len(results) == 2 and all(item.available and item.name == "slow-text" for item in results)
+    assert calls == ["slow-text"]
+    assert isinstance(prov.text_encoder(), FakeTextEncoder)
 
 
 def test_vector_states_and_status_combinations(tmp_path: Path, monkeypatch: Any) -> None:

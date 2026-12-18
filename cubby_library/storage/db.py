@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import importlib
 import os
 import sqlite3
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -136,12 +138,28 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_LOCK_RETRY_SECONDS = 0.1
+_LOCK_CONTENTION_ERRNOS = frozenset({errno.EACCES, errno.EDEADLK, errno.EAGAIN})
+
+
+def _lock_file_windows(handle: BinaryIO) -> None:
+    """Windows 排他锁：以 LK_NBLCK 轮询等待，语义对齐 POSIX flock（避免 LK_LOCK 约 10 秒即失败）。"""
+    msvcrt: Any = importlib.import_module("msvcrt")
+    while True:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            if exc.errno not in _LOCK_CONTENTION_ERRNOS:
+                raise
+            time.sleep(_LOCK_RETRY_SECONDS)
+
+
 def _lock_file(handle: BinaryIO) -> None:
     try:
         if os.name == "nt":
-            import msvcrt
-
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            _lock_file_windows(handle)
         else:
             fcntl: Any = importlib.import_module("fcntl")
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -153,8 +171,7 @@ def _unlock_file(handle: BinaryIO) -> None:
     with suppress(OSError):
         handle.seek(0)
         if os.name == "nt":
-            import msvcrt
-
+            msvcrt: Any = importlib.import_module("msvcrt")
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             fcntl: Any = importlib.import_module("fcntl")

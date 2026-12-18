@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -123,6 +124,8 @@ class EncoderProvider:
         self._image_info: ModelInfo | None = None
         self._text_loaded = False
         self._image_loaded = False
+        # worker 线程与请求线程会并发触发懒加载/重载，所有读写与装载都在锁内完成，避免半初始化状态。
+        self._load_lock = threading.RLock()
 
     def _folder(self, kind: str) -> Path:
         name = text_model_name(self.config) if kind == "text" else image_model_name(self.config)
@@ -154,62 +157,75 @@ class EncoderProvider:
         hint = exc.hint or _pull_hint(kind)
         return ModelInfo(name, False, f"模型加载失败：{exc.message}", hint)
 
-    def _ensure_text(self) -> None:
-        if self._text_loaded:
-            return
-        self._text_loaded = True
+    def _load_text_model(self) -> tuple[TextEncoder | None, ModelInfo]:
+        """装载文本编码器并返回 (编码器, 状态)；不修改实例状态，供持锁调用方提交。"""
         base = _base_info("text", self.home, self.config)
         if not base.available:
-            self._text_info = base
-            return
+            return None, base
         try:
-            self._text_encoder = OnnxTextEncoder(self._folder("text"), model_name=base.name)
+            encoder = OnnxTextEncoder(self._folder("text"), model_name=base.name)
         except CubbyError as exc:
-            self._text_info = self._load_failure("text", exc)
+            return None, self._load_failure("text", exc)
         except Exception as exc:
-            self._text_info = ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("text"))
-        else:
-            self._text_info = ModelInfo(base.name, True, "", "")
+            return None, ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("text"))
+        return encoder, ModelInfo(base.name, True, "", "")
 
-    def _ensure_image(self) -> None:
-        if self._image_loaded:
-            return
-        self._image_loaded = True
+    def _load_image_model(self) -> tuple[ImageEncoder | None, ModelInfo]:
+        """装载图像编码器并返回 (编码器, 状态)；不修改实例状态，供持锁调用方提交。"""
         base = _base_info("image", self.home, self.config)
         if not base.available:
-            self._image_info = base
-            return
+            return None, base
         try:
-            self._image_encoder = OnnxImageEncoder(self._folder("image"), model_name=base.name)
+            encoder = OnnxImageEncoder(self._folder("image"), model_name=base.name)
         except CubbyError as exc:
-            self._image_info = self._load_failure("image", exc)
+            return None, self._load_failure("image", exc)
         except Exception as exc:
-            self._image_info = ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("image"))
-        else:
-            self._image_info = ModelInfo(base.name, True, "", "")
+            return None, ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("image"))
+        return encoder, ModelInfo(base.name, True, "", "")
+
+    def _ensure_text_locked(self) -> None:
+        if self._load_injected("text"):
+            return
+        encoder, info = self._load_text_model()
+        self._text_encoder = encoder
+        self._text_info = info
+        self._text_loaded = True
+
+    def _ensure_image_locked(self) -> None:
+        if self._load_injected("image"):
+            return
+        encoder, info = self._load_image_model()
+        self._image_encoder = encoder
+        self._image_info = info
+        self._image_loaded = True
 
     def reload(self) -> None:
         """重新检测并加载非注入的模型（模型补齐或重算前调用）。"""
-        if self._injected.text is None:
-            self._text_loaded = False
-            self._text_encoder = None
-            self._text_info = None
-        if self._injected.image is None:
-            self._image_loaded = False
-            self._image_encoder = None
-            self._image_info = None
+        with self._load_lock:
+            if self._injected.text is None:
+                self._text_loaded = False
+                self._text_encoder = None
+                self._text_info = None
+            if self._injected.image is None:
+                self._image_loaded = False
+                self._image_encoder = None
+                self._image_info = None
 
     def text_info(self) -> ModelInfo:
-        if not self._text_loaded and not self._load_injected("text"):
-            self._ensure_text()
-        assert self._text_info is not None
-        return self._text_info
+        with self._load_lock:
+            if not self._text_loaded:
+                self._ensure_text_locked()
+            info = self._text_info
+            assert info is not None
+            return info
 
     def image_info(self) -> ModelInfo:
-        if not self._image_loaded and not self._load_injected("image"):
-            self._ensure_image()
-        assert self._image_info is not None
-        return self._image_info
+        with self._load_lock:
+            if not self._image_loaded:
+                self._ensure_image_locked()
+            info = self._image_info
+            assert info is not None
+            return info
 
     def model_infos(self) -> dict[str, ModelInfo]:
         return {"text": self.text_info(), "image": self.image_info()}
@@ -221,12 +237,14 @@ class EncoderProvider:
         return self.image_info().available
 
     def text_encoder(self) -> TextEncoder | None:
-        self.text_info()
-        return self._text_encoder
+        with self._load_lock:
+            self.text_info()
+            return self._text_encoder
 
     def image_encoder(self) -> ImageEncoder | None:
-        self.image_info()
-        return self._image_encoder
+        with self._load_lock:
+            self.image_info()
+            return self._image_encoder
 
 
 class VectorStates:

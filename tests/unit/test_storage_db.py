@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import errno
 import re
 import shutil
 import sqlite3
+import sys
 import threading
+import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from cubby_library.errors import CubbyError
+from cubby_library.storage import db as db_module
 from cubby_library.storage.db import (
     MIGRATIONS,
     SCHEMA_VERSION,
@@ -376,6 +381,49 @@ def test_migration_v3_backfills_and_maintains_asset_terms(tmp_path: Path) -> Non
         assert conn.execute("SELECT count(*) AS total FROM asset_terms").fetchone()["total"] == 0
     finally:
         conn.close()
+
+
+def _fake_msvcrt(attempts: list[tuple[int, int, int]], outcomes: list[Exception | None]) -> types.ModuleType:
+    fake = types.ModuleType("msvcrt")
+    fake.LK_NBLCK = 2  # type: ignore[attr-defined]
+    fake.LK_UNLCK = 0  # type: ignore[attr-defined]
+
+    def fake_locking(fd: int, mode: int, nbytes: int) -> None:
+        attempts.append((fd, mode, nbytes))
+        if mode == 2 and outcomes:
+            outcome = outcomes.pop(0)
+            if outcome is not None:
+                raise outcome
+
+    fake.locking = fake_locking  # type: ignore[attr-defined]
+    return fake
+
+
+def test_windows_lock_retries_on_contention(tmp_path: Path, monkeypatch: Any) -> None:
+    attempts: list[tuple[int, int, int]] = []
+    outcomes: list[Exception | None] = [OSError(errno.EACCES, "locked"), OSError(errno.EDEADLK, "deadlock"), None]
+    monkeypatch.setitem(sys.modules, "msvcrt", _fake_msvcrt(attempts, outcomes))
+    monkeypatch.setattr(db_module.os, "name", "nt")
+    monkeypatch.setattr(db_module.time, "sleep", lambda seconds: None)
+    lock_path = tmp_path / "library.db.migrate.lock"
+    with lock_path.open("a+b") as handle:
+        db_module._lock_file(handle)
+        db_module._unlock_file(handle)
+    assert [item[1] for item in attempts] == [2, 2, 2, 0]
+    assert all(item[2] == 1 for item in attempts)
+    assert attempts[0][0] == attempts[-1][0]
+
+
+def test_windows_lock_maps_unexpected_oserror(tmp_path: Path, monkeypatch: Any) -> None:
+    attempts: list[tuple[int, int, int]] = []
+    monkeypatch.setitem(sys.modules, "msvcrt", _fake_msvcrt(attempts, [OSError(errno.EBADF, "bad fd")]))
+    monkeypatch.setattr(db_module.os, "name", "nt")
+    monkeypatch.setattr(db_module.time, "sleep", lambda seconds: None)
+    lock_path = tmp_path / "library.db.migrate.lock"
+    with lock_path.open("a+b") as handle, pytest.raises(CubbyError) as excinfo:
+        db_module._lock_file(handle)
+    assert excinfo.value.code == "STORAGE_ERROR"
+    assert len(attempts) == 1
 
 
 def test_migrate_concurrent_first_start_succeeds(tmp_path: Path) -> None:
