@@ -18,7 +18,7 @@ from cubby_library.interfaces.rest.common import client_ip, read_json_object
 from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
 from cubby_library.validation.common import field_error, raise_invalid
 
-APP_TITLE = "Cubby 素材小屋"
+APP_TITLE = "Cubby"
 
 
 def config_payload(*, is_host: bool) -> dict[str, object]:

@@ -39,7 +39,7 @@ class FileServerHandle:
 
 def build_parser() -> argparse.ArgumentParser:
     """构建顶层命令解析器。"""
-    parser = argparse.ArgumentParser(prog="cubby", description="Cubby 素材小屋")
+    parser = argparse.ArgumentParser(prog="cubby", description="Cubby：本机 / 局域网小型全能素材库")
     subparsers = parser.add_subparsers(dest="command", required=True)
     serve = subparsers.add_parser("serve", help="启动 Cubby 服务")
     serve.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")

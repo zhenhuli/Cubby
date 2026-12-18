@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cubby-library"
 version = "0.1.0"
-description = "Cubby（素材小屋）：面向 Agent 的本机 / 局域网小型全能素材库"
+description = "Cubby：面向 Agent 的本机 / 局域网小型全能素材库"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

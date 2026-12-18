@@ -51,7 +51,7 @@ def test_public_config_hides_paths_and_secrets(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "name": APP_NAME,
-        "title": "Cubby 素材小屋",
+        "title": "Cubby",
         "version": __version__,
         "is_host": True,
     }

@@ -371,3 +371,9 @@
   3. 干净环境与浏览器验收：从仓库构建 wheel/sdist 后在全新临时目录安装独立 `site` 并从仓库外工作目录运行通过；无模型时健康度浏览器实测显示缺模型原因与 `cubby models pull` 提示、doctor WARN；`models pull --from` 离线复制文本与图像模型后 doctor 相关检查 PASS；创建只读/读写令牌，LAN 未认证 401/主机专属 403、只读 Cookie 登录/退出、MCP LAN Bearer `initialize`（serverInfo 0.1.0、instructions 含 get_contract）/12 工具/get_contract/上传/入库/双向量就绪/检索命中/下载 SHA-256 一致均通过；Windows 浏览器主人端搜索、详情、校验错误、保存、归档/恢复、输入完整 asset_id 彻底删除、健康度/词表/审计/用量/令牌管理、复制 MCP 配置 toast 与 LAN 只读登录隐藏入口均 PASS 且无 JS 报错。新增 `docs/release-notes-v0.1.0.md` 记录版本、Windows 结果与 macOS 交接验收步骤；README 状态与索引同步。
 - 原因：发布候选必须在干净安装与非源码目录验证；发现 wheel 漏打包契约资源属发布阻断项（P1），修复并重跑全量门禁后才形成 Windows 发布候选结论。macOS 实机不在当前 Windows 机器能力范围内，按用户安排在另一台 macOS 验收，不虚报 macOS 结果。
 - 影响：Windows 发布候选验收通过，无 P0/P1 遗留；macOS 验收步骤与通过标准见发布说明，由用户复制仓库后执行并回填结果；本提交仅中文 commit，不打标签、不 push，等待用户明确发布指令。
+
+## D-050 产品名称统一为 Cubby，不再使用中文别名
+- 日期：2026-12-18
+- 决策：产品名称统一为 **Cubby**，不再起中文名，也不在界面与文档标题中显示“素材小屋”中文别名。Web UI 标题与品牌、REST 应用标题、MCP 使用说明、CLI 描述、README 标题、包描述与核心包文档字符串统一改为 Cubby（应用描述保留“本机 / 局域网小型全能素材库”的功能说明）；同步更新对应测试断言。D-001 等历史决策记录按只追加原则保留原样。
+- 原因：用户明确不喜欢“素材小屋”，并决定直接使用 Cubby 作为唯一名称，避免中英文别名不一致。
+- 影响：仅用户可见名称与文档文本调整，不改变包名 `cubby_library`、CLI `cubby`、环境变量 `CUBBY_*`、数据目录、接口与配置。

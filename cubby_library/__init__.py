@@ -1,4 +1,4 @@
-"""Cubby（素材小屋）核心包。"""
+"""Cubby 核心包。"""
 
 from __future__ import annotations
 

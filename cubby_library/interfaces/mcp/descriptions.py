@@ -4,7 +4,7 @@ from __future__ import annotations
 
 INSTRUCTIONS = "\n".join(
     [
-        "Cubby 素材小屋 MCP 使用说明（必读）：",
+        "Cubby MCP 使用说明（必读）：",
         "",
         "1. 入库或查询前先调用 get_contract（section=all 或分别取 guides/schemas/vocabulary）；"
         "词表仅供打标参考，入库不拦截、不自动改标签。",
