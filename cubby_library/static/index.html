@@ -54,10 +54,29 @@
   .pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* 登录页 */
-  .login-view { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-  .login-card { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 14px; }
-  .login-brand { display: flex; align-items: center; gap: 10px; }
-  .login-brand h1 { font-size: 22px; font-weight: 700; }
+  .login-view { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(1100px 540px at 16% 0%, #FCF9F2 0%, var(--canvas) 58%, #EDE6D8 100%); }
+  .login-card { width: 100%; max-width: 780px; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-pop); display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); overflow: hidden; }
+  .login-art { position: relative; background-color: var(--surface-2); background-image: linear-gradient(rgba(207, 197, 181, 0.28) 1px, transparent 1px), linear-gradient(90deg, rgba(207, 197, 181, 0.28) 1px, transparent 1px); background-size: 26px 26px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; gap: 26px; border-right: 1px solid var(--line); }
+  .login-art-top { display: flex; align-items: center; gap: 10px; }
+  .login-art-top .brand-mark { width: 30px; height: 30px; }
+  .login-brand-name { font-size: 18px; font-weight: 700; letter-spacing: 0.01em; }
+  .login-art-mid { display: flex; flex-direction: column; gap: 10px; }
+  .login-headline { font-size: 26px; line-height: 1.32; font-weight: 700; letter-spacing: -0.01em; }
+  .login-tagline { color: var(--ink-2); font-size: 13px; line-height: 1.7; max-width: 270px; }
+  .login-tiles { display: grid; grid-template-columns: repeat(4, 26px); gap: 8px; }
+  .login-tile { width: 26px; height: 26px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line-strong); }
+  .login-tile.tile-a { background: var(--accent); border-color: var(--accent); }
+  .login-tile.tile-b { background: var(--accent-soft); border-color: #E7C3B4; }
+  .login-tile.tile-c { opacity: 0.7; }
+  .login-tile.tile-d { background: var(--ink); border-color: var(--ink); opacity: 0.85; }
+  .login-panel { padding: 32px 30px; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  .login-panel h1 { font-size: 22px; font-weight: 700; }
+  .login-lead { font-size: 13px; line-height: 1.65; }
+  .login-panel .field { margin-top: 6px; }
+  .login-panel input { padding: 10px 12px; border-radius: 10px; font-size: 14.5px; }
+  .btn-block { width: 100%; padding: 10px 14px; border-radius: 10px; margin-top: 2px; }
+  .login-panel .error-box { margin-bottom: 0; }
+  .login-foot { color: var(--ink-3); line-height: 1.6; }
 
   /* 整体壳：左侧边栏 + 主区 */
   #shell { display: flex; min-height: 100vh; }
@@ -84,6 +103,7 @@
   @media (prefers-reduced-motion: reduce) { .page { animation: none; } * { transition: none !important; } }
   .page-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
   .page-head h2, .page-title { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .page-sub { margin-top: 4px; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
   .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   /* 按钮与表单控件 */
@@ -235,20 +255,111 @@
   .edit-form .actions { margin-bottom: 0; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 
-  /* 治理页（二期改版前的兼容样式） */
-  .metric { background: var(--surface-2); border-radius: 10px; padding: 12px; }
-  .metric-label { color: var(--ink-2); font-size: 12px; margin-bottom: 4px; }
-  .metric-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* 二期：治理页与登录页 */
+  .panel { min-width: 0; }
+  .panel h3 { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
+  .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .panel-head h3 { margin: 0; }
+  .panel-note { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 15px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .stat-label { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 12.5px; }
+  .stat-dot { width: 7px; height: 7px; border-radius: 2px; background: var(--line-strong); flex: none; }
+  .stat-dot-accent { background: var(--accent); }
+  .stat-dot-info { background: var(--info); }
+  .stat-dot-success { background: var(--success); }
+  .stat-dot-warning { background: var(--warning); }
+  .stat-value { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere; }
+  .stat-sub { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+  .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; margin-bottom: 14px; }
+  .dash-grid.dash-stretch { align-items: stretch; }
+  .dash-grid:last-child { margin-bottom: 0; }
+  .dash-grid > .panel, .dash-stack > .panel { margin-bottom: 0; }
+  .dash-stack { display: flex; flex-direction: column; gap: 14px; }
+  .mini-label { color: var(--ink-3); font-size: 11.5px; letter-spacing: 0.04em; margin: 12px 0 7px; }
+  .mini-label:first-of-type { margin-top: 0; }
+  .bar-list { display: flex; flex-direction: column; gap: 9px; }
+  .bar-row { display: grid; grid-template-columns: minmax(64px, 104px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; }
+  .bar-label { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { height: 7px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: var(--accent); min-width: 2px; }
+  .bar-fill-info { background: var(--info); }
+  .bar-fill-success { background: var(--success); }
+  .bar-fill-warning { background: var(--warning); }
+  .bar-value { color: var(--ink-2); font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+  .dist-empty { color: var(--ink-3); font-size: 12.5px; }
+  .progress-row { display: flex; flex-direction: column; gap: 5px; margin-top: 11px; }
+  .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--ink-2); flex-wrap: wrap; }
+  .progress-head strong { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .model-card { background: #FBF9F4; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .model-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .model-role { color: var(--ink-3); font-size: 11.5px; }
+  .model-name { font-weight: 650; font-size: 13.5px; overflow-wrap: anywhere; }
+  .model-reason { margin-top: 2px; padding: 7px 9px; background: var(--danger-soft); color: #7F1D1D; border-radius: 8px; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .model-hint { color: var(--ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .model-foot { margin-top: 11px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+  .check-list { display: flex; flex-direction: column; }
+  .check-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .check-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .check-label { color: var(--ink-2); flex: none; }
+  .check-value { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+  .check-value.error { color: var(--danger); }
+  .scope-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--ink-2); font-size: 12.5px; margin-bottom: 14px; }
+  .scope-bar strong { color: var(--ink); font-weight: 600; }
+  .scope-sep { color: var(--ink-3); }
+  /* 审计 */
+  .audit-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+  .audit-bar .meta { margin-bottom: 0; }
+  .page-info { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; background: var(--surface); }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .vocab-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
-  .vocab-alias { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+  .table-card { padding: 0; overflow: hidden; }
+  .table-wrap table { width: 100%; min-width: 760px; border-collapse: collapse; background: var(--surface); }
+  .table-wrap th { background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  .table-wrap td { padding: 11px 14px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; text-align: left; }
+  .table-wrap tbody tr:last-child td { border-bottom: 0; }
+  .table-wrap tbody tr:hover { background: #FBF8F2; }
+  .mono-cell { font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .link-code { font-family: var(--mono); font-size: 12px; }
+  .audit-detail summary { cursor: pointer; color: var(--accent); font-size: 12.5px; list-style: none; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .audit-detail summary::-webkit-details-marker { display: none; }
+  .audit-detail summary::before { content: "▸ "; color: var(--ink-3); }
+  .audit-detail[open] summary::before { content: "▾ "; }
+  .audit-detail summary:hover { color: var(--accent-hover); }
+  .json-block { margin: 7px 0 0; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--ink-2); }
+  .table-card .empty-state { margin: 14px; }
   .clickable { cursor: pointer; text-decoration: underline; color: var(--accent); background: transparent; border: 0; padding: 0; }
+  .clickable:hover { color: var(--accent-hover); }
+  .badge-accent { background: var(--accent-soft); color: var(--accent-hover); }
+  .badge-info { background: var(--info-soft); color: var(--info); }
+  /* 词表 */
+  .vocab-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .vocab-summary-panel { padding: 12px 16px; }
+  .vocab-summary .muted { font-size: 12.5px; line-height: 1.6; }
+  .vocab-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(220px, 2fr) auto; gap: 10px; align-items: end; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #FCFBF8; margin-bottom: 8px; }
+  .vocab-row.alias-row { grid-template-columns: minmax(140px, 1fr) minmax(140px, 1fr) auto; }
+  .vocab-empty { color: var(--ink-3); font-size: 12.5px; padding: 2px 2px 10px; }
+  .vocab-forbidden { width: 100%; }
+  .vocab-add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .save-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .save-bar .muted { font-size: 12.5px; line-height: 1.6; }
+  /* 令牌 */
+  .token-card { display: flex; flex-direction: column; gap: 12px; }
+  .token-card.token-disabled { background: #FBF9F4; }
+  .token-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .token-head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 220px; }
+  .token-name-input { font-weight: 650; font-size: 14.5px; padding: 6px 9px; border-radius: 7px; flex: 1; min-width: 160px; max-width: 340px; }
+  .token-dates { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+  .token-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .secret-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+  .secret-label { color: var(--ink-3); font-size: 12px; flex: none; }
+  .secret-code { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; font-size: 12px; color: var(--ink-2); flex: 1; min-width: 180px; word-break: break-all; }
+  .token-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0; }
+  .token-actions .push-right { margin-left: auto; }
+  .btn-ghost-danger { background: transparent; border-color: #E7C7C2; color: var(--danger); }
+  .btn-ghost-danger:hover { background: var(--danger-soft); border-color: #DCAAA3; color: var(--danger); }
   .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: #FFFFFF; padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 50; max-width: 420px; font-size: 13px; }
   .toast.error { background: var(--danger); }
-  .panel h3 { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
 
   @media (max-width: 900px) {
     #shell { flex-direction: column; }
@@ -266,30 +377,54 @@
     .list-row { grid-template-columns: 72px minmax(0, 1fr) auto; }
     .list-row .tag-row, .list-row .match { display: none; }
     .thumb { width: 72px; height: 45px; }
+    .login-card { grid-template-columns: 1fr; }
+    .login-art { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 22px; gap: 14px; }
+    .login-art-mid { display: none; }
+    .login-tiles { display: none; }
+    .login-panel { padding: 22px 22px 24px; }
+    .vocab-row, .vocab-row.alias-row { grid-template-columns: 1fr; align-items: stretch; }
+    .stat-value { font-size: 24px; }
+    .token-actions .push-right { margin-left: 0; }
   }
 </style>
 </head>
 <body>
 <section id="login-view" class="login-view" hidden>
   <form id="login-form" class="login-card">
-    <div class="login-brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
-          <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.22"/>
-          <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.22"/>
-          <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" class="mark-accent"/>
-        </svg>
-      </span>
-      <h1>Cubby</h1>
+    <div class="login-art">
+      <div class="login-art-top">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/>
+            <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.22"/>
+            <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.22"/>
+            <rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" class="mark-accent"/>
+          </svg>
+        </span>
+        <span class="login-brand-name">Cubby</span>
+      </div>
+      <div class="login-art-mid">
+        <div class="login-headline">把好素材，<br>收进格子里。</div>
+        <p class="login-tagline">图片、视频、音频统一收纳，支持标签、全文与语义检索，随时取用。</p>
+      </div>
+      <div class="login-tiles" aria-hidden="true">
+        <span class="login-tile tile-a"></span>
+        <span class="login-tile tile-b"></span>
+        <span class="login-tile tile-c"></span>
+        <span class="login-tile tile-d"></span>
+      </div>
     </div>
-    <p class="muted">局域网访问需要输入访问令牌登录；本机回环访问自动为主人模式。</p>
-    <div class="field">
-      <label for="login-token">访问令牌</label>
-      <input id="login-token" name="token" type="password" autocomplete="off" placeholder="cb_..." required>
+    <div class="login-panel">
+      <h1>登录</h1>
+      <p class="muted login-lead">局域网访问需输入令牌；本机回环访问自动为主人模式。</p>
+      <div class="field">
+        <label for="login-token">访问令牌</label>
+        <input id="login-token" name="token" type="password" autocomplete="off" placeholder="cb_..." required>
+      </div>
+      <button id="login-submit" class="btn btn-primary btn-block" type="submit">登录</button>
+      <p id="login-error" class="error-box" hidden></p>
+      <p class="login-foot muted small">令牌由主人在「令牌管理」中创建；请勿在公共设备上保存。</p>
     </div>
-    <button id="login-submit" class="btn btn-primary" type="submit">登录</button>
-    <p id="login-error" class="error" hidden></p>
   </form>
 </section>
 
@@ -465,24 +600,37 @@
 
     <section id="page-health" class="page" hidden>
       <div class="page-head">
-        <h2>健康度 / 总览</h2>
-        <div class="row-actions">
+        <div>
+          <h2 class="page-title">健康度</h2>
+          <p class="page-sub">素材库运行状态、检索模型与完整性自检</p>
+        </div>
+        <div class="head-actions">
           <button id="health-refresh" type="button" class="btn">刷新</button>
           <button id="health-reindex" type="button" class="btn btn-primary" hidden>重算向量</button>
         </div>
       </div>
       <div id="health-error" class="error-box" hidden></div>
-      <div id="health-content" class="stack"></div>
+      <div id="health-content"></div>
     </section>
 
     <section id="page-vocabulary" class="page" hidden>
-      <div class="page-head"><h2>词表管理</h2></div>
+      <div class="page-head">
+        <div>
+          <h2 class="page-title">词表管理</h2>
+          <p class="page-sub">维护标签分组、别名与禁用词，作为 Agent 打标参考</p>
+        </div>
+      </div>
       <div id="vocab-error" class="error-box" hidden></div>
-      <div id="vocab-content"></div>
+      <div id="vocab-content" class="dash-stack"></div>
     </section>
 
     <section id="page-audit" class="page" hidden>
-      <div class="page-head"><h2>审计日志</h2></div>
+      <div class="page-head">
+        <div>
+          <h2 class="page-title">审计日志</h2>
+          <p class="page-sub">按动作与日期查看治理操作记录，点击资产编号可直达详情</p>
+        </div>
+      </div>
       <form id="audit-form" class="panel">
         <div class="filter-row">
           <div class="field">
@@ -510,29 +658,42 @@
             <input id="audit-until" type="date">
           </div>
           <button type="submit" class="btn btn-primary">查询</button>
+          <button id="audit-reset" type="button" class="btn btn-ghost">清空条件</button>
         </div>
       </form>
       <div id="audit-error" class="error-box" hidden></div>
-      <div id="audit-meta" class="meta"></div>
-      <div class="panel table-wrap" id="audit-table-wrap"></div>
-      <div class="pager">
-        <button id="audit-prev" type="button" class="btn">上一页</button>
-        <span id="audit-page-info" class="muted"></span>
-        <button id="audit-next" type="button" class="btn">下一页</button>
+      <div class="audit-bar">
+        <div id="audit-meta" class="meta"></div>
+        <div class="pager-actions">
+          <button id="audit-prev" type="button" class="btn btn-small">上一页</button>
+          <span id="audit-page-info" class="page-info"></span>
+          <button id="audit-next" type="button" class="btn btn-small">下一页</button>
+        </div>
+      </div>
+      <div class="panel table-card">
+        <div class="table-wrap" id="audit-table-wrap"></div>
       </div>
     </section>
 
     <section id="page-usage" class="page" hidden>
       <div class="page-head">
-        <h2>用量统计（近 90 天）</h2>
+        <div>
+          <h2 class="page-title">用量统计</h2>
+          <p class="page-sub">搜索、入库与下载的用量概况</p>
+        </div>
         <button id="usage-refresh" type="button" class="btn">刷新</button>
       </div>
       <div id="usage-error" class="error-box" hidden></div>
-      <div id="usage-content" class="stack"></div>
+      <div id="usage-content"></div>
     </section>
 
     <section id="page-tokens" class="page" hidden>
-      <div class="page-head"><h2>令牌管理</h2></div>
+      <div class="page-head">
+        <div>
+          <h2 class="page-title">令牌管理</h2>
+          <p class="page-sub">为局域网同事或 Agent 创建访问令牌，并一键复制 MCP 接入配置</p>
+        </div>
+      </div>
       <form id="token-create-form" class="panel">
         <div class="filter-row">
           <div class="field grow">
@@ -550,8 +711,8 @@
         </div>
       </form>
       <div id="token-error" class="error-box" hidden></div>
-      <div id="token-message" class="notes" hidden></div>
-      <div id="token-list" class="stack"></div>
+      <div id="token-message" class="hint" hidden></div>
+      <div id="token-list" class="dash-stack"></div>
     </section>
   </main>
   <div id="toast" class="toast" hidden></div>
@@ -1430,63 +1591,143 @@ async function loadHealth() {
     renderHealth(health);
   } catch (err) { fillErrorBox(errorBox, err); }
 }
-function metricBox(label, value) {
-  return el("div", { class: "metric" }, [el("div", { class: "metric-label", text: label }), el("div", { class: "metric-value", text: String(value) })]);
+function statCard(label, value, sub, tone) {
+  const dotClass = "stat-dot" + (tone ? " stat-dot-" + tone : "");
+  const children = [
+    el("div", { class: "stat-label" }, [el("span", { class: dotClass, "aria-hidden": "true" }), el("span", { text: label })]),
+    el("div", { class: "stat-value", text: String(value) }),
+  ];
+  if (sub) { children.push(el("div", { class: "stat-sub", text: sub })); }
+  return el("div", { class: "stat-card" }, children);
+}
+function emptyBox(title, desc) {
+  const box = el("div", { class: "empty-state" });
+  const template = byId("tpl-empty-icon");
+  if (template) { box.appendChild(template.content.cloneNode(true)); }
+  box.appendChild(el("strong", { text: title }));
+  if (desc) { box.appendChild(el("span", { class: "muted", text: desc })); }
+  return box;
+}
+function barList(entries, fillClass) {
+  if (!entries.length) { return el("p", { class: "dist-empty", text: "暂无数据" }); }
+  const max = Math.max(1, ...entries.map((entry) => Number(entry[1]) || 0));
+  const list = el("div", { class: "bar-list" });
+  for (const entry of entries) {
+    const value = Number(entry[1]) || 0;
+    const pct = Math.round((value / max) * 100);
+    const fill = el("div", { class: "bar-fill" + (fillClass ? " " + fillClass : "") });
+    fill.style.width = pct + "%";
+    list.appendChild(el("div", { class: "bar-row" }, [
+      el("span", { class: "bar-label", text: String(entry[0]), title: String(entry[0]) }),
+      el("div", { class: "bar-track" }, [fill]),
+      el("span", { class: "bar-value", text: String(value) }),
+    ]));
+  }
+  return list;
+}
+function variantLabel(value) {
+  if (value === "original") { return "原文件"; }
+  if (value === "preview") { return "预览"; }
+  if (value === "proxy") { return "代理"; }
+  return String(value || "");
+}
+function progressRow(label, coverage, fillClass) {
+  const ready = Number(coverage.ready || 0);
+  const total = Number(coverage.total || 0);
+  const pct = total > 0 ? Math.round((ready / total) * 100) : 0;
+  const fill = el("div", { class: "bar-fill" + (fillClass ? " " + fillClass : "") });
+  fill.style.width = pct + "%";
+  return el("div", { class: "progress-row" }, [
+    el("div", { class: "progress-head" }, [
+      el("span", { text: label }),
+      el("span", null, [el("strong", { text: ready + " / " + total }), " 已就绪 · " + pct + "%"]),
+    ]),
+    el("div", { class: "bar-track" }, [fill]),
+  ]);
 }
 function renderHealth(health) {
   const box = byId("health-content");
   clearNode(box);
   const overall = health.overall || {};
-  const summary = el("div", { class: "split" }, [
-    metricBox("资产总数", overall.total_assets || 0),
-    metricBox("活跃 / 已归档", String(overall.active || 0) + " / " + String(overall.archived || 0)),
-    metricBox("对象存储占用", fmtBytes(overall.storage_bytes)),
-    metricBox("词表状态", health.integrity && health.integrity.vocabulary_configured ? "已配置" : "未配置"),
-  ]);
-  box.appendChild(el("div", { class: "panel" }, [el("h3", { text: "总览" }), summary]));
-  const mediaText = Object.entries(overall.by_media_type || {}).map(([key, value]) => key + "：" + value).join(" / ");
-  const categoryText = Object.entries(overall.by_category || {}).map(([key, value]) => (key || "空分类") + "：" + value).join(" / ") || "—";
-  box.appendChild(el("div", { class: "panel" }, [
-    el("h3", { text: "分类分布" }),
-    el("p", { text: "媒体类型：" + mediaText }),
-    el("p", { text: "分类：" + categoryText }),
-    el("p", { class: "muted", text: "生成时间：" + fmtTime(health.generated_at) }),
-  ]));
+  const integrity = health.integrity || {};
   const retrieval = health.retrieval || {};
-  const modelLine = (label, info) => {
-    const line = (label + "：" + (info.name || "") + " — " + (info.available ? "可用" : "不可用"));
-    return el("p", { class: info.available ? "" : "error" }, [
-      el("strong", { text: line }),
-      info.available ? "" : el("span", { text: "；原因：" + (info.reason || "未知") + "；补齐：" + (info.hint || "cubby models pull") }),
+  const mediaEntries = Object.entries(overall.by_media_type || {}).map(([key, value]) => [mediaTypeLabel(key), value]);
+  const categoryEntries = Object.entries(overall.by_category || {}).map(([key, value]) => [key || "空分类", value]);
+  const vocabOk = Boolean(integrity.vocabulary_configured);
+  const mediaBrief = mediaEntries.map((entry) => entry[0] + " " + entry[1]).join(" · ");
+  box.appendChild(el("div", { class: "stat-grid" }, [
+    statCard("资产总数", overall.total_assets || 0, mediaBrief || "暂无素材", "accent"),
+    statCard("活跃 / 已归档", String(overall.active || 0) + " / " + String(overall.archived || 0), "当前活跃素材 " + String(overall.active || 0) + " 条", "success"),
+    statCard("对象存储占用", fmtBytes(overall.storage_bytes), "生成时间 " + fmtTime(health.generated_at), "info"),
+    statCard("词表状态", vocabOk ? "已配置" : "未配置", vocabOk ? "Agent 打标参考已就绪" : "可在「词表管理」中配置", vocabOk ? "success" : "warning"),
+  ]));
+
+  const distPanel = el("div", { class: "panel" }, [
+    el("div", { class: "panel-head" }, [el("h3", { text: "分类分布" }), el("span", { class: "panel-note", text: "媒体类型 / 分类" })]),
+    el("div", { class: "mini-label", text: "媒体类型" }),
+    barList(mediaEntries, ""),
+    el("div", { class: "mini-label", text: "分类" }),
+    barList(categoryEntries, "bar-fill-info"),
+  ]);
+  const topTags = (health.tags && health.tags.top_tags) || [];
+  const tagPanel = el("div", { class: "panel" }, [
+    el("div", { class: "panel-head" }, [
+      el("h3", { text: "标签统计" }),
+      el("span", { class: "panel-note", text: "共 " + String((health.tags && health.tags.total_tags) || 0) + " 个标签 · 无标签资产 " + String((health.tags && health.tags.untagged_assets) || 0) }),
+    ]),
+    topTags.length
+      ? el("div", { class: "tag-row tag-row-lg" }, topTags.map((item) => el("span", { class: "tag tag-lg", text: item.tag + " (" + item.count + ")" })))
+      : el("p", { class: "dist-empty", text: "暂无标签" }),
+  ]);
+  box.appendChild(el("div", { class: "dash-grid" }, [distPanel, tagPanel]));
+
+  const modelCard = (role, info) => {
+    const data = info || {};
+    const card = el("div", { class: "model-card" }, [
+      el("div", { class: "model-top" }, [
+        el("span", { class: "model-role", text: role }),
+        el("span", { class: "pill " + (data.available ? "pill-ready" : "pill-unavailable"), text: data.available ? "可用" : "不可用" }),
+      ]),
+      el("div", { class: "model-name", text: data.name || "—" }),
     ]);
+    if (!data.available) {
+      card.appendChild(el("div", { class: "model-reason", text: "原因：" + (data.reason || "未知") }));
+      card.appendChild(el("div", { class: "model-hint", text: "补齐：" + (data.hint || "cubby models pull") }));
+    }
+    return card;
   };
   const coverage = retrieval.coverage || {};
   const textCov = coverage.text || { ready: 0, total: 0 };
   const imageCov = coverage.image || { ready: 0, total: 0 };
-  box.appendChild(el("div", { class: "panel" }, [
-    el("h3", { text: "模型与向量" }),
-    el("p", { text: "向量模式：" + (retrieval.vector_mode || "—") }),
-    modelLine("文本模型", retrieval.text_model || {}),
-    modelLine("图像模型", retrieval.image_model || {}),
-    el("p", { text: "文本向量覆盖：" + textCov.ready + " / " + textCov.total + "；待补：" + ((retrieval.pending_vectors || {}).text || 0) + "；失败：" + ((retrieval.failed_vectors || {}).text || 0) }),
-    el("p", { text: "图像向量覆盖：" + imageCov.ready + " / " + imageCov.total + "；待补：" + ((retrieval.pending_vectors || {}).image || 0) + "；失败：" + ((retrieval.failed_vectors || {}).image || 0) }),
-    el("p", { class: "muted", text: "模型缺失时可在主机终端执行：cubby models pull all" }),
-  ]));
-  const integrity = health.integrity || {};
+  const pendingVec = retrieval.pending_vectors || {};
+  const failedVec = retrieval.failed_vectors || {};
+  const modelPanel = el("div", { class: "panel" }, [
+    el("div", { class: "panel-head" }, [el("h3", { text: "模型与向量" }), el("span", { class: "panel-note", text: "向量模式：" + (retrieval.vector_mode || "—") })]),
+    el("div", { class: "model-grid" }, [modelCard("文本模型", retrieval.text_model), modelCard("图像模型", retrieval.image_model)]),
+    progressRow("文本向量覆盖（待补 " + String(pendingVec.text || 0) + " · 失败 " + String(failedVec.text || 0) + "）", textCov, ""),
+    progressRow("图像向量覆盖（待补 " + String(pendingVec.image || 0) + " · 失败 " + String(failedVec.image || 0) + "）", imageCov, "bar-fill-info"),
+    el("p", { class: "model-foot", text: "模型缺失时可在主机终端执行：cubby models pull all" }),
+  ]);
+
   const issues = integrity.issues || [];
-  box.appendChild(el("div", { class: "panel" }, [
-    el("h3", { text: "完整性检查" }),
-    el("p", { text: "数据库状态：" + (integrity.database || "unknown") }),
-    el("p", { text: "缺失封面的视频：" + String(integrity.videos_missing_preview || 0) }),
-    el("p", { text: "词表提示：" + (integrity.vocabulary_hint || "词表已配置") }),
-    el("p", { class: issues.length ? "error" : "muted", text: "问题：" + (issues.length ? issues.join("；") : "无") }),
-  ]));
-  const topTags = (health.tags && health.tags.top_tags) || [];
-  box.appendChild(el("div", { class: "panel" }, [
-    el("h3", { text: "标签统计" }),
-    el("p", { text: "标签总数：" + String((health.tags && health.tags.total_tags) || 0) + "；无标签资产：" + String((health.tags && health.tags.untagged_assets) || 0) }),
-    el("div", { class: "tag-row" }, topTags.map((item) => el("span", { class: "tag", text: item.tag + " (" + item.count + ")" }))),
-  ]));
+  const dbOk = integrity.database === "ok";
+  const missingPreview = Number(integrity.videos_missing_preview || 0);
+  const dbPill = el("span", { class: "pill " + (dbOk ? "pill-ready" : "pill-failed"), text: dbOk ? "正常 ok" : "降级 " + String(integrity.database || "unknown") });
+  const vocabText = integrity.vocabulary_configured ? "已配置" : (integrity.vocabulary_hint || "未配置");
+  const checkRow = (label, valueNode, isError) => el("div", { class: "check-row" }, [
+    el("span", { class: "check-label", text: label }),
+    typeof valueNode === "string" ? el("span", { class: "check-value" + (isError ? " error" : ""), text: valueNode }) : valueNode,
+  ]);
+  const integrityPanel = el("div", { class: "panel" }, [
+    el("div", { class: "panel-head" }, [el("h3", { text: "完整性检查" }), el("span", { class: "panel-note", text: "数据库、封面与词表" })]),
+    el("div", { class: "check-list" }, [
+      checkRow("数据库状态", dbPill, false),
+      checkRow("缺失封面的视频", String(missingPreview), missingPreview > 0),
+      checkRow("词表提示", vocabText, false),
+      checkRow("问题", issues.length ? issues.join("；") : "无", issues.length > 0),
+    ]),
+  ]);
+  box.appendChild(el("div", { class: "dash-grid" }, [modelPanel, integrityPanel]));
 }
 async function runReindex() {
   const button = byId("health-reindex");
@@ -1525,60 +1766,80 @@ function renderVocabulary() {
   clearNode(box);
   const draft = vocabDraft();
   const errorBox = byId("vocab-error");
-  const panel = el("div", { class: "panel stack" });
-  panel.appendChild(el("p", { class: "muted", text: "词表仅作为 Agent 打标参考，不会拦截未知标签；保存将递增版本并写入审计。" }));
-  panel.appendChild(el("h3", { text: "分组与标签" }));
+  const version = Number(draft.version) || 1;
+
+  const summaryPanel = el("div", { class: "panel vocab-summary-panel" }, [
+    el("div", { class: "vocab-summary" }, [
+      el("span", { class: "pill pill-ready", text: "版本 v" + version }),
+      el("span", { class: "muted", text: "词表仅作为 Agent 打标参考，不会拦截未知标签；保存将递增版本并写入审计。" }),
+    ]),
+  ]);
+  box.appendChild(summaryPanel);
+
+  const groupsPanel = el("div", { class: "panel" });
+  groupsPanel.appendChild(el("div", { class: "panel-head" }, [el("h3", { text: "分组与标签" }), el("span", { class: "panel-note", text: "分组名称 + 建议标签（逗号分隔）" })]));
   const groupsWrap = el("div");
   const renderGroups = () => {
     clearNode(groupsWrap);
+    if (!draft.groups.length) { groupsWrap.appendChild(el("p", { class: "vocab-empty", text: "还没有分组，点击「添加分组」开始配置。" })); }
     draft.groups.forEach((group, index) => {
       const nameInput = el("input", { value: group.name, placeholder: "分组名称", maxlength: "60" });
       nameInput.addEventListener("input", () => { group.name = nameInput.value; });
       const tagsInput = el("input", { value: group.tags.join(", "), placeholder: "标签（逗号分隔）" });
       tagsInput.addEventListener("input", () => { group.tags = splitList(tagsInput.value); });
-      const removeBtn = el("button", { type: "button", class: "btn btn-small", text: "移除分组" });
+      const removeBtn = el("button", { type: "button", class: "btn btn-small btn-ghost-danger", text: "移除分组" });
       removeBtn.addEventListener("click", () => { draft.groups.splice(index, 1); renderGroups(); });
-      groupsWrap.appendChild(el("div", { class: "vocab-group" }, [
-        el("div", { class: "field grow" }, [el("label", { text: "分组名称" }), nameInput]),
-        el("div", { class: "field grow" }, [el("label", { text: "标签" }), tagsInput]),
+      groupsWrap.appendChild(el("div", { class: "vocab-row" }, [
+        el("div", { class: "field" }, [el("label", { text: "分组名称" }), nameInput]),
+        el("div", { class: "field" }, [el("label", { text: "标签" }), tagsInput]),
         removeBtn,
       ]));
     });
   };
   renderGroups();
-  const addGroupBtn = el("button", { type: "button", class: "btn", text: "添加分组" });
+  const addGroupBtn = el("button", { type: "button", class: "btn btn-small", text: "添加分组" });
   addGroupBtn.addEventListener("click", () => { draft.groups.push({ name: "", tags: [] }); renderGroups(); });
-  panel.appendChild(groupsWrap);
-  panel.appendChild(el("div", { class: "actions" }, [addGroupBtn]));
+  groupsPanel.appendChild(groupsWrap);
+  groupsPanel.appendChild(el("div", { class: "vocab-add-row" }, [addGroupBtn]));
+  box.appendChild(groupsPanel);
 
-  panel.appendChild(el("h3", { text: "别名映射" }));
+  const aliasesPanel = el("div", { class: "panel" });
+  aliasesPanel.appendChild(el("div", { class: "panel-head" }, [el("h3", { text: "别名映射" }), el("span", { class: "panel-note", text: "把常见叫法映射到规范词，供 Agent 归一使用" })]));
   const aliasesWrap = el("div");
   const renderAliases = () => {
     clearNode(aliasesWrap);
+    if (!draft.aliases.length) { aliasesWrap.appendChild(el("p", { class: "vocab-empty", text: "还没有别名映射，点击「添加别名」新增一条。" })); }
     draft.aliases.forEach((pair, index) => {
       const keyInput = el("input", { value: pair[0], placeholder: "别名", maxlength: "40" });
       keyInput.addEventListener("input", () => { pair[0] = keyInput.value; });
       const valueInput = el("input", { value: pair[1], placeholder: "规范词", maxlength: "40" });
       valueInput.addEventListener("input", () => { pair[1] = valueInput.value; });
-      const removeBtn = el("button", { type: "button", class: "btn btn-small", text: "移除" });
+      const removeBtn = el("button", { type: "button", class: "btn btn-small btn-ghost-danger", text: "移除" });
       removeBtn.addEventListener("click", () => { draft.aliases.splice(index, 1); renderAliases(); });
-      aliasesWrap.appendChild(el("div", { class: "vocab-alias" }, [
-        el("div", { class: "field grow" }, [el("label", { text: "别名" }), keyInput]),
-        el("div", { class: "field grow" }, [el("label", { text: "规范词" }), valueInput]),
+      aliasesWrap.appendChild(el("div", { class: "vocab-row alias-row" }, [
+        el("div", { class: "field" }, [el("label", { text: "别名" }), keyInput]),
+        el("div", { class: "field" }, [el("label", { text: "规范词" }), valueInput]),
         removeBtn,
       ]));
     });
   };
   renderAliases();
-  const addAliasBtn = el("button", { type: "button", class: "btn", text: "添加别名" });
+  const addAliasBtn = el("button", { type: "button", class: "btn btn-small", text: "添加别名" });
   addAliasBtn.addEventListener("click", () => { draft.aliases.push(["", ""]); renderAliases(); });
-  panel.appendChild(aliasesWrap);
-  panel.appendChild(el("div", { class: "actions" }, [addAliasBtn]));
+  aliasesPanel.appendChild(aliasesWrap);
+  aliasesPanel.appendChild(el("div", { class: "vocab-add-row" }, [addAliasBtn]));
+  box.appendChild(aliasesPanel);
 
-  panel.appendChild(el("h3", { text: "禁用词" }));
-  const forbiddenInput = el("textarea", { placeholder: "禁用词（逗号分隔）" });
+  const forbiddenPanel = el("div", { class: "panel" });
+  forbiddenPanel.appendChild(el("div", { class: "panel-head" }, [el("h3", { text: "禁用词" }), el("span", { class: "panel-note", text: "逗号分隔，Agent 打标时避免使用" })]));
+  const forbiddenInput = el("textarea", { placeholder: "禁用词（逗号分隔）", class: "vocab-forbidden" });
   forbiddenInput.value = draft.forbidden.join(", ");
-  panel.appendChild(forbiddenInput);
+  forbiddenPanel.appendChild(forbiddenInput);
+  box.appendChild(forbiddenPanel);
+
+  const saveBar = el("div", { class: "panel save-bar" }, [
+    el("span", { class: "muted", text: "保存后版本递增为 v" + (version + 1) + "，并写入一条 vocabulary.update 审计记录。" }),
+  ]);
   const saveBtn = el("button", { type: "button", class: "btn btn-primary", text: "保存词表" });
   saveBtn.addEventListener("click", async () => {
     setHidden(errorBox, true);
@@ -1597,11 +1858,34 @@ function renderVocabulary() {
       fillErrorBox(errorBox, err);
     } finally { saveBtn.disabled = false; }
   });
-  panel.appendChild(el("div", { class: "actions" }, [saveBtn]));
-  box.appendChild(panel);
+  saveBar.appendChild(saveBtn);
+  box.appendChild(saveBar);
 }
 
 // ---------- 审计 ----------
+function auditActionClass(action) {
+  const value = String(action || "");
+  if (value.indexOf("asset.") === 0) { return "badge badge-info"; }
+  if (value.indexOf("token.") === 0) { return "badge badge-accent"; }
+  if (value.indexOf("vocabulary.") === 0) { return "badge badge-ready"; }
+  return "badge badge-unavailable";
+}
+function auditDetailNode(detail) {
+  const data = detail && typeof detail === "object" ? detail : {};
+  const keys = Object.keys(data);
+  if (!keys.length) { return el("span", { class: "muted", text: "—" }); }
+  let pretty = "{}";
+  try { pretty = JSON.stringify(data, null, 2); } catch (_err) { pretty = String(data); }
+  const preview = keys.slice(0, 2).map((key) => {
+    const value = data[key];
+    const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
+    return key + "=" + text;
+  }).join(" · ") + (keys.length > 2 ? " …" : "");
+  const details = el("details", { class: "audit-detail" });
+  details.appendChild(el("summary", { text: preview, title: preview }));
+  details.appendChild(el("pre", { class: "json-block", text: pretty }));
+  return details;
+}
 async function loadAudit() {
   const errorBox = byId("audit-error");
   setHidden(errorBox, true);
@@ -1621,7 +1905,7 @@ async function loadAudit() {
     byId("audit-meta").textContent = "共 " + state.audit.total + " 条审计记录";
     clearNode(wrap);
     if (!data.items || !data.items.length) {
-      wrap.appendChild(el("p", { class: "muted", text: "暂无审计记录" }));
+      wrap.appendChild(emptyBox("暂无审计记录", "换个动作或放宽日期范围后再试。"));
     } else {
       const table = el("table");
       const thead = el("thead", null, [el("tr", null, ["时间", "操作者", "动作", "资产", "字段摘要"].map((text) => el("th", { text: text })))]);
@@ -1629,16 +1913,16 @@ async function loadAudit() {
       for (const item of data.items) {
         const assetCell = el("td");
         if (item.asset_id) {
-          const link = el("button", { type: "button", class: "clickable", text: item.asset_id });
+          const link = el("button", { type: "button", class: "clickable link-code", text: item.asset_id });
           link.addEventListener("click", () => openDetail(item.asset_id));
           assetCell.appendChild(link);
-        } else { assetCell.textContent = "—"; }
+        } else { assetCell.appendChild(el("span", { class: "muted", text: "—" })); }
         tbody.appendChild(el("tr", null, [
-          el("td", { text: fmtTime(item.ts) }),
+          el("td", { class: "mono-cell", text: fmtTime(item.ts) }),
           el("td", { text: item.actor || "—" }),
-          el("td", { text: item.action || "—" }),
+          el("td", null, [el("span", { class: auditActionClass(item.action), text: item.action || "—" })]),
           assetCell,
-          el("td", { class: "pre-wrap", text: JSON.stringify(item.detail || {}) }),
+          el("td", null, [auditDetailNode(item.detail)]),
         ]));
       }
       table.appendChild(thead);
@@ -1661,23 +1945,31 @@ async function loadUsage() {
   try {
     const usage = await api("GET", "/api/usage");
     clearNode(box);
-    box.appendChild(el("div", { class: "split" }, [
-      metricBox("搜索", usage.search_count || 0),
-      metricBox("入库", usage.ingest_count || 0),
-      metricBox("下载", usage.download_count || 0),
-      metricBox("总事件", usage.total_events || 0),
+    const total = Number(usage.total_events || 0);
+    const share = (value) => total > 0 ? "占总事件 " + Math.round((Number(value || 0) / total) * 100) + "%" : "暂无事件";
+    box.appendChild(el("div", { class: "stat-grid" }, [
+      statCard("搜索", usage.search_count || 0, share(usage.search_count), "accent"),
+      statCard("入库", usage.ingest_count || 0, share(usage.ingest_count), "success"),
+      statCard("下载", usage.download_count || 0, share(usage.download_count), "info"),
+      statCard("总事件", total, "按事件类型累计", "warning"),
     ]));
-    const mediaRows = Object.entries(usage.by_media_type || {}).map(([key, value]) => el("li", { text: key + "：" + value }));
-    const variantRows = Object.entries(usage.download_by_variant || {}).map(([key, value]) => el("li", { text: key + "：" + value }));
-    const actorRows = (usage.by_actor || []).map((item) => el("li", { text: item.actor + "：" + item.count + " 次" }));
-    box.appendChild(el("div", { class: "panel" }, [
-      el("h3", { text: "统计范围" }),
-      el("p", { text: "最近 " + usage.period_days + " 天（自 " + fmtTime(usage.since) + "）" }),
+    box.appendChild(el("div", { class: "scope-bar" }, [
+      el("strong", { text: "统计范围" }),
+      el("span", { text: "最近 " + String(usage.period_days || "—") + " 天" }),
+      el("span", { class: "scope-sep", text: "·" }),
+      el("span", { text: "自 " + fmtTime(usage.since) }),
     ]));
-    box.appendChild(el("div", { class: "split" }, [
-      el("div", { class: "panel" }, [el("h3", { text: "入库媒体分布" }), el("ul", null, mediaRows)]),
-      el("div", { class: "panel" }, [el("h3", { text: "下载变体分布" }), el("ul", null, variantRows)]),
-      el("div", { class: "panel" }, [el("h3", { text: "操作者分布" }), el("ul", null, actorRows)]),
+    const mediaEntries = Object.entries(usage.by_media_type || {}).map(([key, value]) => [mediaTypeLabel(key), value]);
+    const variantEntries = Object.entries(usage.download_by_variant || {}).map(([key, value]) => [variantLabel(key), value]);
+    const actorEntries = (usage.by_actor || []).map((item) => [item.actor, item.count]);
+    const distPanel = (title, note, entries, fillClass) => el("div", { class: "panel" }, [
+      el("div", { class: "panel-head" }, [el("h3", { text: title }), el("span", { class: "panel-note", text: note })]),
+      barList(entries, fillClass),
+    ]);
+    box.appendChild(el("div", { class: "dash-grid dash-stretch" }, [
+      distPanel("入库媒体分布", "图片 / 视频 / 音频", mediaEntries, "bar-fill-success"),
+      distPanel("下载变体分布", "原文件 / 预览 / 代理", variantEntries, "bar-fill-info"),
+      distPanel("操作者分布", "按操作者累计", actorEntries, ""),
     ]));
   } catch (err) { fillErrorBox(errorBox, err); }
 }
@@ -1724,13 +2016,13 @@ function renderTokens() {
   message.textContent = "令牌明文仅在本机页可见，不写日志；请妥善保存。";
   setHidden(message, false);
   if (!state.tokens.length) {
-    list.appendChild(el("div", { class: "panel muted", text: "还没有令牌，可在上方创建只读或读写令牌。" }));
+    list.appendChild(emptyBox("还没有令牌", "在上方填写名称并选择权限，即可创建只读或读写令牌。"));
     return;
   }
   for (const token of state.tokens) {
-    const panel = el("div", { class: "panel" });
-    const nameInput = el("input", { value: token.name, maxlength: "64" });
-    const permissionSelect = el("select");
+    const panel = el("div", { class: "panel token-card" + (token.enabled ? "" : " token-disabled") });
+    const nameInput = el("input", { value: token.name, maxlength: "64", class: "token-name-input", "aria-label": "令牌名称" });
+    const permissionSelect = el("select", { "aria-label": "权限" });
     permissionSelect.appendChild(el("option", { value: "read", text: "只读 read", selected: token.permission === "read" }));
     permissionSelect.appendChild(el("option", { value: "write", text: "读写 write", selected: token.permission === "write" }));
     const saveBtn = el("button", { type: "button", class: "btn btn-small", text: "保存修改" });
@@ -1759,7 +2051,7 @@ function renderTokens() {
         await loadTokens();
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     });
-    const deleteBtn = el("button", { type: "button", class: "btn btn-small btn-danger", text: "删除" });
+    const deleteBtn = el("button", { type: "button", class: "btn btn-small btn-ghost-danger push-right", text: "删除" });
     deleteBtn.addEventListener("click", async () => {
       if (!window.confirm("确认删除令牌「" + token.name + "」？此操作不可恢复。")) { return; }
       try {
@@ -1770,14 +2062,20 @@ function renderTokens() {
     });
     const copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary", text: "复制 MCP 配置" });
     copyBtn.addEventListener("click", () => copyText(mcpConfigText(token), "MCP 配置已复制"));
-    panel.appendChild(el("div", { class: "filter-row" }, [
-      el("div", { class: "field grow" }, [el("label", { text: "令牌名称" }), nameInput]),
-      el("div", { class: "field" }, [el("label", { text: "权限" }), permissionSelect]),
-      el("div", { class: "field" }, [el("label", { text: "状态" }), el("span", { class: token.enabled ? "badge badge-ready" : "badge badge-unavailable", text: token.enabled ? "已启用" : "已停用" })]),
+    const statusBadge = el("span", { class: token.enabled ? "badge badge-ready" : "badge badge-unavailable", text: token.enabled ? "已启用" : "已停用" });
+    panel.appendChild(el("div", { class: "token-head" }, [
+      el("div", { class: "token-head-left" }, [nameInput, statusBadge]),
+      el("span", { class: "token-dates", text: "创建 " + fmtTime(token.created_at) + " · 最近使用 " + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }),
     ]));
-    panel.appendChild(el("p", null, [el("span", { class: "muted", text: "令牌明文：" }), el("code", { text: token.secret || "" })]));
-    panel.appendChild(el("p", { class: "card-sub", text: "创建：" + fmtTime(token.created_at) + " · 最近使用：" + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }));
-    panel.appendChild(el("div", { class: "actions" }, [saveBtn, toggleBtn, resetBtn, copyBtn, deleteBtn]));
+    panel.appendChild(el("div", { class: "secret-row" }, [
+      el("span", { class: "secret-label", text: "令牌明文" }),
+      el("code", { class: "secret-code", text: token.secret || "" }),
+      copyBtn,
+    ]));
+    panel.appendChild(el("div", { class: "token-foot" }, [
+      el("div", { class: "field" }, [el("label", { text: "权限" }), permissionSelect]),
+      el("div", { class: "token-actions" }, [saveBtn, toggleBtn, resetBtn, deleteBtn]),
+    ]));
     list.appendChild(panel);
   }
 }
@@ -1867,6 +2165,13 @@ function bindEvents() {
   byId("health-refresh").addEventListener("click", loadHealth);
   byId("health-reindex").addEventListener("click", runReindex);
   byId("audit-form").addEventListener("submit", (event) => { event.preventDefault(); state.audit.offset = 0; loadAudit(); });
+  byId("audit-reset").addEventListener("click", () => {
+    byId("audit-action").value = "";
+    byId("audit-since").value = "";
+    byId("audit-until").value = "";
+    state.audit.offset = 0;
+    loadAudit();
+  });
   byId("audit-prev").addEventListener("click", () => { state.audit.offset = Math.max(0, state.audit.offset - state.audit.limit); loadAudit(); });
   byId("audit-next").addEventListener("click", () => { state.audit.offset += state.audit.limit; loadAudit(); });
   byId("usage-refresh").addEventListener("click", loadUsage);
