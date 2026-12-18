@@ -35,6 +35,20 @@ def test_schema_names_and_default_schema_dir() -> None:
     assert load_schema("asset.json") is load_schema("asset.json")
 
 
+def test_contracts_root_prefers_bundled_package_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cubby_library.resources as resources
+
+    package_dir = tmp_path / "pkg"
+    bundled = package_dir / "contracts" / "schema"
+    bundled.mkdir(parents=True)
+    monkeypatch.setattr(resources, "__file__", str(package_dir / "resources.py"))
+    assert resources.contracts_root() == package_dir / "contracts"
+    source_dir = tmp_path / "src" / "cubby_library"
+    source_dir.mkdir(parents=True)
+    monkeypatch.setattr(resources, "__file__", str(source_dir / "resources.py"))
+    assert resources.contracts_root() == tmp_path / "src" / "contracts"
+
+
 def test_load_schema_missing(tmp_path: Path) -> None:
     with pytest.raises(CubbyError) as excinfo:
         load_schema("missing.json", schema_dir=str(tmp_path))

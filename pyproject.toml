@@ -34,7 +34,7 @@ cubby = "cubby_library.interfaces.cli:main"
 include = ["cubby_library*"]
 
 [tool.setuptools.package-data]
-cubby_library = ["static/*.html"]
+cubby_library = ["static/*.html", "contracts/schema/*.json", "contracts/guides/*.md"]
 
 [tool.ruff]
 line-length = 120

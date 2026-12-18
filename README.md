@@ -1,6 +1,6 @@
 # Cubby（素材小屋）
 
-> 状态：阶段 5（Web UI、启动脚本、发布准备与性能基准）完成，遗留并发检索性能问题已修复；后续进入阶段 6 发布候选验收。  
+> 状态：阶段 6 Windows 发布候选验收通过（含清理环境 wheel 安装与打包修复）；macOS 实机验收待用户复制仓库后完成，详见发布说明。  
 > 更新：2026-12-18
 
 Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能素材库：以 Agent（MCP）为主要入口，库端专注严格入库校验、存储、向量计算与检索；程序与运行数据同目录（`CUBBY_HOME`），支持 Windows 与 macOS。
@@ -54,7 +54,7 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 - 检索质量评测：`python scripts/eval_retrieval.py --models-from <models 目录> [--json]`（真实模型 golden 集合，输出 Recall@10 与 MRR；首次结果见 `docs/decisions.md` D-046）。
 - 性能基准：`python scripts/bench.py [--mode fake|real] [--assets 50000] [--concurrency-seconds 60] [--models-from <models 目录>] [--json-out 结果.json]`。
   - `fake` 模式使用假编码器测服务开销；`real` 模式使用已拉取的真实 ONNX 模型做查询端到端评测（写入向量按确定性生成，避免 5 万条素材逐条编码耗时）。
-  - 首轮基线与并发检索修复复测记录见 `docs/decisions.md` D-047、D-048（修复后 50,000 资产全部基准目标达标：热检索 p95 约 102 ms、混合并发检索 p95 约 1073 ms、RSS 约 277 MB）。
+  - 首轮基线、并发检索修复与发布候选复测记录见 `docs/decisions.md` D-047、D-048、D-049（Windows 发布候选 50,000 资产全部基准目标达标：热检索 p95 约 109 ms、混合并发检索 p95 约 1180 ms、RSS 约 276 MB）。
 - 自动门禁：`python scripts/verify.py`（全量）/ `python scripts/verify.py --quick`（开发中快速检查）；性能基准、真实模型评测与人工浏览器验收不进入 `verify.py`。
 
 ## 文档索引
@@ -70,3 +70,4 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 | [07-工程质量与验收.md](docs/07-工程质量与验收.md) | 全章定稿：测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |
 | [08-重构计划与文档规范.md](docs/08-重构计划与文档规范.md) | 全章定稿：仓库目录结构、`CUBBY_HOME`、安装/启停/打包、重构阶段与回滚、`AGENTS.md` 落地 |
 | [decisions.md](docs/decisions.md) | 决策记录（只追加不改写） |
+| [release-notes-v0.1.0.md](docs/release-notes-v0.1.0.md) | v0.1.0 发布说明：版本交付物、Windows 发布候选验收结果与 macOS 交接验收步骤 |

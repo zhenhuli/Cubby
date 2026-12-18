@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from cubby_library.errors import CubbyError
+from cubby_library.resources import contracts_root
 from cubby_library.validation import load_schema, load_vocabulary
 from cubby_library.validation.common import field_error, raise_invalid
 
-CONTRACTS_ROOT = Path(__file__).resolve().parents[2] / "contracts"
+CONTRACTS_ROOT = contracts_root()
 GUIDES_DIR = CONTRACTS_ROOT / "guides"
 SCHEMA_DIR = CONTRACTS_ROOT / "schema"
 GUIDE_NAMES: tuple[str, ...] = ("ingest", "search", "inspect")

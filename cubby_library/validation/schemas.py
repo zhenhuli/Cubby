@@ -14,6 +14,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012, SchemaRegistry
 
 from cubby_library.errors import CubbyError
+from cubby_library.resources import contracts_root
 from cubby_library.validation.common import field_error, raise_invalid
 
 SCHEMA_NAMES = (
@@ -48,7 +49,7 @@ _VALIDATOR_CODES = {
 
 
 def default_schema_dir() -> Path:
-    return Path(__file__).resolve().parents[2] / "contracts" / "schema"
+    return contracts_root() / "schema"
 
 
 def _schema_folder(schema_dir: str | None) -> Path:
