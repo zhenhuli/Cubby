@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import io
 import os
 import subprocess
 import sys
@@ -448,6 +449,24 @@ def test_run_desktop_keyboard_interrupt_terminates_browser(monkeypatch: pytest.M
     assert desktop.run_desktop(state["args"]) == 130
     assert state["proc"].terminated is True
     assert log[-4:] == ["terminate", "stop:main", "stop:file", "context.close"]
+
+
+def test_ensure_standard_streams_fills_missing_pythonw_streams(monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = io.StringIO()
+    monkeypatch.setattr(desktop.sys, "stdout", None)
+    monkeypatch.setattr(desktop.sys, "stderr", kept)
+    desktop._ensure_standard_streams()
+    created = sys.stdout
+    assert created is not None and created is not kept and sys.stderr is kept
+    created.write("discard")
+    created.close()
+
+
+def test_run_desktop_reports_unexpected_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    state, log = _patch_session(monkeypatch, tmp_path, wait_error=RuntimeError("意外中断"))
+    assert desktop.run_desktop(state["args"]) == 1
+    assert state["messages"] == [("Cubby", "启动失败：意外中断", True)]
+    assert log[-3:] == ["stop:main", "stop:file", "context.close"]
 
 
 def test_cli_desktop_dispatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

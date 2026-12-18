@@ -274,6 +274,13 @@ def _error_text(exc: CubbyError) -> str:
     return f"{exc.message}{hint}"
 
 
+def _ensure_standard_streams() -> None:
+    """无控制台的 pythonw 下 sys.stdout/sys.stderr 为 None，补齐到 devnull 以免 uvicorn 日志初始化失败。"""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115 随进程生命周期常驻
+
+
 def _serve_args(args: argparse.Namespace) -> argparse.Namespace:
     """复用 serve 的参数覆盖逻辑；桌面模式由应用窗口承载界面，不自动打开外部浏览器。"""
     return argparse.Namespace(host=args.host, port=args.port, file_port=args.file_port, no_browser=True)
@@ -303,6 +310,9 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
         if proc is not None:
             proc.terminate()
         return 130
+    except Exception as exc:  # 兜底未预期异常：无控制台时也要让用户看到提示，而不是静默退出
+        show_message(APP_TITLE, f"启动失败：{exc}", error=True)
+        return 1
     finally:
         if main_handle is not None:
             main_handle.stop()
@@ -312,6 +322,7 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
 
 def run_desktop(args: argparse.Namespace) -> int:
     """`cubby desktop`：桌面应用模式入口，关闭应用窗口即停止本机服务。"""
+    _ensure_standard_streams()
     home = resolve_home(args.home)
     ensure_home(home)
     try:
