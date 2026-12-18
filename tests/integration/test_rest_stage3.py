@@ -44,6 +44,19 @@ def test_rest_search_list_filters_and_validation(tmp_path: Path) -> None:
         assert _error(bad_number)["details"]["errors"][0]["field"] == "limit"
         bad_float = main.get("/api/assets", params={"duration_min": "abc"})
         assert bad_float.status_code == 400
+        bad_numeric_params = (
+            {"duration_min": "nan", "field": "duration_min"},
+            {"duration_min": "inf", "field": "duration_min"},
+            {"duration_max": "nan", "field": "duration_max"},
+            {"duration_min": "1_0", "field": "duration_min"},
+            {"limit": "1_0", "field": "limit"},
+        )
+        for params in bad_numeric_params:
+            bad_numeric = main.get("/api/assets", params=params)
+            assert bad_numeric.status_code == 400, params
+            error = _error(bad_numeric)
+            assert error["code"] == "INVALID_ARGUMENT", params
+            assert error["details"]["errors"][0]["field"] == params["field"], params
         bad_range = main.get("/api/assets", params={"limit": "999"})
         assert bad_range.status_code == 400
         bad_query = main.get("/api/assets", params={"media_type": "text"})

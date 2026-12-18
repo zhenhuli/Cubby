@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import importlib
+import os
 import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, BinaryIO
 
 from cubby_library.errors import CubbyError
 
 SCHEMA_VERSION = 3
 _PRAGMAS = (
+    "PRAGMA busy_timeout=5000",
     "PRAGMA journal_mode=WAL",
     "PRAGMA foreign_keys=ON",
-    "PRAGMA busy_timeout=5000",
     "PRAGMA synchronous=NORMAL",
 )
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -133,6 +136,57 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _lock_file(handle: BinaryIO) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            fcntl: Any = importlib.import_module("fcntl")
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    except OSError as exc:
+        raise CubbyError("STORAGE_ERROR", "数据库迁移锁获取失败", hint="稍后重试并检查 data/ 目录权限") from exc
+
+
+def _unlock_file(handle: BinaryIO) -> None:
+    with suppress(OSError):
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl: Any = importlib.import_module("fcntl")
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _migration_lock(db_path: Path) -> Iterator[None]:
+    """用旁路锁文件串行化首次建库/升级，避免多进程同时迁移或争用 WAL 初始化。"""
+    lock_path = db_path.with_name(f"{db_path.name}.migrate.lock")
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = lock_path.open("a+b")
+    except OSError as exc:
+        raise CubbyError("STORAGE_ERROR", "无法打开数据库", hint="检查 data/ 目录权限与磁盘状态") from exc
+    try:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        _lock_file(handle)
+        try:
+            yield
+        finally:
+            _unlock_file(handle)
+    except OSError as exc:
+        raise CubbyError("STORAGE_ERROR", "数据库迁移失败", hint="检查数据库备份与日志") from exc
+    finally:
+        handle.close()
+
+
 def connect(db_path: Path) -> sqlite3.Connection:
     """打开连接并设置 WAL / 外键 / 忙等待 / 同步级别；使用显式事务控制。"""
     try:
@@ -223,17 +277,12 @@ def _apply_migrations(conn: sqlite3.Connection, pending: Sequence[Migration]) ->
         raise CubbyError("STORAGE_ERROR", "数据库迁移失败", hint="检查数据库备份与日志") from exc
 
 
-def migrate(
+def _migrate_locked(
     db_path: Path,
-    backup_dir: Path | None = None,
-    migrations: Sequence[Migration] | None = None,
+    ordered: Sequence[Migration],
+    target: int,
+    backup_dir: Path | None,
 ) -> int:
-    """只前进迁移；已有数据且需要升级时先备份，全部迁移在一个事务内完成。"""
-    selected = tuple(MIGRATIONS if migrations is None else migrations)
-    if not selected:
-        return 0
-    ordered = tuple(sorted(selected, key=lambda item: item.version))
-    target = ordered[-1].version
     had_data = db_path.exists() and db_path.stat().st_size > 0
     conn = connect(db_path)
     try:
@@ -249,3 +298,18 @@ def migrate(
         return target
     finally:
         conn.close()
+
+
+def migrate(
+    db_path: Path,
+    backup_dir: Path | None = None,
+    migrations: Sequence[Migration] | None = None,
+) -> int:
+    """只前进迁移；已有数据且需要升级时先备份，全部迁移在一个事务内完成。"""
+    selected = tuple(MIGRATIONS if migrations is None else migrations)
+    if not selected:
+        return 0
+    ordered = tuple(sorted(selected, key=lambda item: item.version))
+    target = ordered[-1].version
+    with _migration_lock(db_path):
+        return _migrate_locked(db_path, ordered, target, backup_dir)

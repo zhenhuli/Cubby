@@ -3,6 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from cubby_library.auth.principal import host_principal
+from cubby_library.errors import CubbyError
 from cubby_library.storage.db import connect
 from cubby_library.validation import validate_schema
 from tests.helpers import (
@@ -182,7 +186,7 @@ def test_search_default_excludes_archived_and_reports_corrupt_scoring_row(tmp_pa
 
 def test_search_invalid_arguments(tmp_path: Path) -> None:
     home = make_home(tmp_path)
-    with harness(home) as (_ctx, main, files):
+    with harness(home) as (ctx, main, files):
         _seed(main, files)
         cases = [
             {"unknown": 1},
@@ -197,3 +201,9 @@ def test_search_invalid_arguments(tmp_path: Path) -> None:
         for payload in cases:
             error_result = tool_err(main, "search_assets", payload)
             assert error_result["code"] == "INVALID_ARGUMENT", payload
+        for key in ("duration_min", "duration_max"):
+            for value in (float("nan"), float("inf")):
+                with pytest.raises(CubbyError) as excinfo:
+                    ctx.services.search.search(host_principal(), {key: value})
+                assert excinfo.value.code == "INVALID_ARGUMENT"
+                assert excinfo.value.details["errors"][0]["field"] == key

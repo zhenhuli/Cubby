@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from cubby_library.auth.file_tokens import (
     FILE_TOKEN_TTL_SECONDS,
@@ -31,6 +32,18 @@ from cubby_library.storage.usage import record_usage
 from cubby_library.validation.common import field_error, raise_invalid
 
 _VARIANTS = ("original", "preview", "proxy")
+
+
+def _authority_with_port(authority: str, port: int) -> str:
+    if authority.startswith("["):
+        closing = authority.find("]")
+        if closing != -1:
+            return authority if authority[closing + 1 :] else f"{authority}:{port}"
+    if authority.count(":") > 1:
+        return f"[{authority}]:{port}"
+    if ":" not in authority:
+        return f"{authority}:{port}"
+    return authority
 
 
 class TransferService:
@@ -63,12 +76,15 @@ class TransferService:
         public_host = self.config.server.public_host
         file_port = self.config.server.file_port
         if public_host:
-            authority = public_host.strip().rstrip("/")
-            if "://" in authority:
-                authority = authority.split("://", 1)[1]
-            if ":" not in authority:
-                authority = f"{authority}:{file_port}"
-            return f"http://{authority}"
+            text = public_host.strip().rstrip("/")
+            if "://" in text:
+                parsed = urlsplit(text)
+                scheme = parsed.scheme or "http"
+                authority = parsed.netloc
+            else:
+                scheme = "http"
+                authority = text.split("/", 1)[0]
+            return f"{scheme}://{_authority_with_port(authority, file_port)}"
         raw_host = (request_host or f"127.0.0.1:{self.config.server.port}").strip()
         hostname = f"{raw_host.split(']')[0]}]" if raw_host.startswith("[") else raw_host.split(":")[0]
         return f"http://{hostname}:{file_port}"

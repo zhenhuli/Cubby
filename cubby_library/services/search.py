@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -44,10 +45,19 @@ from cubby_library.storage.db import connect, transaction
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import count_usage_by_asset, record_usage
 from cubby_library.validation import normalize_tags, normalize_text, validate_schema
+from cubby_library.validation.common import field_error, raise_invalid
+
+
+def _check_finite_duration(payload: Mapping[str, Any]) -> None:
+    for key in ("duration_min", "duration_max"):
+        value = payload.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and not math.isfinite(float(value)):
+            raise_invalid([field_error(key, "range", f"{key} 必须是有限数字", "传入有限数字")], guide="search")
 
 
 def _normalize_filters(payload: Mapping[str, Any]) -> dict[str, Any]:
     validate_schema("search_request.json", payload)
+    _check_finite_duration(payload)
     raw_query = payload.get("query")
     query = normalize_text(str(raw_query)) if isinstance(raw_query, str) else ""
     return {

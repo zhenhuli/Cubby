@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from starlette.datastructures import QueryParams
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -24,10 +26,16 @@ def services_for(request: Request) -> LibraryServices:
 
 def _parse_number(params: QueryParams, key: str, converter: type[float] | type[int]) -> object:
     raw = params.get(key)
+    text = str(raw)
+    if "_" in text:
+        raise_invalid([field_error(key, "type", f"{key} 必须是数字", "传入合法数字")], guide="")
     try:
-        return converter(str(raw))
+        value = converter(text)
     except (TypeError, ValueError):
         raise_invalid([field_error(key, "type", f"{key} 必须是数字", "传入合法数字")], guide="")
+    if converter is float and not math.isfinite(value):
+        raise_invalid([field_error(key, "range", f"{key} 必须是有限数字", "传入有限数字")], guide="")
+    return value
 
 
 def _parse_list_param(request: Request, key: str) -> list[str]:

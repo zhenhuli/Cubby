@@ -85,6 +85,12 @@ class McpClient:
                 "无法连接 Cubby 服务",
                 hint=f"确认服务已启动且地址正确：{self.server}",
             ) from exc
+        except http.client.HTTPException as exc:
+            raise CubbyError(
+                "RUNTIME_UNAVAILABLE",
+                "服务端响应异常或连接中断",
+                hint="检查服务状态与网络后重试",
+            ) from exc
         if not raw.strip():
             return {}
         try:
@@ -192,7 +198,10 @@ def _http_connection(url: str, timeout: float = 120.0) -> tuple[http.client.HTTP
 
 def _put_file(url: str, path: Path, mime: str) -> dict[str, Any]:
     connection, target = _http_connection(url)
-    size = path.stat().st_size
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise CubbyError("INVALID_ARGUMENT", "无法读取输入文件", hint=f"检查文件路径：{path}") from exc
     headers = {"Content-Type": mime, "Content-Length": str(size), "Accept": "application/json"}
     try:
         with path.open("rb") as handle:
@@ -202,6 +211,8 @@ def _put_file(url: str, path: Path, mime: str) -> dict[str, Any]:
             status = response.status
     except OSError as exc:
         raise CubbyError("RUNTIME_UNAVAILABLE", "上传到文件通道失败", hint="确认文件通道端口可访问") from exc
+    except http.client.HTTPException as exc:
+        raise CubbyError("RUNTIME_UNAVAILABLE", "文件通道响应异常或连接中断", hint="检查网络后重试") from exc
     finally:
         connection.close()
     if status != 200:
@@ -226,7 +237,20 @@ def _stream_body_to_part(response: http.client.HTTPResponse, part: Path) -> int:
     return written
 
 
-def _download_to(url: str, target: Path, force: bool) -> int:
+def _check_download_size(response: http.client.HTTPResponse, written: int, expected_size: int | None) -> None:
+    header = response.getheader("Content-Length")
+    if header is not None:
+        try:
+            declared = int(header)
+        except ValueError as exc:
+            raise CubbyError("INTERNAL_ERROR", "下载响应长度非法", hint="检查文件通道服务版本") from exc
+        if declared < 0 or written != declared:
+            raise CubbyError("RUNTIME_UNAVAILABLE", "下载响应不完整", hint="检查网络后重试")
+    if expected_size is not None and written != expected_size:
+        raise CubbyError("INTERNAL_ERROR", "下载文件大小与记录不一致", hint="重试下载；仍失败请联系主机主人")
+
+
+def _download_to(url: str, target: Path, force: bool, *, expected_size: int | None = None) -> int:
     if target.exists() and not force:
         raise CubbyError("CONFLICT", "目标文件已存在", hint="使用 --force 覆盖或指定 -o <文件>")
     connection, request_target = _http_connection(url)
@@ -241,10 +265,16 @@ def _download_to(url: str, target: Path, force: bool) -> int:
         except OSError as exc:
             raise CubbyError("STORAGE_ERROR", "创建下载目录失败", hint="检查目标路径权限") from exc
         written = _stream_body_to_part(response, part)
+        _check_download_size(response, written, expected_size)
     except CubbyError:
+        _remove_quietly(part)
         raise
     except OSError as exc:
+        _remove_quietly(part)
         raise CubbyError("RUNTIME_UNAVAILABLE", "从文件通道下载失败", hint="确认文件通道端口可访问") from exc
+    except http.client.HTTPException as exc:
+        _remove_quietly(part)
+        raise CubbyError("RUNTIME_UNAVAILABLE", "文件通道响应异常或连接中断", hint="检查网络后重试") from exc
     finally:
         connection.close()
     try:
@@ -451,7 +481,9 @@ def run_download(args: Any) -> int:
     client = McpClient(server, token)
     issued = client.call_tool("get_download_url", {"asset_id": args.asset_id, "variant": args.variant})
     target = Path(args.output) if args.output else Path(str(issued.get("suggested_filename") or args.asset_id))
-    written = _download_to(str(issued["download_url"]), target, bool(args.force))
+    raw_size = issued.get("size_bytes")
+    expected_size = raw_size if isinstance(raw_size, int) and not isinstance(raw_size, bool) else None
+    written = _download_to(str(issued["download_url"]), target, bool(args.force), expected_size=expected_size)
     result = dict(issued)
     result["saved_to"] = str(target)
     result["written_bytes"] = written

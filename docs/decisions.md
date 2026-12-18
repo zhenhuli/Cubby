@@ -410,3 +410,16 @@
   4. 不新增任何 Python 依赖（仅标准库 + 现有依赖），继续不提供系统服务/开机自启（D-034 的其余边界不变）；同步更新 `docs/04 §3`、`docs/08 §1/§2.2`、`README.md` 并补充桌面壳单元测试、真实启停集成测试与启动器检查。
 - 原因：命令行/前台控制台窗口对普通用户不友好，关闭控制台即停服务会被误认为异常弹窗；复用系统已有 Edge/Chrome 的应用窗口（Windows 优先 Edge、macOS 优先 Chrome）零新增依赖、两平台可落地，避免引入 Electron 与 WebView2 运行时等额外安装成本。
 - 影响：本机主人推荐双击桌面入口使用，关闭窗口即停服务；局域网访问方式与地址不变（需按局域网模式监听）；后续新增桌面相关能力仍须维持“窗口关闭即停服务”的生命周期语义。
+
+## D-054 第二轮代码审查缺陷修复（HTTP 截断校验、查询数值有限性、图像预处理裁剪、public_host 与并发迁移）
+- 日期：2026-12-18
+- 决策：
+  1. CLI 文件下载校验完整性：`_download_to` 在流结束后校验响应 `Content-Length` 与实际写入字节数，并校验 `get_download_url` 返回的 `size_bytes`；不一致或响应长度非法时删除 `.part` 并抛 `CubbyError`，`run_download` 传入 `issued["size_bytes"]`，避免截断文件被当作成功落盘。
+  2. CLI/MCP HTTP 客户端捕获 `http.client.HTTPException`（如 `IncompleteRead`、`BadStatusLine`），在 `_post`、`_put_file`、`_download_to` 统一转为 `RUNTIME_UNAVAILABLE`；下载失败统一清理 `.part`，`_put_file` 读取输入文件失败转为 `INVALID_ARGUMENT`，不再向 CLI 顶层泄漏 traceback。
+  3. REST GET 数值查询参数严格解析：`duration_min`/`duration_max` 拒绝 `nan`/`inf` 等非有限值，所有整数/浮点参数拒绝下划线数字字面量，非法值返回 `INVALID_ARGUMENT`；`SearchService._normalize_filters` 对 `duration_min`/`duration_max` 再做有限性兜底，防止直接调用服务层绕过。
+  4. `ImagePreprocessor` 修正 `do_center_crop` 为真正中心裁剪（不再二次缩放整图），支持 `size.shortest_edge` 等比缩放后再裁剪；默认 `chinese-clip-vit-b16` 配置（`do_center_crop=false`、固定宽高 224）行为保持不变，仅自定义模型配置启用裁剪/最短边时受影响。
+  5. `TransferService._file_base` 正确处理 `public_host`：保留显式 scheme，方括号/裸 IPv6 地址补齐 `file_port` 或保持显式端口，`host:port` 不再误补端口；未配置 `public_host` 时 Host 回退逻辑不变。
+  6. 数据库首次打开/迁移增加跨平台旁路锁文件 `.migrate.lock` 串行化 `migrate` 全流程，并将 `PRAGMA busy_timeout` 调整到 WAL 初始化之前，消除多进程同时首次启动时的锁竞争失败。
+  7. 补充回归测试：HTTP 截断/分块中断/大小不一致/异常状态，GET 非有限数字与下划线数字，服务层非有限 duration，非正方形中心裁剪与 `shortest_edge`，`public_host` IPv6/scheme/端口变体，以及并发首次迁移。
+- 原因：第二轮只读代码审查在测试未覆盖分支发现 1 项 P2（CLI 截断下载静默成功）与 5 项 P3（HTTPException 泄漏、GET NaN/Infinity 过滤、图像裁剪几何失真、public_host URL 生成错误、并发迁移竞态）；均已用最小探针复现并核实。
+- 影响：无新增依赖、无 Schema 或接口字段变更；CLI 失败路径统一为 `CubbyError` 并清理临时文件；自定义图像模型配置的预处理语义与 HuggingFace 一致；`public_host` 的 scheme/IPv6 行为补充测试约束；数据库旁路锁文件为轻量持久锁文件（不删除以避免等待进程竞态），不改变业务数据与迁移版本。

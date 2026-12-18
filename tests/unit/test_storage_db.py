@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import shutil
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -373,6 +374,33 @@ def test_migration_v3_backfills_and_maintains_asset_terms(tmp_path: Path) -> Non
         conn.execute("DELETE FROM assets WHERE asset_id=?", ("as_0123456789ab",))
         conn.commit()
         assert conn.execute("SELECT count(*) AS total FROM asset_terms").fetchone()["total"] == 0
+    finally:
+        conn.close()
+
+
+def test_migrate_concurrent_first_start_succeeds(tmp_path: Path) -> None:
+    db_path = tmp_path / "data" / "library.db"
+    barrier = threading.Barrier(2)
+    results: list[int] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        barrier.wait()
+        try:
+            results.append(migrate(db_path))
+        except BaseException as exc:  # 保留线程内失败供断言
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert not errors
+    assert sorted(results) == [SCHEMA_VERSION, SCHEMA_VERSION]
+    conn = connect(db_path)
+    try:
+        assert get_schema_version(conn) == SCHEMA_VERSION
     finally:
         conn.close()
 

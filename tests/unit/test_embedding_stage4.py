@@ -436,6 +436,30 @@ def test_image_preprocessor_variants(tmp_path: Path) -> None:
         encoders.load_preprocessor(loaded)
 
 
+def test_image_preprocessor_center_crop_geometry_and_shortest_edge() -> None:
+    image = Image.new("RGB", (20, 10), (0, 0, 255))
+    image.paste((255, 0, 0), (0, 0, 2, 10))
+    image.paste((255, 0, 0), (18, 0, 20, 10))
+    base = {
+        "rescale_factor": 1.0,
+        "image_mean": [0.0, 0.0, 0.0],
+        "image_std": [1.0, 1.0, 1.0],
+        "do_center_crop": True,
+    }
+    cropped = encoders.ImagePreprocessor(
+        {**base, "size": {"width": 10, "height": 10}, "crop_size": {"width": 6, "height": 6}}
+    )
+    tensor = cropped(image)
+    assert tensor.shape == (3, 6, 6)
+    assert np.allclose(tensor[0], 0.0)
+    wide = encoders.ImagePreprocessor({**base, "size": {"shortest_edge": 10}, "do_center_crop": False})
+    assert wide(Image.new("RGB", (20, 10), (255, 255, 255))).shape == (3, 10, 20)
+    short_crop = encoders.ImagePreprocessor(
+        {**base, "size": {"shortest_edge": 10}, "crop_size": {"width": 6, "height": 6}}
+    )
+    assert short_crop(image).shape == (3, 6, 6)
+
+
 def _setup_image_folder(folder: Path, *, combined: bool) -> None:
     folder.mkdir(parents=True)
     if combined:

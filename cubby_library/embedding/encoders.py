@@ -290,6 +290,13 @@ def _config_floats(raw: Mapping[str, Any], key: str, default: Sequence[float]) -
     return float(default[0]), float(default[1]), float(default[2])
 
 
+def _shortest_edge(raw: Mapping[str, Any]) -> int | None:
+    size = raw.get("size")
+    if isinstance(size, Mapping) and "shortest_edge" in size:
+        return max(1, int(size["shortest_edge"]))
+    return None
+
+
 def _target_size(raw: Mapping[str, Any]) -> tuple[int, int]:
     size = raw.get("size") if isinstance(raw.get("size"), Mapping) else raw.get("crop_size")
     if isinstance(size, Mapping) and "width" in size and "height" in size:
@@ -297,7 +304,23 @@ def _target_size(raw: Mapping[str, Any]) -> tuple[int, int]:
     crop = raw.get("crop_size")
     if isinstance(crop, Mapping) and "width" in crop and "height" in crop:
         return int(crop["width"]), int(crop["height"])
+    edge = _shortest_edge(raw)
+    if edge is not None:
+        return edge, edge
     return 224, 224
+
+
+def _resize_shortest_edge(image: Image.Image, edge: int) -> Image.Image:
+    width, height = image.size
+    if width <= height:
+        return image.resize((edge, max(1, int(height * edge / width))), Image.Resampling.BICUBIC)
+    return image.resize((max(1, int(width * edge / height)), edge), Image.Resampling.BICUBIC)
+
+
+def _center_crop(image: Image.Image, width: int, height: int) -> Image.Image:
+    left = (image.width - width) // 2
+    top = (image.height - height) // 2
+    return image.crop((left, top, left + width, top + height))
 
 
 class ImagePreprocessor:
@@ -305,6 +328,7 @@ class ImagePreprocessor:
 
     def __init__(self, config: Mapping[str, Any]) -> None:
         self.width, self.height = _target_size(config)
+        self.shortest_edge = _shortest_edge(config)
         self.mean = _config_floats(config, "image_mean", DEFAULT_IMAGE_MEAN)
         self.std = _config_floats(config, "image_std", DEFAULT_IMAGE_STD)
         raw_rescale = config.get("rescale_factor")
@@ -319,10 +343,12 @@ class ImagePreprocessor:
 
     def __call__(self, image: Image.Image) -> FloatArray:
         rgb = image.convert("RGB")
-        if self.do_resize:
+        if self.do_resize and self.shortest_edge is not None:
+            rgb = _resize_shortest_edge(rgb, self.shortest_edge)
+        elif self.do_resize:
             rgb = rgb.resize((self.width, self.height), Image.Resampling.BICUBIC)
         if self.do_center_crop:
-            rgb = rgb.resize((self.crop_width, self.crop_height), Image.Resampling.BICUBIC)
+            rgb = _center_crop(rgb, self.crop_width, self.crop_height)
         array = (np.asarray(rgb, dtype=np.float32) * np.float32(self.rescale)).astype(np.float32, copy=False)
         mean = np.asarray(self.mean, dtype=np.float32)
         std = np.asarray(self.std, dtype=np.float32)
