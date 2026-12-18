@@ -455,3 +455,15 @@
   7. `scripts/verify.py` 的扫描排除目录与 `pyproject.toml` 的 ruff 排除项增加 `.venv`；同步更新 `test_runtime.py`、`test_config.py`、`test_cli_home.py`、`test_cli.py`、`test_desktop.py`、`test_stage5_cli_bench.py`、`test_health_smoke.py` 及 README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md`。
 - 原因：同机开发与正式环境需要可预期的 `cubby` 命令解析（由当前终端 `PATH` 决定：普通终端指向 pipx 正式安装，开发终端激活 `.venv` 后指向仓库源码）以及独立的运行配置与数据目录；原先固定 `dev-env/` 数据目录与 `dev-env.*` 脚本耦合在仓库内，不符合 pipx/venv + 环境变量配置的常见做法，也无法让正式与开发环境以对称方式各自保存数据目录并同时运行。用户要求按标准方案调研后实施并移除 `dev-env.cmd`。
 - 影响：`runtime.py`（`CUBBY_ENV`、`current_environment`、分环境指针）、`config.py`（环境默认端口）、`cli_home.py`（environment 输出）、`scripts/bench.py`、`scripts/eval_retrieval.py`、`scripts/verify.py`、`pyproject.toml`、新增 `scripts/setup-dev.*` 与 `scripts/dev-shell.*`、删除 `scripts/dev-env.*`、README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md` 与相关测试；旧正式 `home.json` 不变，无需用户迁移；不涉及接口 Schema、数据表或模型变更。
+
+## D-059 Web UI 两期视觉改版：「暖纸画廊 · 收纳格秩序」（一期：壳 / 素材库 / 素材详情）
+- 日期：2026-12-18
+- 决策：
+  1. 视觉方向定为「暖纸画廊 · 收纳格秩序」：暖纸画布（`#F6F3EC`）、白色卡片、墨色（`#211E19`）正文、陶土橙（`#C4502A`）主强调，统一圆角（卡片 14 / 控件 8 / 标签 6 / 媒体 10）与轻阴影，系统中文栈加等宽变量，120–180ms 过渡并尊重 `prefers-reduced-motion`；全部收敛为单文件 `index.html` 内的 CSS 变量（设计 token），不引入外部字体、图标库或 CDN。
+  2. 整体壳由顶部状态栏改为左侧 208px 固定侧边栏（2×2 格子品牌 SVG 标 + 导航分组「浏览」「治理」+ 底部身份、访问地址与退出登录），窗口窄于 900px 时折叠为顶部导航条；治理页入口继续通过 `data-host-only` 按主机身份显隐。登录页沿用同一 token 并加品牌标。
+  3. 素材库页改版：统一搜索条（搜索 + 重置）；媒体类型与状态改为分段按钮；排序、每页条数（20/50/100）与「更多筛选」折叠面板（`category`、`tags`、`exclude_tags`、`owner`、`batch_id`、`duration_min`、`duration_max`）；新增「常用标签」chips（取 `GET /api/tags` Top 12，点击加入或移除 `tags`）与「已选条件」chips（可单项移除或清除全部）；卡片增加媒体类型角标、归档角标、命中摘要与向量状态；新增含「重置筛选」的空状态；列表视图改为缩略图行。筛选条件仍全部映射 `GET /api/assets`。
+  4. 素材详情页改版：顶部为返回链接与操作按钮（编辑 / 收起编辑、归档、恢复）；左栏媒体舞台（深暖色底，音频使用播放器，保留原文件 / 代理切换与提示）以及已归档且为主人时的「彻底删除」危险区；右栏改为卡片堆叠：标签与基础信息（所属、批次、时间、revision）、描述、属性（非空才显示）、技术信息（可读的尺寸、时长、大小、格式、原文件名）、逐字稿（非空，折叠）、原始数据（`asset_id`、`file_hash`、对象 key 等，折叠）；编辑态在右栏内切换为编辑表单，字段、校验与 `if_revision` 逻辑保持不变。
+  5. 分期推进：一期只落地整体壳、设计 token、素材库与素材详情；健康度、词表、审计、用量、令牌管理与登录页保留原有 DOM 结构与 JS 逻辑，仅继承新 token 与侧边栏壳，二期再逐页重构。
+  6. 约束不变：单文件内嵌 HTML/CSS/JS，CSP nonce 恰好覆盖 style 与 script 各一处，页面无外链 URL、无 `style=`、无 `innerHTML`、无外链脚本标签，用户内容仍经 `textContent` 纯文本渲染；既有测试断言与门禁不放宽。
+- 原因：旧版蓝灰后台风信息层级扁平，筛选条件全部平铺、详情字段混排；按用户确认的方向改版，让素材库像画廊陈列、详情像档案卡，同时控制改动面并分两期降低回归风险。
+- 影响：本期仅修改 `cubby_library/static/index.html` 与文档（`docs/04 §5` 与本记录）；REST 接口、Schema、MCP、CLI、存储与服务层均未改动；二期需按同一套 token 重构健康度、词表、审计、用量、令牌管理与登录页并做对应验收。
