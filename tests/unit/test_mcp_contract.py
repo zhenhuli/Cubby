@@ -181,6 +181,11 @@ def test_mcp_tool_argument_validation_errors(tmp_path: Path) -> None:
         assert bad_section["code"] == "INVALID_ARGUMENT"
         bad_upload = tool_err(main, "get_upload_url", {"purpose": "bad", "mime": "image/png", "size_bytes": 1})
         assert bad_upload["code"] == "INVALID_ARGUMENT"
+        legacy_name = tool_err(
+            main, "get_upload_url", {"purpose": "asset", "mime": "image/png", "size_bytes": 1, "file_name": "a.png"}
+        )
+        assert legacy_name["code"] == "INVALID_ARGUMENT"
+        assert legacy_name["details"]["errors"][0]["field"] == "file_name"
         bad_download = tool_err(main, "get_download_url", {"asset_id": "as_000000000000"})
         assert bad_download["code"] == "NOT_FOUND"
 

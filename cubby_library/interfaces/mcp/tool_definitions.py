@@ -121,7 +121,8 @@ def _get_upload_url_tool() -> dict[str, Any]:
         "get_upload_url",
         "【权限：读写】申请 purpose=asset|preview|proxy 的限时（900 秒，单次使用）上传 URL 与对象 key；"
         "需写权限令牌。申请后用 HTTP PUT upload_url 上传整文件（不支持分片）；"
-        "mime 必须在白名单内且与 purpose 匹配；超限返回 PAYLOAD_TOO_LARGE，非法 mime 返回 UNSUPPORTED_MEDIA。",
+        "mime 必须在白名单内且与 purpose 匹配；超限返回 PAYLOAD_TOO_LARGE，非法 mime 返回 UNSUPPORTED_MEDIA。"
+        "原始文件名不在申请上传时提交，创建资产时通过 create_asset 的 source_filename 传入。",
         {
             "type": "object",
             "properties": {
@@ -136,7 +137,6 @@ def _get_upload_url_tool() -> dict[str, Any]:
                     "examples": ["video/mp4"],
                 },
                 "size_bytes": {"type": "integer", "minimum": 0, "description": "声明文件字节数，用于生成上传大小上限"},
-                "file_name": {"type": "string", "maxLength": 255, "description": "可选原始文件名（仅建议名参考）"},
             },
             "required": ["purpose", "mime", "size_bytes"],
             "additionalProperties": False,

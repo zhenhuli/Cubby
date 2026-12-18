@@ -359,7 +359,7 @@ def _upload_variant(client: McpClient, purpose: str, path: Path, mime: str) -> s
     size = path.stat().st_size
     issued = client.call_tool(
         "get_upload_url",
-        {"purpose": purpose, "mime": mime, "size_bytes": size, "file_name": path.name},
+        {"purpose": purpose, "mime": mime, "size_bytes": size},
     )
     _put_file(str(issued["upload_url"]), path, mime)
     return str(issued["object_key"])
@@ -453,7 +453,7 @@ def run_upload(args: Any) -> int:
     size = source.stat().st_size
     issued = client.call_tool(
         "get_upload_url",
-        {"purpose": "asset", "mime": mime, "size_bytes": size, "file_name": source.name},
+        {"purpose": "asset", "mime": mime, "size_bytes": size},
     )
     _put_file(str(issued["upload_url"]), source, mime)
     preview_key, proxy_key = _upload_preview_and_proxy(client, args, media_type)

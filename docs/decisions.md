@@ -476,3 +476,12 @@
   6. 约束不变：单文件内嵌 HTML/CSS/JS，CSP nonce 恰好覆盖 style 与 script 各一处，页面无外链 URL、无 `style=`、无 `innerHTML`、无外链脚本标签，用户内容仍经 `textContent` 纯文本渲染；既有测试断言与门禁不放宽。
 - 原因：旧版蓝灰后台风信息层级扁平，筛选条件全部平铺、详情字段混排；按用户确认的方向改版，让素材库像画廊陈列、详情像档案卡，同时控制改动面并分两期降低回归风险。
 - 影响：本期仅修改 `cubby_library/static/index.html` 与文档（`docs/04 §5` 与本记录）；REST 接口、Schema、MCP、CLI、存储与服务层均未改动；二期需按同一套 token 重构健康度、词表、审计、用量、令牌管理与登录页并做对应验收。
+
+## D-060 第三轮代码审查（二）：usage 特征排除入库事件、上传接口移除无效 file_name
+- 日期：2026-12-18
+- 决策：
+  1. `storage/usage.py:count_usage_by_asset` 仅统计 `event_type='download'` 的用量事件（搜索事件不绑定资产，入库不算“使用”），保证重排 `usage` 特征在无下载记录时为 0、`max_usage` 不被入库污染。
+  2. `get_upload_url` 的入参 Schema 移除从未生效的 `file_name` 字段并在工具描述注明“原始文件名在 `create_asset` 时通过 `source_filename` 传入”；`cli_remote` 的两处 `get_upload_url` 调用不再附带 `file_name`；`docs/03 §2.1` 的 `technical.source_filename` 来源改写为 `create_asset` 传入的 `source_filename`（未传时回退为对象 key 文件名），与 `asset_create.json`、`contracts/guides/ingest.md` 的字段约定统一。
+  3. 测试同步：`tests/helpers.py` 的 `upload_object` 不再接受 `file_name`；入库旅程测试通过 `create_asset.source_filename` 断言中文文件名写入 `technical.source_filename`；`test_mcp_contract.py` 断言 `get_upload_url` 传 `file_name` 返回 `INVALID_ARGUMENT`；新增 `tests/unit/test_storage_usage.py` 覆盖 usage 统计口径与时间过滤。
+- 原因：第三轮代码审查发现两处语义/契约偏差：每个资产入库即写带 `asset_id` 的 `ingest` 事件，使 `count_usage_by_asset` 把所有资产的使用次数至少记为 1，`usage` 特征（权重 0.03）基线失真，违背 docs/05 “无使用记录为 0”；`get_upload_url` 接受 `file_name` 但服务端完全未使用，与 docs/03 §2.1 的 `source_filename` 来源描述冲突。
+- 影响：`storage/usage.py`、`interfaces/mcp/tool_definitions.py`、`interfaces/cli_remote.py`、`docs/03 §2.1` 与相关测试；不改数据库结构、无需迁移，`/api/usage` 报告的入库/搜索/下载统计口径不变。

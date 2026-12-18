@@ -81,7 +81,7 @@ def test_failure_fix_and_retry_journey(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     with harness(home) as (_ctx, main, files):
         data = image_bytes()
-        issued = upload_object(files, main, "asset", "image/png", data, file_name="cat.png")
+        issued = upload_object(files, main, "asset", "image/png", data)
         invalid = {
             "asset_key": issued["object_key"],
             "media_type": "image",
@@ -103,8 +103,11 @@ def test_failure_fix_and_retry_journey(tmp_path: Path) -> None:
             "description": DEFAULT_DESCRIPTION,
             "tags": ["修正"],
             "file_hash": sha256_hex(data),
+            "source_filename": "cat.png",
         }
-        assert tool_ok(main, "create_asset", fixed)["duplicate"] is False
+        created = tool_ok(main, "create_asset", fixed)
+        assert created["duplicate"] is False
+        assert created["asset"]["technical"]["source_filename"] == "cat.png"
 
 
 def test_restart_recovery_assets_tokens_vocab_and_file_url(tmp_path: Path) -> None:

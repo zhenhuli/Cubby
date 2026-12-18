@@ -143,11 +143,8 @@ def upload_object(
     data: bytes,
     *,
     headers: dict[str, str] | None = None,
-    file_name: str | None = None,
 ) -> dict[str, Any]:
     arguments: dict[str, Any] = {"purpose": purpose, "mime": mime, "size_bytes": len(data)}
-    if file_name:
-        arguments["file_name"] = file_name
     issued = tool_ok(main_client, "get_upload_url", arguments, headers=headers)
     path = urlsplit(issued["upload_url"]).path
     response = file_client.put(path, content=data, headers={"Content-Type": mime})
@@ -248,9 +245,7 @@ def create_video(
     video_data = data if data is not None else b"\x00\x00\x00\x18ftypmp42" + b"\x01" * 32
     issued = upload_object(file_client, main_client, "asset", "video/mp4", video_data, headers=headers)
     preview = preview_bytes if preview_bytes is not None else image_bytes("JPEG")
-    preview_issued = upload_object(
-        file_client, main_client, "preview", "image/jpeg", preview, headers=headers, file_name="cover.jpg"
-    )
+    preview_issued = upload_object(file_client, main_client, "preview", "image/jpeg", preview, headers=headers)
     payload = video_create_payload(
         str(issued["object_key"]),
         str(preview_issued["object_key"]),

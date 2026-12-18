@@ -158,9 +158,7 @@ def test_worker_encodes_media_and_handles_updates_and_purge(tmp_path: Path) -> N
         ready = tool_ok(main, "get_asset", {"asset_id": image["asset_id"]})
         assert ready["vector_status"] == {"text": "ready", "image": "ready"}
 
-        new_preview = upload_object(
-            files, main, "preview", "image/jpeg", image_bytes("JPEG", color=(40, 60, 220)), file_name="cover2.jpg"
-        )
+        new_preview = upload_object(files, main, "preview", "image/jpeg", image_bytes("JPEG", color=(40, 60, 220)))
         changed = main.patch(f"/api/assets/{video['asset_id']}", json={"preview_key": new_preview["object_key"]}).json()
         assert changed["vector_status"] == {"text": "ready", "image": "pending"}
         assert ctx.services.vectors.wait_idle(5.0)
