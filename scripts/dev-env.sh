@@ -13,6 +13,5 @@ if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)';
 fi
 
 export PYTHONUTF8=1
-export CUBBY_HOME="$ROOT/dev-env"
-echo "正在启动开发环境 Cubby（CUBBY_HOME=dev-env，端口 8865/8866）。"
-exec python3 -m cubby_library serve --host 127.0.0.1 --port 8865 --file-port 8866 "$@"
+echo "正在启动开发环境 Cubby（数据目录 dev-env，端口 8865/8866）。"
+exec python3 -m cubby_library serve --home "$ROOT/dev-env" --host 127.0.0.1 --port 8865 --file-port 8866 "$@"

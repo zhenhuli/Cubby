@@ -61,31 +61,29 @@ def test_browser_url_scheduling_and_open_browser_guard(monkeypatch: pytest.Monke
     assert result is None and captured == ["http://127.0.0.1:8765/"]
 
 
-def test_launchers_and_dev_scripts_exist_and_are_cross_platform() -> None:
-    local_cmd = (ROOT / "launchers" / "start-local.cmd").read_text(encoding="utf-8")
-    lan_cmd = (ROOT / "launchers" / "start-lan.cmd").read_text(encoding="utf-8")
-    local_sh = (ROOT / "launchers" / "start-local.command").read_text(encoding="utf-8")
-    lan_sh = (ROOT / "launchers" / "start-lan.command").read_text(encoding="utf-8")
+def test_dev_scripts_are_cross_platform_and_use_explicit_home() -> None:
     dev_cmd = (ROOT / "scripts" / "dev-env.cmd").read_text(encoding="utf-8")
     dev_sh = (ROOT / "scripts" / "dev-env.sh").read_text(encoding="utf-8")
-    for content in (local_cmd, lan_cmd, local_sh, lan_sh):
-        assert "Python 3.11" in content
-        assert "python -m cubby_library serve" in content or "python3 -m cubby_library serve" in content
-    assert "--host 127.0.0.1 --port 8765 --file-port 8766" in local_cmd
-    assert "--host 0.0.0.0 --port 8765 --file-port 8766" in lan_cmd
-    assert "--host 127.0.0.1 --port 8765 --file-port 8766" in local_sh
-    assert "--host 0.0.0.0 --port 8765 --file-port 8766" in lan_sh
+    assert not (ROOT / "launchers").exists()
     for content in (dev_cmd, dev_sh):
-        assert "CUBBY_HOME" in content and "8865" in content and "8866" in content and "dev-env" in content
-    assert local_sh.startswith("#!/usr/bin/env bash") and lan_sh.startswith("#!/usr/bin/env bash")
+        assert "CUBBY_HOME" not in content
+        assert "--home" in content and "8865" in content and "8866" in content and "dev-env" in content
+    assert '--home "%~dp0..\\dev-env"' in dev_cmd
+    assert '--home "$ROOT/dev-env"' in dev_sh
     assert dev_sh.startswith("#!/usr/bin/env bash")
 
 
+def test_release_workflow_builds_wheel_and_source_zip() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "tags:" in workflow and '"v*"' in workflow
+    assert "python -m build --wheel" in workflow
+    assert "git archive --format=zip" in workflow and "Cubby-${VERSION}.zip" in workflow
+    assert "gh release create" in workflow and "cubby_library-${VERSION}-py3-none-any.whl" in workflow
+    assert "contents: write" in workflow
+
+
 def test_windows_batch_scripts_use_crlf_without_bom() -> None:
-    cmd_files = [
-        *sorted((ROOT / "launchers").glob("*.cmd")),
-        *sorted((ROOT / "scripts").glob("*.cmd")),
-    ]
+    cmd_files = sorted((ROOT / "scripts").glob("*.cmd"))
     assert cmd_files
     for path in cmd_files:
         data = path.read_bytes()

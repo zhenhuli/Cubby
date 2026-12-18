@@ -150,14 +150,14 @@ def _payload_from_content(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _resolve_server(args: Any) -> tuple[str, str | None]:
+    explicit = getattr(args, "server", None)
+    if explicit:
+        return str(explicit), getattr(args, "token", None)
     home = resolve_home(getattr(args, "home", None))
     try:
         config = load_config(home)
     except CubbyError:
         config = None
-    explicit = getattr(args, "server", None)
-    if explicit:
-        return str(explicit), getattr(args, "token", None)
     port = config.server.port if config is not None else 8765
     return f"http://127.0.0.1:{port}", getattr(args, "token", None)
 

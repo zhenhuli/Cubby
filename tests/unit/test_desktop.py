@@ -490,16 +490,21 @@ def test_cli_desktop_dispatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert (args.home, args.host, args.port, args.file_port) == (str(tmp_path), "0.0.0.0", 9333, 9334)
 
 
-def test_desktop_launchers_exist_and_hide_console() -> None:
-    vbs = (ROOT / "launchers" / "Cubby.vbs").read_text(encoding="utf-8")
-    ps1_raw = (ROOT / "launchers" / "desktop-launcher.ps1").read_bytes()
-    assert ps1_raw.startswith(b"\xef\xbb\xbf")
-    ps1 = ps1_raw.decode("utf-8-sig")
-    plist = (ROOT / "launchers" / "Cubby.app" / "Contents" / "Info.plist").read_text(encoding="utf-8")
-    mac_bin = (ROOT / "launchers" / "Cubby.app" / "Contents" / "MacOS" / "Cubby").read_text(encoding="utf-8")
-    assert "desktop-launcher.ps1" in vbs and "shell.Run cmd, 0, False" in vbs
-    assert "python.exe" in ps1 and "pythonw.exe" in ps1 and "Python 3.11" in ps1
-    assert "'cubby_library', 'desktop'" in ps1
-    assert "<string>Cubby</string>" in plist and "CFBundleExecutable" in plist
-    assert mac_bin.startswith("#!/bin/bash")
-    assert "python3 -m cubby_library desktop" in mac_bin and "Python 3.11" in mac_bin
+def test_run_desktop_reports_home_resolution_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    messages: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(
+        desktop, "show_message", lambda title, message, error=False: messages.append((title, message, error))
+    )
+
+    def _missing(raw: Any) -> Path:
+        raise CubbyError("CONFIG_ERROR", "尚未设置 Cubby 数据目录", hint="先询问用户后执行 cubby home set <目录>")
+
+    monkeypatch.setattr(desktop, "resolve_home", _missing)
+    args = argparse.Namespace(home=None, host=None, port=None, file_port=None)
+    assert desktop.run_desktop(args) == 1
+    assert "启动失败" in messages[0][1] and "cubby home set" in messages[0][1]
+    assert messages[0][2] is True
+
+
+def test_launchers_directory_removed() -> None:
+    assert not (ROOT / "launchers").exists()

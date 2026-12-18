@@ -432,3 +432,13 @@
   3. 补充单元测试检查全部 `.cmd` 脚本为 UTF-8 无 BOM、使用 CRLF 且无裸 LF，并校验 `.gitattributes` 规则存在。
 - 原因：Windows 双击启动脚本时，LF 换行的 UTF-8 批处理在 `cmd.exe` 中解析错位，中文提示被拆成 `'柊鍙屽嚮鏈剼鏈€?'` 等乱码命令并报“不是内部或外部命令”；用安全副本在 936 代码页复现，转为 CRLF 后输出与执行均正常。
 - 影响：仅修正 Windows 批处理脚本换行与仓库检出规则，macOS `.command` 脚本、服务行为和接口不变。
+
+## D-056 数据目录显式设置与持久化、正式/开发安装分离并移除 launchers
+- 日期：2026-12-18
+- 决策：
+  1. 废弃 `CUBBY_HOME` 环境变量与“运行根默认程序/安装包同级”的隐式默认；数据目录（下含 `data/ config/ logs/ models/`）必须显式指定：优先级为单次 `--home <目录>` > `cubby home set <目录>` 持久保存的目录。均未设置、指针文件损坏、已保存目录不存在/不是目录/不可写时统一报 `CONFIG_ERROR` 并给出中文引导，不自动回退到程序目录、`site-packages`、当前目录、C 盘默认位置或猜测盘符。取代 D-033 中 `CUBBY_HOME` 与默认同级目录约定（D-033 其余目录结构与模块边界不变）。
+  2. 新增 `cubby home set <目录>`：校验/创建数据目录及四个子目录并校验可写，原子写入仅含路径字符串的指针文件（Windows `%APPDATA%\Cubby\home.json`、macOS `~/Library/Application Support/Cubby/home.json`、Linux `~/.config/cubby/home.json`）；新增 `cubby home show [--home <目录>] [--json]` 查看生效目录、来源与配置文件。升级/重装 wheel 不改指针并自动沿用旧目录；`--home` 只覆盖本次不修改保存值；面向 Agent 的报错提示先询问用户数据目录再执行 `home set`。
+  3. 安装与发布分离为两条线：正式使用从 GitHub Release 安装 wheel（`cubby_library-<版本>-py3-none-any.whl`，升级用 `pip install --upgrade` 自动沿用保存目录）；开发模式使用完整源码 zip（`Cubby-<版本>.zip`，与仓库跟踪文件一致，含 docs/tests/scripts，不含 `.git`、模型与运行数据）或 git clone，开发依赖用 `pip install -e ".[dev]"`。源码 zip 也可 `pip install .` 安装后删除源码。新增 `.github/workflows/release.yml`：`v*` 标签（或手动指定 tag）触发，校验标签与 `pyproject.toml` 版本一致，`python -m build --wheel` + `git archive --format=zip` 生成两类附件并校验关键文件后用 `gh release create/upload` 发布。
+  4. 开发环境脚本 `scripts/dev-env.cmd` / `dev-env.sh` 改为显式传 `--home <repo>/dev-env`（端口固定 `8865/8866`），不再设置 `CUBBY_HOME`，不读写正式环境保存目录。删除 `launchers/` 全部双击/启动脚本（取代 D-041 第 3 条、D-047 第 3 条中的 launchers 部分及 D-034 中结合 launchers 的安装/启动约定）；桌面模式入口保留 `cubby desktop`，命令行保留 `cubby serve`。
+- 原因：原先 `runtime.py` 以包所在位置推导默认数据目录，wheel 安装后包位于 `site-packages`，导致数据目录与程序安装位置耦合且会落到 C 盘；用户不接受 C 盘默认或自动猜盘符，要求数据目录独立于安装/升级并由用户明确指定一次。正式 wheel 与开发完整源码包职责不同；launchers 与精简安装方向冲突。
+- 影响：`runtime.py`、CLI `home set/show`、`desktop.py`、远程 CLI `_resolve_server`（显式 `--server` 不依赖本地数据目录）、`scripts/dev-env.*`、README、`docs/01/03/04/05/07/08`、`docs/release-notes-v0.1.0.md`、相关测试同步更新；仓库不再包含 `launchers/`；CI 以 tag 生成 `Cubby-<版本>.zip` 与 wheel 两类 Release 附件。

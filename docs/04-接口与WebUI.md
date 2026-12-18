@@ -86,11 +86,13 @@
 
 ## 3. CLI `cubby`
 
-安装后命令入口为 `cubby`（`python -m cubby_library` 等价）。所有命令支持 `--home <path>`（覆盖 `CUBBY_HOME`，默认程序/安装包同级）；除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
+安装后命令入口为 `cubby`（`python -m cubby_library` 等价）。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
 
 | 命令 | 作用与行为 |
 | --- | --- |
-| `cubby serve` | 启动服务（等价双击启动脚本的核心）：参数 `--host/--port/--file-port/--no-browser`；未指定时读 `config/cubby.json` 与环境变量；启动后打印本机/局域网地址与文件通道状态 |
+| `cubby home set <目录>` | 校验并创建数据目录及 `data/ config/ logs/ models/`，原子写入目录指针（仅路径字符串）；用户未指定前不设默认目录 |
+| `cubby home show [--home <目录>] [--json]` | 显示当前生效数据目录、来源（`--home` 或已保存）与配置文件位置；未设置时退出码非 0 并提示先执行 `cubby home set <目录>`；已保存目录损坏/不存在/不可写时明确报错不 fallback |
+| `cubby serve` | 启动服务：参数 `--home/--host/--port/--file-port/--no-browser`；未指定时读 `config/cubby.json` 与环境变量；启动后打印本机/局域网地址与文件通道状态 |
 | `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
 | `cubby models pull [text\|image\|all] [--from <本地目录>]` | 拉取文本/图像 ONNX 模型：在线下载或从本地齐备目录拷贝；先落临时目录、校验必需文件与 ONNX 可加载后再原子移入 `models/<name>/`；失败不改动已有模型 |
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |

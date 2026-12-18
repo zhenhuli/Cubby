@@ -30,8 +30,8 @@ def _writable_check(home: Any) -> dict[str, str]:
         except OSError as exc:
             failed.append(f"{label}: {exc.strerror or exc}")
     if failed:
-        return _check("运行根可写性", "FAIL", "；".join(failed))
-    return _check("运行根可写性", "PASS", f"{home} 下 data/、config/ 均可写")
+        return _check("数据目录可写性", "FAIL", "；".join(failed))
+    return _check("数据目录可写性", "PASS", f"{home} 下 data/、config/ 均可写")
 
 
 def _port_free(host: str, port: int) -> tuple[bool, str]:
@@ -113,7 +113,7 @@ def _collect_checks(home: Any) -> list[dict[str, str]]:
     try:
         ensure_home(home)
     except CubbyError as exc:
-        checks.append(_check("运行根可写性", "FAIL", exc.message))
+        checks.append(_check("数据目录可写性", "FAIL", exc.message))
     else:
         checks.append(_writable_check(home))
     config: Config | None = None

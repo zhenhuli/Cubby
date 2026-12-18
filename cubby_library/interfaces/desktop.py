@@ -323,9 +323,9 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
 def run_desktop(args: argparse.Namespace) -> int:
     """`cubby desktop`：桌面应用模式入口，关闭应用窗口即停止本机服务。"""
     _ensure_standard_streams()
-    home = resolve_home(args.home)
-    ensure_home(home)
     try:
+        home = resolve_home(args.home)
+        ensure_home(home)
         config = load_config(home)
         effective = cli.apply_cli_overrides(config, _serve_args(args))
     except CubbyError as exc:

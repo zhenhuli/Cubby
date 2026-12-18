@@ -1,4 +1,4 @@
-"""Cubby 命令行入口：serve / upload / download / doctor / models pull（docs/04 §3）。"""
+"""Cubby 命令行入口：serve / desktop / home / upload / download / doctor / models pull（docs/04 §3）。"""
 
 from __future__ import annotations
 
@@ -17,12 +17,16 @@ from starlette.applications import Starlette
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.cli_doctor import run_doctor
+from cubby_library.interfaces.cli_home import run_home_set, run_home_show
 from cubby_library.interfaces.cli_models import run_models_pull
 from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
 from cubby_library.runtime import ensure_home, resolve_home
+
+_HOME_HELP = "数据目录（默认使用 cubby home set 保存的目录；未设置则报错）"
+_LOCAL_HOME_HELP = "数据目录（默认使用 cubby home set 保存的目录，用于读取本地配置）"
 
 
 class FileServerHandle:
@@ -42,23 +46,34 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cubby", description="Cubby：本机 / 局域网小型全能素材库")
     subparsers = parser.add_subparsers(dest="command", required=True)
     serve = subparsers.add_parser("serve", help="启动 Cubby 服务")
-    serve.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    serve.add_argument("--home", default=None, help=_HOME_HELP)
     serve.add_argument("--host", default=None, help="监听地址（默认读取配置）")
     serve.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
     serve.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
     serve.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     desktop = subparsers.add_parser("desktop", help="桌面应用模式：打开应用窗口，关闭窗口即停止服务")
-    desktop.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    desktop.add_argument("--home", default=None, help=_HOME_HELP)
     desktop.add_argument("--host", default=None, help="监听地址（默认读取配置）")
     desktop.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
     desktop.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
+    _add_home_parser(subparsers)
     _add_upload_parser(subparsers)
     _add_download_parser(subparsers)
     doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
-    doctor.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    doctor.add_argument("--home", default=None, help=_HOME_HELP)
     doctor.add_argument("--json", action="store_true", help="输出 JSON 自检结果")
     _add_models_parser(subparsers)
     return parser
+
+
+def _add_home_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    home = subparsers.add_parser("home", help="数据目录管理")
+    home_sub = home.add_subparsers(dest="home_command", required=True)
+    set_parser = home_sub.add_parser("set", help="设置并持久保存数据目录")
+    set_parser.add_argument("path", help="数据目录路径（请先询问用户希望保存在哪里）")
+    show_parser = home_sub.add_parser("show", help="显示当前生效的数据目录")
+    show_parser.add_argument("--home", default=None, help="临时查看指定数据目录，不修改已保存设置")
+    show_parser.add_argument("--json", action="store_true", help="输出 JSON")
 
 
 def _add_models_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -67,7 +82,7 @@ def _add_models_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentP
     pull = models_sub.add_parser("pull", help="拉取文本/图像 ONNX 模型")
     pull.add_argument("target", nargs="?", choices=["text", "image", "all"], default="all")
     pull.add_argument("--from", dest="from_dir", default=None, help="从本地齐备模型目录复制")
-    pull.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    pull.add_argument("--home", default=None, help=_HOME_HELP)
 
 
 def _add_upload_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -90,7 +105,7 @@ def _add_upload_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentP
     upload.add_argument("--json", action="store_true", help="输出原始 JSON 响应")
     upload.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
     upload.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
-    upload.add_argument("--home", default=None, help="运行根目录（读取默认配置）")
+    upload.add_argument("--home", default=None, help=_LOCAL_HOME_HELP)
 
 
 def _add_download_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -102,7 +117,7 @@ def _add_download_parser(subparsers: argparse._SubParsersAction[argparse.Argumen
     download.add_argument("--json", action="store_true", help="输出 JSON 响应")
     download.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
     download.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
-    download.add_argument("--home", default=None, help="运行根目录（读取默认配置）")
+    download.add_argument("--home", default=None, help=_LOCAL_HOME_HELP)
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
@@ -231,6 +246,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             from cubby_library.interfaces.desktop import run_desktop
 
             return run_desktop(args)
+        if args.command == "home":
+            return run_home_set(args) if args.home_command == "set" else run_home_show(args)
         if args.command == "upload":
             return run_upload(args)
         if args.command == "download":

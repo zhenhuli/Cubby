@@ -15,8 +15,7 @@ if errorlevel 1 (
   exit /b 1
 )
 set PYTHONUTF8=1
-set CUBBY_HOME=%~dp0..\dev-env
-echo 正在启动开发环境 Cubby（CUBBY_HOME=dev-env，端口 8865/8866）。
-python -m cubby_library serve --host 127.0.0.1 --port 8865 --file-port 8866 %*
+echo 正在启动开发环境 Cubby（数据目录 dev-env，端口 8865/8866）。
+python -m cubby_library serve --home "%~dp0..\dev-env" --host 127.0.0.1 --port 8865 --file-port 8866 %*
 if errorlevel 1 pause
 endlocal

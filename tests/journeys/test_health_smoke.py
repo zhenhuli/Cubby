@@ -32,13 +32,15 @@ def test_minimal_health_journey(tmp_path: Path) -> None:
     file_port = _free_port()
     home = tmp_path / "home"
     env = os.environ.copy()
-    env["CUBBY_HOME"] = str(home)
+    env.pop("CUBBY_HOME", None)
     proc = subprocess.Popen(
         [
             sys.executable,
             "-m",
             "cubby_library",
             "serve",
+            "--home",
+            str(home),
             "--host",
             "127.0.0.1",
             "--port",
