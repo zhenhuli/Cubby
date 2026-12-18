@@ -248,12 +248,6 @@ class GovernanceService:
             record_audit(conn, actor=principal.actor, action="vocabulary.update", detail=detail)
         return data
 
-    def record_server_mode(self, principal: Principal, mode: str, host: str) -> None:
-        """记录服务模式切换审计（仅主机主人可触发）。"""
-        require_host(principal)
-        with self._connection() as conn, transaction(conn):
-            record_audit(conn, actor=principal.actor, action="server.mode", detail={"mode": mode, "host": host})
-
     def tags(self) -> dict[str, Any]:
         with self._connection() as conn:
             items = self._all_tags(conn)

@@ -1,6 +1,6 @@
 # Cubby
 
-> 状态：阶段 6 Windows 与 macOS 发布候选验收均通过（2026-12-18，含 Windows 清理环境 wheel 安装与打包修复、macOS 实机全流程验收），并新增轻量 Agent 安装套件、Agent 启停与模式切换，详见发布说明与决策记录。  
+> 状态：阶段 6 Windows 与 macOS 发布候选验收均通过（2026-12-18，含 Windows 清理环境 wheel 安装与打包修复、macOS 实机全流程验收），详见发布说明。  
 > 更新：2026-12-18
 
 Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能素材库：以 Agent（MCP）为主要入口，库端专注严格入库校验、存储、向量计算与检索；程序与运行数据同目录（`CUBBY_HOME`），支持 Windows 与 macOS。
@@ -11,23 +11,17 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 
 ### 1. 安装
 
-- **交给 Agent 安装（推荐）**：取 `Cubby-<版本>-agent-kit.zip`（仓库根执行 `python scripts/build_agent_kit.py` 可在 `dist/` 生成），解压后让 Agent 按包内 `AGENT-INSTALL.md` 操作：
-  - 先检测：`python install.py --check --json`（检查 Python 3.11+、wheel、安装目录与快捷方式目标；Python 版本不足时输出安装提示并以非 0 退出，Agent 据此先装 Python）；
-  - 再安装：`python install.py --json [--pull-models] [--start]`（可加 `--index-url <镜像>`）。脚本在每用户安装根（Windows `%LOCALAPPDATA%\Cubby`，macOS `~/Library/Application Support/Cubby`）创建虚拟环境、用 pip 安装依赖（默认源失败自动回退清华镜像）、生成启动器并创建桌面与开始菜单 `Cubby` 快捷方式；`--pull-models` 拉取 ONNX 模型、`--start` 安装后启动；`--no-shortcuts` 不创建快捷方式。重复执行安全。
 - 环境要求：Python 3.11+（Windows 安装时勾选 Add python.exe to PATH；macOS 可用 `brew install python` 或从 python.org 安装）。
-- 手工安装（已有 Python 3.11+）：在仓库根执行 `pip install .`（网络慢时可使用 PyPI 国内镜像：`pip install -i https://pypi.tuna.tsinghua.edu.cn/simple .`）。
+- 安装依赖：在仓库根执行 `pip install .`（网络慢时可使用 PyPI 国内镜像：`pip install -i https://pypi.tuna.tsinghua.edu.cn/simple .`）。
 - 运行 `cubby doctor` 自检 Python、依赖、目录写权限、配置、端口与模型/向量运行时；缺模型或缺 `onnxruntime` 只显示 WARN 与补齐命令，不阻塞启动。
 - 仓库与发布物不包含模型权重、虚拟环境与运行数据；首次运行自动创建 `data/ config/ logs/ models/`，不覆盖已有配置。
 
 ### 2. 启动与停止
 
-- **Agent 控制启停（推荐）**：
-  - `cubby start [--mode local|lan] [--port <n>] [--file-port <n>] [--timeout <秒>] [--json]`：后台（分离进程）启动桌面窗口服务并等待 `/health` 就绪；`--mode` 先写入配置再启动。已运行同模式只输出状态，指定不同模式则原地切换。
-  - `cubby status [--json]` 查看运行状态、模式与访问地址；`cubby stop` 优雅停止服务并等待端口释放；`cubby restart [--mode local|lan]` 重启；`cubby mode local|lan` 运行中原地重启并切换模式（WebUI 窗口保持打开），未运行只写配置、下次启动生效。实例状态记录在 `<运行根>/data/instance.json`。
-- 桌面应用模式（推荐给人）：安装套件创建的桌面/开始菜单 `Cubby` 快捷方式，或源码仓库的 `launchers/Cubby.vbs`（Windows）/ `launchers/Cubby.app`（macOS），等价命令行 `cubby desktop`。不出现控制台黑窗；启动后出现独立的 Cubby 应用窗口（本机 Edge/Chrome 应用窗口模式），**关闭窗口即停止服务**（窗口在=服务在），最小化到任务栏时服务继续运行；已有 Cubby 在本机运行时再次双击只提示不重复启动。
-  - 窗口只在主人机本机弹出并固定访问 `http://127.0.0.1:8765/`（主人免登录）；服务是否对局域网开放由配置 `server.host`（或 `--host`、`cubby mode`、WebUI“服务设置”页）决定，设为 `0.0.0.0` 后局域网同事照旧通过 `http://<主机IP>:8765/`（令牌登录）与 `/mcp` 访问。
+- 桌面应用模式（推荐）：Windows 双击 `launchers/Cubby.vbs`，macOS 双击 `launchers/Cubby.app`（等价命令行 `cubby desktop`）。不出现控制台黑窗；启动后出现独立的 Cubby 应用窗口（本机 Edge/Chrome 应用窗口模式），关闭窗口即停止服务，最小化到任务栏时服务继续运行；已有 Cubby 在本机运行时再次双击只提示不重复启动。
+  - 窗口只在主人机本机弹出并固定访问 `http://127.0.0.1:8765/`（主人免登录）；服务是否对局域网开放由配置 `server.host`（或 `--host`）决定，设为 `0.0.0.0` 后局域网同事照旧通过 `http://<主机IP>:8765/`（令牌登录）与 `/mcp` 访问。
 - 命令行：`cubby serve`（或 `python -m cubby_library serve`），前台运行，`Ctrl+C` 优雅停止；默认主服务 `8765`、文件通道 `8766`，参数 `--host/--port/--file-port/--home/--no-browser` 可覆盖配置，优先级 CLI > `CUBBY_*` 环境变量 > `config/cubby.json` > 默认值。启动后默认自动打开本机浏览器（`--no-browser` 可关闭）。
-- 双击/命令行启动脚本（两平台各一套，适用于源码仓库）：
+- 双击/命令行启动脚本（两平台各一套）：
   - 本机模式：`launchers/start-local.cmd`（Windows）或 `launchers/start-local.command`（macOS），绑定 `127.0.0.1`，默认端口 `8765/8766`，本机主人免登录；
   - 局域网模式：`launchers/start-lan.cmd` / `launchers/start-lan.command`，绑定 `0.0.0.0`，启动时打印本机与局域网访问地址并自动打开本机浏览器；
   - 关闭脚本窗口或按 `Ctrl+C` 即停止；脚本会检查 Python 版本并给出中文安装/升级提示。
@@ -42,8 +36,8 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 ## Web UI
 
 - 本机回环访问 `http://127.0.0.1:8765/` 自动为主人模式，免登录；局域网访问先显示登录页，输入主机在“令牌管理”页创建的访问令牌登录。
-- 页面：素材库（搜索/过滤/排序/分页/网格列表/卡片）、素材详情（媒体预览、原文件与代理切换、字段展示、编辑校验错误逐字段展示、归档/恢复、归档后主机输入 `asset_id` 二次确认彻底删除）、健康度（总览/模型与向量/完整性/标签，主机可重算向量）、词表（仅主人，分组标签/别名/禁用词编辑）、审计与用量（仅主人，审计按动作与日期筛选）、令牌管理（仅主人，创建/改名/改权限/启停/重置/删除，一键复制 MCP 配置）、服务设置（仅主人，查看当前运行模式与本机/MCP/局域网地址并一键复制，切换仅本机/局域网模式并等待服务原地重启；不提供关闭服务按钮，关闭 WebUI 窗口即停止服务）。
-- 权限可见性：只读令牌不显示写操作按钮；读写令牌仅可编辑归属为自身的资产；词表编辑、审计、用量、令牌管理、服务设置与重算向量仅主人可用（主机页面与后端双重校验）。
+- 页面：素材库（搜索/过滤/排序/分页/网格列表/卡片）、素材详情（媒体预览、原文件与代理切换、字段展示、编辑校验错误逐字段展示、归档/恢复、归档后主机输入 `asset_id` 二次确认彻底删除）、健康度（总览/模型与向量/完整性/标签，主机可重算向量）、词表（仅主人，分组标签/别名/禁用词编辑）、审计与用量（仅主人，审计按动作与日期筛选）、令牌管理（仅主人，创建/改名/改权限/启停/重置/删除，一键复制 MCP 配置）。
+- 权限可见性：只读令牌不显示写操作按钮；读写令牌仅可编辑归属为自身的资产；词表编辑、审计、用量、令牌管理与重算向量仅主人可用（主机页面与后端双重校验）。
 - 单文件页面无外部脚本/字体/CDN，响应头携带基于随机 nonce 的 CSP；令牌明文仅主机令牌页可见，不写日志。
 
 ## 接入 MCP 与 CLI
@@ -55,7 +49,7 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
   - `cubby upload <文件> --caption "一句话标题" --description "描述（20–4000 字）" --tags 标签1,标签2 [--media-type image|video|audio --preview 封面.jpg --category clip|raw|bgm|voice|sfx --duration 秒 --width 像素 --height 像素 --proxy 代理.mp4 --json]`
   - `cubby download <asset_id> [-o 目标路径] [--variant original|preview|proxy] [--force]`
   - 远程调用追加 `--server http://<主机>:8765 --token <令牌>`。
-- 当前已具备：配置加载、契约 Schema 与 `contracts/guides/`、SQLite 迁移与备份、对象存储、严格字段校验、多令牌与 Cookie 会话鉴权、8766 签名上传/下载文件通道、资产服务（入库/强制去重/修改/归档/恢复/彻底删除、FTS5 trigram 全文检索与四路向量检索）、本地 ONNX 模型拉取与校验、后台单线程向量 worker 与内存向量缓存、REST `/api/*`、MCP `/mcp`、单文件 Web UI、桌面应用模式（`cubby desktop` 与无黑窗启动器）、轻量 Agent 安装套件（`packaging/install.py`、`scripts/build_agent_kit.py`）、Agent 启停与模式切换（`cubby start/stop/status/restart/mode` 与回环服务控制 REST）、两平台启动脚本与开发环境脚本。
+- 当前已具备：配置加载、契约 Schema 与 `contracts/guides/`、SQLite 迁移与备份、对象存储、严格字段校验、多令牌与 Cookie 会话鉴权、8766 签名上传/下载文件通道、资产服务（入库/强制去重/修改/归档/恢复/彻底删除、FTS5 trigram 全文检索与四路向量检索）、本地 ONNX 模型拉取与校验、后台单线程向量 worker 与内存向量缓存、REST `/api/*`、MCP `/mcp`、单文件 Web UI、桌面应用模式（`cubby desktop` 与无黑窗启动器）、两平台启动脚本与开发环境脚本。
 
 ## 评测与性能基准
 

@@ -70,9 +70,6 @@ def test_desktop_real_lifecycle_and_single_instance(monkeypatch: pytest.MonkeyPa
     messages: list[tuple[str, str, bool]] = []
 
     class _BlockingProc:
-        def poll(self) -> int | None:
-            return 0 if released.is_set() else None
-
         def wait(self) -> int:
             entered.set()
             assert released.wait(timeout=20)
@@ -85,14 +82,13 @@ def test_desktop_real_lifecycle_and_single_instance(monkeypatch: pytest.MonkeyPa
         launched.update(browser=browser, url=url, profile_dir=profile_dir)
         return _BlockingProc()
 
-    def _fake_watcher(proc: Any, existing: set[int], platform_name: str | None = None) -> desktop._ProcessWatcher:
-        entered.set()
-        return desktop._ProcessWatcher(proc)
+    def _fake_wait(proc: Any, existing: set[int]) -> None:
+        proc.wait()
 
     monkeypatch.setattr(desktop, "find_browser", lambda: Path("/fake/browser"))
     monkeypatch.setattr(desktop, "launch_browser", _fake_launch)
     monkeypatch.setattr(desktop, "snapshot_windows", lambda: set())
-    monkeypatch.setattr(desktop, "open_browser_watcher", _fake_watcher)
+    monkeypatch.setattr(desktop, "wait_browser_window", _fake_wait)
     monkeypatch.setattr(
         desktop, "show_message", lambda title, message, error=False: messages.append((title, message, error))
     )

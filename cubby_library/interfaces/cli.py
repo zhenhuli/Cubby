@@ -1,23 +1,40 @@
-"""Cubby 命令行入口：serve / desktop / start / stop / status / restart / mode / upload / download / doctor / models。"""
+"""Cubby 命令行入口：serve / upload / download / doctor / models pull（docs/04 §3）。"""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import socket
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Sequence
 
+import uvicorn
+from starlette.applications import Starlette
+
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
-from cubby_library.interfaces import cli_control
 from cubby_library.interfaces.cli_doctor import run_doctor
 from cubby_library.interfaces.cli_models import run_models_pull
 from cubby_library.interfaces.cli_remote import run_download, run_upload
-from cubby_library.interfaces.server_control import lan_ipv4_addresses
-from cubby_library.interfaces.server_runtime import run_foreground
+from cubby_library.interfaces.context import build_context
+from cubby_library.interfaces.file_channel import create_file_app
+from cubby_library.interfaces.rest.app import create_app
 from cubby_library.runtime import ensure_home, resolve_home
+
+
+class FileServerHandle:
+    """后台文件通道服务器句柄，支持优雅停止。"""
+
+    def __init__(self, server: uvicorn.Server, thread: threading.Thread) -> None:
+        self._server = server
+        self._thread = thread
+
+    def stop(self) -> None:
+        self._server.should_exit = True
+        self._thread.join(timeout=5)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,7 +52,6 @@ def build_parser() -> argparse.ArgumentParser:
     desktop.add_argument("--host", default=None, help="监听地址（默认读取配置）")
     desktop.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
     desktop.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
-    _add_control_parsers(subparsers)
     _add_upload_parser(subparsers)
     _add_download_parser(subparsers)
     doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
@@ -43,38 +59,6 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--json", action="store_true", help="输出 JSON 自检结果")
     _add_models_parser(subparsers)
     return parser
-
-
-def _add_control_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """注册 Agent 启停与服务模式切换子命令（docs/04 §3）。"""
-    start = subparsers.add_parser("start", help="后台启动桌面窗口服务并等待就绪")
-    start.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
-    start.add_argument(
-        "--mode", choices=["local", "lan"], default=None, help="启动前设置模式：local 仅本机 / lan 局域网"
-    )
-    start.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
-    start.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
-    start.add_argument("--timeout", type=float, default=30.0, help="等待服务就绪的秒数")
-    start.add_argument("--json", action="store_true", help="输出 JSON")
-    stop = subparsers.add_parser("stop", help="优雅停止正在运行的 Cubby 服务")
-    stop.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
-    stop.add_argument("--timeout", type=float, default=15.0, help="等待服务停止的秒数")
-    stop.add_argument("--json", action="store_true", help="输出 JSON")
-    status = subparsers.add_parser("status", help="查看 Cubby 服务运行状态")
-    status.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
-    status.add_argument("--json", action="store_true", help="输出 JSON")
-    restart = subparsers.add_parser("restart", help="重启 Cubby 服务（可同时切换模式）")
-    restart.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
-    restart.add_argument("--mode", choices=["local", "lan"], default=None, help="重启后模式：local 仅本机 / lan 局域网")
-    restart.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
-    restart.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
-    restart.add_argument("--timeout", type=float, default=30.0, help="等待服务就绪的秒数")
-    restart.add_argument("--json", action="store_true", help="输出 JSON")
-    mode = subparsers.add_parser("mode", help="切换本机/局域网模式（运行中则原地重启，窗口保持打开）")
-    mode.add_argument("target_mode", choices=["local", "lan"], help="local 仅本机 / lan 局域网")
-    mode.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
-    mode.add_argument("--timeout", type=float, default=15.0, help="等待模式切换生效的秒数")
-    mode.add_argument("--json", action="store_true", help="输出 JSON")
 
 
 def _add_models_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -118,7 +102,7 @@ def _add_download_parser(subparsers: argparse._SubParsersAction[argparse.Argumen
     download.add_argument("--json", action="store_true", help="输出 JSON 响应")
     download.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
     download.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
-    download.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    download.add_argument("--home", default=None, help="运行根目录（读取默认配置）")
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
@@ -137,6 +121,26 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
     return dataclasses.replace(config, server=server)
 
 
+def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
+    """在后台线程启动文件通道（关闭访问日志，避免签名令牌进入日志）。"""
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False))
+    thread = threading.Thread(target=server.run, name="cubby-file-channel", daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not server.started and thread.is_alive():
+        time.sleep(0.02)
+    if not server.started:
+        server.should_exit = True
+        thread.join(timeout=1)
+        raise CubbyError("RUNTIME_UNAVAILABLE", "文件通道启动失败", hint="检查文件端口是否被占用")
+    return FileServerHandle(server, thread)
+
+
+def run_main_server(app: Starlette, host: str, port: int) -> None:
+    """在主线程运行主服务（便于接收 Ctrl+C 并优雅退出）。"""
+    uvicorn.run(app, host=host, port=port)
+
+
 def _browser_url(host: str, port: int) -> str:
     target = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
     if ":" in target and not target.startswith("["):
@@ -146,7 +150,16 @@ def _browser_url(host: str, port: int) -> str:
 
 def _lan_addresses() -> list[str]:
     """列出本机可用于局域网访问的 IPv4 地址（失败时返回空列表）。"""
-    return lan_ipv4_addresses()
+    addresses: list[str] = []
+    try:
+        _hostname, _aliases, ips = socket.gethostbyname_ex(socket.gethostname())
+    except OSError:
+        return addresses
+    for ip in ips:
+        if ip.startswith("127.") or ip.startswith("169.254.") or ip in addresses:
+            continue
+        addresses.append(ip)
+    return addresses
 
 
 def _schedule_browser(url: str, delay: float = 0.8) -> threading.Timer:
@@ -186,36 +199,25 @@ def run_serve(args: argparse.Namespace) -> int:
     ensure_home(home)
     config = load_config(home)
     effective = apply_cli_overrides(config, args)
-    opened: list[bool] = []
-
-    def _on_ready(current: Config) -> None:
-        _print_startup(current.server.host, current.server.port, current.server.file_port, current.server.public_host)
-        if not opened:
-            opened.append(True)
-            _maybe_open_browser(current)
-
-    return run_foreground(home, effective, on_ready=_on_ready)
-
-
-def _dispatch(args: argparse.Namespace) -> int:
-    """按子命令分发到对应处理函数。"""
-    handlers = {
-        "serve": run_serve,
-        "start": cli_control.run_start,
-        "stop": cli_control.run_stop,
-        "status": cli_control.run_status,
-        "restart": cli_control.run_restart,
-        "mode": cli_control.run_mode,
-        "upload": run_upload,
-        "download": run_download,
-        "doctor": run_doctor,
-        "models": run_models_pull,
-    }
-    if args.command == "desktop":
-        from cubby_library.interfaces.desktop import run_desktop
-
-        return run_desktop(args)
-    return handlers[args.command](args)
+    context = build_context(home, effective)
+    main_app = create_app(context=context)
+    file_app = create_file_app(context=context)
+    handle: FileServerHandle | None = None
+    try:
+        handle = start_file_server(file_app, effective.server.host, effective.server.file_port)
+        _print_startup(
+            effective.server.host,
+            effective.server.port,
+            effective.server.file_port,
+            effective.server.public_host,
+        )
+        _maybe_open_browser(effective)
+        run_main_server(main_app, effective.server.host, effective.server.port)
+    finally:
+        if handle is not None:
+            handle.stop()
+        context.close()
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -223,9 +225,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return _dispatch(args)
+        if args.command == "serve":
+            return run_serve(args)
+        if args.command == "desktop":
+            from cubby_library.interfaces.desktop import run_desktop
+
+            return run_desktop(args)
+        if args.command == "upload":
+            return run_upload(args)
+        if args.command == "download":
+            return run_download(args)
+        if args.command == "doctor":
+            return run_doctor(args)
+        if args.command == "models":
+            return run_models_pull(args)
     except CubbyError as exc:
         hint = f"（{exc.hint}）" if exc.hint else ""
-        label = "启动失败" if args.command in {"serve", "start", "restart"} else "错误"
+        label = "启动失败" if args.command == "serve" else "错误"
         print(f"{label}：{exc.message}{hint}", file=sys.stderr)
         return 1
+    return 1

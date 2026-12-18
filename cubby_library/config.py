@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 import os
 from collections.abc import Mapping
@@ -78,33 +77,6 @@ class Config:
 
 def default_config_data() -> dict[str, Any]:
     return copy.deepcopy(DEFAULT_CONFIG_DATA)
-
-
-# 服务模式与监听地址一一对应：local 仅本机回环，lan 对局域网开放（docs/03 §3、docs/08 §2.2）。
-SERVER_MODE_HOSTS: dict[str, str] = {"local": "127.0.0.1", "lan": "0.0.0.0"}
-
-
-def host_for_mode(mode: str) -> str:
-    """把服务模式（local / lan）换算为监听地址；未知模式返回 INVALID_ARGUMENT。"""
-    if mode not in SERVER_MODE_HOSTS:
-        raise CubbyError(
-            "INVALID_ARGUMENT",
-            "模式只能是 local 或 lan",
-            hint="使用 local（仅本机）或 lan（局域网）",
-            details={"errors": [field_error("mode", "enum", "模式只能是 local 或 lan", "使用 local 或 lan")]},
-        )
-    return SERVER_MODE_HOSTS[mode]
-
-
-def mode_for_host(host: str) -> str:
-    """按监听地址判定服务模式：0.0.0.0/:: 为局域网，其余视为仅本机。"""
-    return "lan" if host.strip().lower() in {"0.0.0.0", "::"} else "local"
-
-
-def config_with_mode(config: Config, mode: str) -> Config:
-    """返回仅替换 server.host 的配置副本（用于模式切换后的原地重启）。"""
-    host = host_for_mode(mode)
-    return dataclasses.replace(config, server=dataclasses.replace(config.server, host=host))
 
 
 def config_path(home: Path) -> Path:
@@ -243,18 +215,6 @@ def _build_config(data: dict[str, Any]) -> Config:
     )
 
 
-def _validate_merged(data: dict[str, Any]) -> Config:
-    """校验合并后的完整配置数据并转为 Config；失败统一抛 CONFIG_ERROR。"""
-    try:
-        validate_schema("config.json", data)
-    except CubbyError as exc:
-        raise CubbyError("CONFIG_ERROR", "配置字段不符合 Schema", hint=exc.hint, details=exc.details) from exc
-    errors = _semantic_errors(data)
-    if errors:
-        raise _config_error(errors)
-    return _build_config(data)
-
-
 def load_config(home: Path, env: Mapping[str, str] | None = None) -> Config:
     """加载有效配置；未知键/类型/范围错误统一抛 CONFIG_ERROR。"""
     data = default_config_data()
@@ -268,36 +228,11 @@ def load_config(home: Path, env: Mapping[str, str] | None = None) -> Config:
             ) from exc
         data = _merge_file_data(data, raw)
     data = _apply_env(data, os.environ if env is None else env)
-    return _validate_merged(data)
-
-
-def set_server_host(home: Path, host: str) -> Path:
-    """把 server.host 写入 config/cubby.json（保留其他已有覆盖项），校验合法后原子替换。"""
-    path = config_path(home)
-    data: dict[str, Any] = {}
-    if path.is_file():
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise _config_error(
-                [field_error("$", "invalid", "配置文件无法读取或不是合法 JSON", "修正 cubby.json")]
-            ) from exc
-        if not isinstance(raw, dict):
-            raise _config_error([field_error("$", "type", "配置文件顶层必须是对象", "使用 JSON 对象")])
-        data = raw
-    server = data.get("server")
-    if server is None:
-        server = {}
-        data["server"] = server
-    if not isinstance(server, dict):
-        raise _config_error([field_error("server", "type", "server 配置段必须是对象", "修正 server 段")])
-    server["host"] = host
-    _validate_merged(_merge_file_data(default_config_data(), data))
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError as exc:
-        raise CubbyError("STORAGE_ERROR", "写入配置失败", hint="检查 config/ 目录权限") from exc
-    return path
+        validate_schema("config.json", data)
+    except CubbyError as exc:
+        raise CubbyError("CONFIG_ERROR", "配置字段不符合 Schema", hint=exc.hint, details=exc.details) from exc
+    errors = _semantic_errors(data)
+    if errors:
+        raise _config_error(errors)
+    return _build_config(data)
