@@ -86,11 +86,12 @@
 
 ## 3. CLI `cubby`
 
-安装后命令入口为 `cubby`（`python -m cubby_library` 等价）。所有命令支持 `--home <path>`（覆盖 `CUBBY_HOME`，默认程序/安装包同级）；除 `serve` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
+安装后命令入口为 `cubby`（`python -m cubby_library` 等价）。所有命令支持 `--home <path>`（覆盖 `CUBBY_HOME`，默认程序/安装包同级）；除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
 
 | 命令 | 作用与行为 |
 | --- | --- |
 | `cubby serve` | 启动服务（等价双击启动脚本的核心）：参数 `--host/--port/--file-port/--no-browser`；未指定时读 `config/cubby.json` 与环境变量；启动后打印本机/局域网地址与文件通道状态 |
+| `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
 | `cubby models pull [text\|image\|all] [--from <本地目录>]` | 拉取文本/图像 ONNX 模型：在线下载或从本地齐备目录拷贝；先落临时目录、校验必需文件与 ONNX 可加载后再原子移入 `models/<name>/`；失败不改动已有模型 |
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |
 | `cubby upload <file>` | 上传并入库：自动识别/指定 `--media-type`，计算 sha256 先查重；无重复则申请 URL 上传原文件（及视频必传 `--preview <file>`、可选 `--proxy <file>`），最后提交 `create_asset`。元数据参数：`--caption`（必填）、`--description`（必填）、`--tags a,b`（必填）、`--extra-keywords a,b`、`--attributes k=v`（可重复）、`--category`、`--transcript-file <file>`、`--duration`/`--width`/`--height`（视频必传全部、音频必传 duration）、`--batch-id`（`owner` 由令牌名称自动写入，不接受手工指定）；输出入库结果摘要或 `--json` 原始响应 |

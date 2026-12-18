@@ -400,3 +400,13 @@
   7. 补充上述行为变化的单元/集成测试（校验、REST/MCP 解析、全文过滤先于截断、配置范围、大小写匹配、缓存竞态、解压炸弹）。
 - 原因：全面代码审查发现 1 项 P1（非有限数值可致资产持久化损坏并持续 500）与 5 项 P2/P3（全文过滤顺序违背契约、可调校验上限与 schema 冲突、大小写查询漏召回、缓存并发竞态、超大声明尺寸图片异常未映射）；均经复现确认后按最小改动修复。
 - 影响：非法 JSON 常量在接口层直接拒绝，规范化校验与存储序列化双重兜底；全文召回在硬过滤候选集内截断 Top K；`config.validation` 仅允许收紧，契约与 `docs/03` 边界不变、无需改写已确认章节；查询匹配对英文大小写不敏感；缓存失效与加载并发安全；无需前端与接口字段变化；本提交仅中文 commit，不 push。
+
+## D-053 桌面应用模式：--app 应用窗口 + 无黑窗启动器
+- 日期：2026-12-18
+- 决策：
+  1. 新增 `cubby desktop` 子命令（参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器）与 `cubby_library/interfaces/desktop.py` 桌面壳：后台线程启动主服务与文件通道，使用本机 Edge/Chrome 的应用窗口模式（`--app=http://127.0.0.1:<port>/`、独立 `--user-data-dir=<运行根>/data/desktop-profile`、`--no-first-run --no-default-browser-check --disable-background-mode --disable-features=msEdgeStartupBoost`）显示 Web UI；窗口关闭后优雅停止主服务与文件通道并关闭应用上下文，最小化到任务栏则服务继续运行（Windows 上 Edge 引导进程会提前退出，因此按启动前窗口快照之外新建的 `Chrome_WidgetWin_1`/标题 `Cubby` 窗口句柄跟踪关闭；macOS 等平台等待浏览器进程退出）。
+  2. 窗口只在主人机本机弹出并固定访问回环地址（主人免登录）；服务监听地址仍由 `server.host`/`--host` 决定，局域网用户继续通过 `http://<主机IP>:<port>/` 与 `/mcp` 访问（令牌规则不变）。同端口已有 Cubby 在运行时提示“已在运行”不重复启动；无可用浏览器或启动失败时用 Tk 消息框给出中文提示（无图形环境退回 stderr）。
+  3. 新增无黑窗桌面入口：Windows `launchers/Cubby.vbs`（隐藏调用 `launchers/desktop-launcher.ps1`，检查 Python 3.11+ 后以 `pythonw -m cubby_library desktop` 启动）、macOS `launchers/Cubby.app`（Finder/程序坞打开不显示终端，检查 Python 3.11+ 后执行 `python3 -m cubby_library desktop`）；现有 `start-local/start-lan` 启动脚本与 `cubby serve` 保留供局域网常驻/命令行场景使用。
+  4. 不新增任何 Python 依赖（仅标准库 + 现有依赖），继续不提供系统服务/开机自启（D-034 的其余边界不变）；同步更新 `docs/04 §3`、`docs/08 §1/§2.2`、`README.md` 并补充桌面壳单元测试、真实启停集成测试与启动器检查。
+- 原因：命令行/前台控制台窗口对普通用户不友好，关闭控制台即停服务会被误认为异常弹窗；复用系统已有 Edge/Chrome 的应用窗口（Windows 优先 Edge、macOS 优先 Chrome）零新增依赖、两平台可落地，避免引入 Electron 与 WebView2 运行时等额外安装成本。
+- 影响：本机主人推荐双击桌面入口使用，关闭窗口即停服务；局域网访问方式与地址不变（需按局域网模式监听）；后续新增桌面相关能力仍须维持“窗口关闭即停服务”的生命周期语义。

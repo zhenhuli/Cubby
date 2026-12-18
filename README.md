@@ -18,6 +18,8 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 
 ### 2. 启动与停止
 
+- 桌面应用模式（推荐）：Windows 双击 `launchers/Cubby.vbs`，macOS 双击 `launchers/Cubby.app`（等价命令行 `cubby desktop`）。不出现控制台黑窗；启动后出现独立的 Cubby 应用窗口（本机 Edge/Chrome 应用窗口模式），关闭窗口即停止服务，最小化到任务栏时服务继续运行；已有 Cubby 在本机运行时再次双击只提示不重复启动。
+  - 窗口只在主人机本机弹出并固定访问 `http://127.0.0.1:8765/`（主人免登录）；服务是否对局域网开放由配置 `server.host`（或 `--host`）决定，设为 `0.0.0.0` 后局域网同事照旧通过 `http://<主机IP>:8765/`（令牌登录）与 `/mcp` 访问。
 - 命令行：`cubby serve`（或 `python -m cubby_library serve`），前台运行，`Ctrl+C` 优雅停止；默认主服务 `8765`、文件通道 `8766`，参数 `--host/--port/--file-port/--home/--no-browser` 可覆盖配置，优先级 CLI > `CUBBY_*` 环境变量 > `config/cubby.json` > 默认值。启动后默认自动打开本机浏览器（`--no-browser` 可关闭）。
 - 双击/命令行启动脚本（两平台各一套）：
   - 本机模式：`launchers/start-local.cmd`（Windows）或 `launchers/start-local.command`（macOS），绑定 `127.0.0.1`，默认端口 `8765/8766`，本机主人免登录；
@@ -47,7 +49,7 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
   - `cubby upload <文件> --caption "一句话标题" --description "描述（20–4000 字）" --tags 标签1,标签2 [--media-type image|video|audio --preview 封面.jpg --category clip|raw|bgm|voice|sfx --duration 秒 --width 像素 --height 像素 --proxy 代理.mp4 --json]`
   - `cubby download <asset_id> [-o 目标路径] [--variant original|preview|proxy] [--force]`
   - 远程调用追加 `--server http://<主机>:8765 --token <令牌>`。
-- 当前已具备：配置加载、契约 Schema 与 `contracts/guides/`、SQLite 迁移与备份、对象存储、严格字段校验、多令牌与 Cookie 会话鉴权、8766 签名上传/下载文件通道、资产服务（入库/强制去重/修改/归档/恢复/彻底删除、FTS5 trigram 全文检索与四路向量检索）、本地 ONNX 模型拉取与校验、后台单线程向量 worker 与内存向量缓存、REST `/api/*`、MCP `/mcp`、单文件 Web UI、两平台启动脚本与开发环境脚本。
+- 当前已具备：配置加载、契约 Schema 与 `contracts/guides/`、SQLite 迁移与备份、对象存储、严格字段校验、多令牌与 Cookie 会话鉴权、8766 签名上传/下载文件通道、资产服务（入库/强制去重/修改/归档/恢复/彻底删除、FTS5 trigram 全文检索与四路向量检索）、本地 ONNX 模型拉取与校验、后台单线程向量 worker 与内存向量缓存、REST `/api/*`、MCP `/mcp`、单文件 Web UI、桌面应用模式（`cubby desktop` 与无黑窗启动器）、两平台启动脚本与开发环境脚本。
 
 ## 评测与性能基准
 

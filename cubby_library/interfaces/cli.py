@@ -47,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
     serve.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
     serve.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
+    desktop = subparsers.add_parser("desktop", help="桌面应用模式：打开应用窗口，关闭窗口即停止服务")
+    desktop.add_argument("--home", default=None, help="运行根目录（默认 CUBBY_HOME 或程序同级目录）")
+    desktop.add_argument("--host", default=None, help="监听地址（默认读取配置）")
+    desktop.add_argument("--port", type=int, default=None, help="主服务端口（默认读取配置）")
+    desktop.add_argument("--file-port", dest="file_port", type=int, default=None, help="文件通道端口（默认读取配置）")
     _add_upload_parser(subparsers)
     _add_download_parser(subparsers)
     doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
@@ -222,6 +227,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "serve":
             return run_serve(args)
+        if args.command == "desktop":
+            from cubby_library.interfaces.desktop import run_desktop
+
+            return run_desktop(args)
         if args.command == "upload":
             return run_upload(args)
         if args.command == "download":
