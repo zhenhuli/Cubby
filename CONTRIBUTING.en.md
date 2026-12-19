@@ -50,7 +50,7 @@ python scripts/verify.py --quick   # fast feedback while developing
 
 ## Code standards
 
-Full rules: [docs/01-AI开发治理.md](docs/01-AI开发治理.md) §3 (Chinese). Essentials:
+Full rules: [docs/design/01-AI开发治理.md](docs/design/01-AI开发治理.md) §3 (Chinese). Essentials:
 
 - **One-way layering**: `interfaces → services → storage / embedding / retrieval / auth`. No reverse imports; SQL lives only in `storage/`; validation has a single implementation in `validation/`.
 - **Size limits**: target ≤400 lines per file (hard fail above 600), ≤50 lines per function, cyclomatic complexity ≤12, nesting ≤3.
@@ -69,13 +69,13 @@ Full rules: [docs/01-AI开发治理.md](docs/01-AI开发治理.md) §3 (Chinese)
 - Automated tests use temporary directories and synthetic data, run offline and never download models (fake deterministic encoders stand in for ONNX models). Never put real data, real tokens or local absolute paths into tests, docs or commits.
 - Coverage thresholds: ≥85% overall branch coverage and ≥90% for each of `validation`, `storage`, `retrieval`, `embedding`, `auth`; do not use `pragma: no cover` to dodge the gate.
 - For UI or API changes, start the service locally once and smoke-test the affected flow (see `docs/07` §1).
-- See [docs/07-工程质量与验收.md](docs/07-工程质量与验收.md) for test layers, the P0 journey list and performance baselines.
+- See [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md) for test layers, the P0 journey list and performance baselines.
 
 ## Contracts, docs and decision records
 
 - **Single source of truth**: field and API contracts live only in `contracts/schema/*.json`; agent guides live only in `contracts/guides/*.md`. Design docs describe semantics and reference sections instead of copying schemas.
 - **Sync docs**: update the matching design spec (`docs/03` / `04` / `05` …) in the same commit as the behavior change.
-- **Decision records**: append design trade-offs to the end of [docs/decisions.md](docs/decisions.md) without rewriting old entries. Format: `## D-NNN Title`, followed by `- 日期` (date), `- 决策` (decision), `- 原因` (rationale), `- 影响` (impact); continue from the current highest number and note when a record supersedes an older one.
+- **Decision records**: append design trade-offs to the end of [docs/adr/decisions.md](docs/adr/decisions.md) without rewriting old entries. Format: `## D-NNN Title`, followed by `- 日期` (date), `- 决策` (decision), `- 原因` (rationale), `- 影响` (impact); continue from the current highest number and note when a record supersedes an older one.
 - **Doc map**: [docs/README.md](docs/README.md) (Chinese). The gate checks relative links, index entries, decision numbering and leaked secrets or local paths.
 - **Changelog**: add user-visible changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) using Added / Changed / Fixed.
 

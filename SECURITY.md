@@ -19,7 +19,7 @@ Cubby 目前处于 v0.1.x 阶段，只为**最新的发布版本**提供安全�
 
 ## 安全模型与重点关注范围
 
-Cubby 面向本机与受信任局域网；完整的安全约定见 [docs/03-资产模型与数据契约.md](docs/03-资产模型与数据契约.md) 第 6 节与 [docs/04-接口与WebUI.md](docs/04-接口与WebUI.md) 第 4 节。我们特别关注以下方向：
+Cubby 面向本机与受信任局域网；完整的安全约定见 [docs/design/03-资产模型与数据契约.md](docs/design/03-资产模型与数据契约.md) 第 6 节与 [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md) 第 4 节。我们特别关注以下方向：
 
 - **鉴权与令牌**：Bearer 与 Cookie 会话、内置「本机」主人令牌的保护（不可改名 / 停用 / 降权 / 删除）、令牌停用或重置后旧凭证立即失效、会话指纹；
 - **请求来源防护**：Host 白名单（DNS rebinding）、写请求同源校验（CSRF）、不信任 `X-Forwarded-For` / `X-Real-IP` 等代理头；

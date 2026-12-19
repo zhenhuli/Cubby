@@ -88,7 +88,7 @@ Cubby 主服务（8765）
 }
 ```
 
-13 个工具：`get_contract`、`library_health`、`find_duplicate`、`get_upload_url`、`create_asset`、`get_asset`、`update_asset`、`search_assets`、`archive_asset`、`restore_asset`、`delete_asset`、`get_download_url`、`update_vocabulary`。各工具权限、参数与副作用见 [docs/04-接口与WebUI.md](docs/04-接口与WebUI.md)。
+13 个工具：`get_contract`、`library_health`、`find_duplicate`、`get_upload_url`、`create_asset`、`get_asset`、`update_asset`、`search_assets`、`archive_asset`、`restore_asset`、`delete_asset`、`get_download_url`、`update_vocabulary`。各工具权限、参数与副作用见 [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md)。
 
 ## CLI 速查
 
@@ -103,7 +103,7 @@ Cubby 主服务（8765）
 | `cubby upload <文件> --caption ... --description ... --tags ...` | 人工上传并入库（自动查重、上传原文件与封面/代理、创建资产） |
 | `cubby download <asset_id> [-o <路径>] [--variant original\|preview\|proxy]` | 下载原文件 / 预览 / 代理 |
 
-远程调用 `upload` / `download` 时追加 `--server http://<主机>:8765 --token <令牌>`（显式指定 `--server` 时不需要本地已设置数据目录）。完整参数见 [docs/04-接口与WebUI.md](docs/04-接口与WebUI.md)。
+远程调用 `upload` / `download` 时追加 `--server http://<主机>:8765 --token <令牌>`（显式指定 `--server` 时不需要本地已设置数据目录）。完整参数见 [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md)。
 
 ## 适用规模与边界
 
@@ -124,7 +124,7 @@ Cubby 主服务（8765）
 
 - **分层**：接口层（MCP / REST / CLI）→ 应用服务层（资产、检索、鉴权、治理）→ 存储与模型层（SQLite、对象存储、向量、ONNX），单向依赖。
 - **技术栈**：Python 3.11+、Starlette、Uvicorn、SQLite（FTS5 trigram）、ONNX Runtime；Web UI 为单文件原生 HTML / CSS / JS。
-- **模型**：默认 `bge-small-zh-v1.5`（文本向量）与 `chinese-clip-vit-b16`（图像向量），不随仓库与发布包分发，存放在数据目录的 `models/` 下。模型规格由模型卡（`model.json`）数据化：可用内置可选卡（`multilingual-e5-small`、`bge-m3`），或把自己的 ONNX 模型与 `model.json` 放进 `models/<模型名>/` 后在 `config/cubby.json` 切换（不改代码，见 [docs/05-检索与向量.md](docs/05-检索与向量.md) §4）。
+- **模型**：默认 `bge-small-zh-v1.5`（文本向量）与 `chinese-clip-vit-b16`（图像向量），不随仓库与发布包分发，存放在数据目录的 `models/` 下。模型规格由模型卡（`model.json`）数据化：可用内置可选卡（`multilingual-e5-small`、`bge-m3`），或把自己的 ONNX 模型与 `model.json` 放进 `models/<模型名>/` 后在 `config/cubby.json` 切换（不改代码，见 [docs/design/05-检索与向量.md](docs/design/05-检索与向量.md) §4）。
 - **端口**：主服务 `8765`（MCP + REST + Web UI），文件通道 `8766`（限时签名上传 / 下载）；开发环境默认 `8865 / 8866`。
 - **数据目录**：`data/`、`config/`、`logs/`、`models/`，由 `cubby home set` 指定，没有隐式默认位置。
 
@@ -144,9 +144,9 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 
 ## 评测与性能
 
-- **检索评测**：`python scripts/eval_retrieval.py` 在真实模型 golden 集合上输出 Recall@10 与 MRR（首轮基线见 [docs/decisions.md](docs/decisions.md) D-046）。
+- **检索评测**：`python scripts/eval_retrieval.py` 在真实模型 golden 集合上输出 Recall@10 与 MRR（首轮基线见 [docs/adr/decisions.md](docs/adr/decisions.md) D-046）。
 - **性能基准**：`python scripts/bench.py --mode fake|real --assets 50000`。50,000 资产基线：Windows 热检索 p95 约 109 ms、混合并发检索 p95 约 1180 ms、RSS 约 276 MB；macOS 热检索 p95 约 48 ms、混合并发检索 p95 约 1480 ms、RSS 约 676 MB。
-- 性能基准、真实模型评测与人工浏览器验收不进入 `verify.py`；指标目标与验收标准见 [docs/07-工程质量与验收.md](docs/07-工程质量与验收.md)。
+- 性能基准、真实模型评测与人工浏览器验收不进入 `verify.py`；指标目标与验收标准见 [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md)。
 
 ## 文档索引
 
@@ -166,15 +166,15 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 
 | 文档 | 内容 |
 | --- | --- |
-| [docs/01-AI开发治理.md](docs/01-AI开发治理.md) | 工程规范与 AI 辅助开发治理：硬约束、改动流程、代码干净标准、门禁、文档治理 |
-| [docs/02-产品定位与范围.md](docs/02-产品定位与范围.md) | 产品定位、原则、目标用户与规模、核心场景、不做的事、词表规则、成功标准 |
-| [docs/03-资产模型与数据契约.md](docs/03-资产模型与数据契约.md) | 统一资产模型、字段契约与严格校验、数据目录、配置、SQLite 表结构、错误码、安全 |
-| [docs/04-接口与WebUI.md](docs/04-接口与WebUI.md) | 服务端口与文件通道、MCP 工具集（13 个）、REST 端点、CLI、Web UI 页面规格 |
-| [docs/05-检索与向量.md](docs/05-检索与向量.md) | 文本拼装、四路召回与融合重排、模型交付与降级、评测调优 |
-| [docs/06-AI素材治理.md](docs/06-AI素材治理.md) | 人驱动巡检、主机/令牌权限划分、审计与只读健康度/用量 |
-| [docs/07-工程质量与验收.md](docs/07-工程质量与验收.md) | 测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |
-| [docs/08-重构计划与文档规范.md](docs/08-重构计划与文档规范.md) | 仓库目录结构、数据目录、安装/启停/打包、重构阶段（历史计划）、AGENTS.md |
-| [docs/decisions.md](docs/decisions.md) | 决策记录（ADR 式流水，只追加不改写） |
+| [docs/design/01-AI开发治理.md](docs/design/01-AI开发治理.md) | 工程规范与 AI 辅助开发治理：硬约束、改动流程、代码干净标准、门禁、文档治理 |
+| [docs/design/02-产品定位与范围.md](docs/design/02-产品定位与范围.md) | 产品定位、原则、目标用户与规模、核心场景、不做的事、词表规则、成功标准 |
+| [docs/design/03-资产模型与数据契约.md](docs/design/03-资产模型与数据契约.md) | 统一资产模型、字段契约与严格校验、数据目录、配置、SQLite 表结构、错误码、安全 |
+| [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md) | 服务端口与文件通道、MCP 工具集（13 个）、REST 端点、CLI、Web UI 页面规格 |
+| [docs/design/05-检索与向量.md](docs/design/05-检索与向量.md) | 文本拼装、四路召回与融合重排、模型交付与降级、评测调优 |
+| [docs/design/06-AI素材治理.md](docs/design/06-AI素材治理.md) | 人驱动巡检、主机/令牌权限划分、审计与只读健康度/用量 |
+| [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md) | 测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |
+| [docs/design/08-重构计划与文档规范.md](docs/design/08-重构计划与文档规范.md) | 仓库目录结构、数据目录、安装/启停/打包、重构阶段（历史计划）、AGENTS.md |
+| [docs/adr/decisions.md](docs/adr/decisions.md) | 决策记录（ADR 式流水，只追加不改写） |
 
 ## 许可证
 

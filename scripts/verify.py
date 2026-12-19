@@ -95,19 +95,20 @@ def _doc_errors() -> list[str]:
     errors: list[str] = []
     readme = ROOT / "README.md"
     docs_dir = ROOT / "docs"
+    design_dir = docs_dir / "design"
     if not readme.is_file():
         return ["缺少 README.md"]
-    numbered = sorted(p for p in docs_dir.glob("[0-9][0-9]-*.md") if re.match(r"^\d{2}-", p.name))
+    numbered = sorted(p for p in design_dir.glob("[0-9][0-9]-*.md") if re.match(r"^\d{2}-", p.name))
     if len(numbered) != 8:
-        errors.append(f"docs/ 下应有 8 篇编号文档，实际 {len(numbered)} 篇")
-    decisions = docs_dir / "decisions.md"
+        errors.append(f"docs/design/ 下应有 8 篇编号文档，实际 {len(numbered)} 篇")
+    decisions = docs_dir / "adr" / "decisions.md"
     if not decisions.is_file():
-        errors.append("缺少 docs/decisions.md")
+        errors.append("缺少 docs/adr/decisions.md")
     readme_text = readme.read_text(encoding="utf-8")
     for doc in [*numbered, decisions]:
         if doc.is_file() and doc.name not in readme_text:
             errors.append(f"README 文档索引缺少 {doc.name}")
-    for file in [readme, *sorted(docs_dir.glob("*.md"))]:
+    for file in [readme, *sorted(docs_dir.rglob("*.md"))]:
         if file.is_file():
             errors.extend(_markdown_file_errors(file))
     decisions_text = decisions.read_text(encoding="utf-8") if decisions.is_file() else ""

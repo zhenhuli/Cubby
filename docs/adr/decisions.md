@@ -2,7 +2,7 @@
 
 > 只追加不改写；推翻旧决策时新增条目并注明替代关系。
 >
-> 性质：维护者与 AI 协作者按时间顺序追加的内部决策档案（ADR 式流水，D-001 起连续编号），包含已被后续取代的旧决策与当时的验收记录。**新贡献者不必通读**：了解当前设计请先看 [architecture.md](architecture.md) 与 [README.md](README.md) 的阅读路径，查某个「为什么」时再搜本文。
+> 性质：维护者与 AI 协作者按时间顺序追加的内部决策档案（ADR 式流水，D-001 起连续编号），包含已被后续取代的旧决策与当时的验收记录。**新贡献者不必通读**：了解当前设计请先看 [architecture.md](../architecture.md) 与 [README.md](../README.md) 的阅读路径，查某个「为什么」时再搜本文。
 
 ## D-001 项目命名与根目录
 - 日期：2026-12-17
@@ -618,3 +618,14 @@
   5. 测试：`tests/integration/test_web_ui_stage5.py` 断言新品牌 SVG（两处 `viewBox="0 0 168 168"`、四种品牌色、旧样式移除）与两个 favicon 链接，并新增公开访问 `/favicon.png`、`/favicon.ico` 的格式、Content-Type 与缓存头测试。
 - 原因：原 Web UI 仅有占位四格图形且无 favicon，浏览器标签页与 `cubby desktop` 的 `--app` 窗口/任务栏显示默认浏览器图标，品牌不一致；用户要求把提供的 logo 应用到 Web UI 与 `--app` 任务栏。
 - 影响：`cubby_library/static/index.html`、新增 `cubby_library/static/favicon.png` 与 `favicon.ico`、`cubby_library/interfaces/rest/app.py`、`pyproject.toml`、`MANIFEST.in`、`tests/integration/test_web_ui_stage5.py`、`docs/04`、`CHANGELOG.md`；不改数据库结构、MCP/REST 业务接口、依赖与 CSP 策略、不新增桌面命令行参数。
+
+## D-072 文档目录分组：设计规格迁入 docs/design、决策记录迁入 docs/adr
+- 日期：2026-12-19
+- 决策：
+  1. `docs/` 按用途分组：根目录保留面向用户与贡献者的 `README.md`（文档地图/文档站首页）、`architecture.md`、`install.md`；设计规格 `01`–`08` 原样迁入 `docs/design/`；决策记录迁入 `docs/adr/decisions.md`。
+  2. `decisions.md` 保持单文件追加流水，不拆成一条一个文件（编号连续、全文搜索 `D-NNN` 与跨文档引用最方便；以后规模明显变大再评估拆分）。
+  3. `scripts/verify.py` 同步：编号设计规格改为检查 `docs/design/` 下恰好 8 篇，决策记录改为检查 `docs/adr/decisions.md`，Markdown 链接检查改为递归扫描 `docs/` 子目录；README 索引仍按文件名包含全部设计规格与 `decisions.md`。
+  4. 同步所有路径与链接：`docs/README.md`、`docs/architecture.md`、`docs/install.md`、`docs/design/01`（§5 文档布局与质量）、`docs/design/08`（目录树与 `AGENTS.md` 模板）、`docs/adr/decisions.md` 顶部导语、`AGENTS.md`、根 `README.md`、`README.en.md`、`CONTRIBUTING.md`、`CONTRIBUTING.en.md`、`SECURITY.md`、`mkdocs.yml` 导航。
+  5. 历史决策记录条目与代码注释中的 `docs/03 §5` 式章节号简称不改写，文档地图已注明其对应 `docs/design/03` 等文件。
+- 原因：此前 D-067 落地时因 `verify.py` 只扫描 `docs/` 根目录而选择了“保持原名 + decisions.md”的保守方案；对外文档结构上把设计规格与 ADR 分目录更清晰，也与文档地图的三条阅读路径一致。
+- 影响：`git mv` 迁移 `docs/design/01`–`08` 与 `docs/adr/decisions.md`；修改 `scripts/verify.py`、`AGENTS.md`、`mkdocs.yml`、`README.md`、`README.en.md`、`CONTRIBUTING.md`、`CONTRIBUTING.en.md`、`SECURITY.md`、`docs/README.md`、`docs/architecture.md`、`docs/install.md`、`docs/design/01`、`docs/design/08`、`docs/adr/decisions.md`；不改业务代码、契约 Schema、依赖与接口。

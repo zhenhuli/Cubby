@@ -47,7 +47,7 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 - 硬过滤（`status`、`media_type`、`category`、标签、时长、归属等）先在 SQL 中限定候选集；
 - 四路召回：标签、FTS5 全文（trigram，短词降级 `LIKE`）、文本语义（默认 `bge-small-zh-v1.5`，按模型卡加查询前缀）、图像语义（默认 Chinese-CLIP，以文搜图 / 视频封面）；
 - `retrieval/rrf.py` 融合 → `retrieval/features.py` 加权重排 → 每条结果带 `match_reason`，降级写入 `notes`；空查询直接按过滤条件列表分页。
-- 细节与权重见 [05-检索与向量.md](05-检索与向量.md)。
+- 细节与权重见 [05-检索与向量.md](design/05-检索与向量.md)。
 
 ### 鉴权（当前模型）
 
@@ -55,11 +55,11 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 - `/mcp` 只认 `Authorization: Bearer <令牌>`；`/api/*` 接受 Bearer 或 HttpOnly 会话 Cookie `cubby_session`（载荷含与令牌 secret 绑定的指纹 `fp`，令牌停用或重置后旧 Cookie 与旧 Bearer 立即失效）。
 - 写请求有同源校验；Host 白名单只允许 IP 字面量、`localhost` 与 `server.public_host`；主服务与文件通道均不信任代理头。
 - 权限：只读令牌可检索、查看、下载；读写令牌可上传、创建、修改 / 归档 / 恢复自己（`owner` 为令牌名）的资产；词表、令牌管理、审计、用量、向量重算、彻底删除仅主人可用。
-- 完整规则见 [04-接口与WebUI.md](04-接口与WebUI.md) 第 4 节与 [03-资产模型与数据契约.md](03-资产模型与数据契约.md) 第 6 节。
+- 完整规则见 [04-接口与WebUI.md](design/04-接口与WebUI.md) 第 4 节与 [03-资产模型与数据契约.md](design/03-资产模型与数据契约.md) 第 6 节。
 
 ### 存储与数据目录
 
-`cubby home set <目录>` 指定数据目录（无默认值）：`data/library.db`（SQLite WAL）、`data/objects/{images,videos,audios,previews,proxies}/...`、`data/backups/`、`config/cubby.json`、`config/vocabulary.json`、`config/session-secret.txt`、`logs/`、`models/<模型名>/`。表结构见 [03-资产模型与数据契约.md](03-资产模型与数据契约.md) 第 4 节。
+`cubby home set <目录>` 指定数据目录（无默认值）：`data/library.db`（SQLite WAL）、`data/objects/{images,videos,audios,previews,proxies}/...`、`data/backups/`、`config/cubby.json`、`config/vocabulary.json`、`config/session-secret.txt`、`logs/`、`models/<模型名>/`。表结构见 [03-资产模型与数据契约.md](design/03-资产模型与数据契约.md) 第 4 节。
 
 ## 关键设计取舍
 
@@ -78,6 +78,6 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 
 - `cubby_library/`：唯一 Python 包（分层见上）
 - `contracts/schema/`、`contracts/guides/`：契约与 Agent 指南单一真源
-- `docs/`：文档（见 [README.md](README.md)）
+- `docs/`：文档（`README.md` 文档地图、`architecture.md`、`install.md`、`design/01`–`08` 设计规格、`adr/decisions.md` 决策记录；见 [README.md](README.md)）
 - `scripts/`：`verify.py` 门禁；`bench.py`、`eval_retrieval.py` 独立评测
 - `tests/`：unit / integration / contract / security / journeys / concurrency / faults

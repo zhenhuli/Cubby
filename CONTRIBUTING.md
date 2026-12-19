@@ -51,7 +51,7 @@ python scripts/verify.py --quick   # 开发中快速检查：文档/契约/静�
 
 ## 代码要求
 
-完整规则见 [docs/01-AI开发治理.md](docs/01-AI开发治理.md) 第 3 节，要点：
+完整规则见 [docs/design/01-AI开发治理.md](docs/design/01-AI开发治理.md) 第 3 节，要点：
 
 - **单向分层**：`interfaces → services → storage / embedding / retrieval / auth`，禁止反向依赖；SQL 只出现在 `storage/`；校验只有一份实现（`validation/`），接口层不重复写校验。
 - **规模**：单文件目标 ≤400 行，超过 600 行直接失败；单函数 ≤50 行、圈复杂度 ≤12、嵌套 ≤3 层。
@@ -70,13 +70,13 @@ python scripts/verify.py --quick   # 开发中快速检查：文档/契约/静�
 - 自动化测试一律使用临时目录与合成数据、离线可跑、不下载模型（模型路用确定性假编码器）；**不得把真实数据、真实令牌、本机绝对路径带进测试、文档或提交**。
 - 覆盖率门槛：整体分支覆盖率 ≥85%，`validation` / `storage` / `retrieval` / `embedding` / `auth` 五组各 ≥90%；默认不用 `pragma: no cover` 规避。
 - 涉及界面或接口的改动，请在本地真实启动一次服务做冒烟（要点见 `docs/07` 第 1 节）。
-- 测试分层、P0 旅程清单与性能基线见 [docs/07-工程质量与验收.md](docs/07-工程质量与验收.md)。
+- 测试分层、P0 旅程清单与性能基线见 [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md)。
 
 ## 契约、文档与决策记录
 
 - **单一真源**：字段与接口契约只改 `contracts/schema/*.json`；Agent 指南只改 `contracts/guides/*.md`；设计文档讲语义并引用章节，不复制 Schema。
 - **同步文档**：接口、字段、配置或行为变化时，在同一提交内更新对应设计规格（`docs/03` / `04` / `05` 等）。
-- **决策记录**：需要留档的设计取舍在 [docs/decisions.md](docs/decisions.md) 末尾追加，不得改写旧记录；格式为 `## D-NNN 标题`，下含 `- 日期`、`- 决策`、`- 原因`、`- 影响`，新记录必须接着当前最大编号续编；取代旧决策时在条目中注明。
+- **决策记录**：需要留档的设计取舍在 [docs/adr/decisions.md](docs/adr/decisions.md) 末尾追加，不得改写旧记录；格式为 `## D-NNN 标题`，下含 `- 日期`、`- 决策`、`- 原因`、`- 影响`，新记录必须接着当前最大编号续编；取代旧决策时在条目中注明。
 - **文档地图与写作约定**：见 [docs/README.md](docs/README.md)。门禁会检查相对链接、索引、决策编号、占位与敏感信息。
 - **更新日志**：用户可见的变化在 [CHANGELOG.md](CHANGELOG.md) 的 `[Unreleased]` 下按 Added / Changed / Fixed 记录；发布时再确定版本号与日期。
 
