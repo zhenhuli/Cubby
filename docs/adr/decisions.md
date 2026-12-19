@@ -629,3 +629,13 @@
   5. 历史决策记录条目与代码注释中的 `docs/03 §5` 式章节号简称不改写，文档地图已注明其对应 `docs/design/03` 等文件。
 - 原因：此前 D-067 落地时因 `verify.py` 只扫描 `docs/` 根目录而选择了“保持原名 + decisions.md”的保守方案；对外文档结构上把设计规格与 ADR 分目录更清晰，也与文档地图的三条阅读路径一致。
 - 影响：`git mv` 迁移 `docs/design/01`–`08` 与 `docs/adr/decisions.md`；修改 `scripts/verify.py`、`AGENTS.md`、`mkdocs.yml`、`README.md`、`README.en.md`、`CONTRIBUTING.md`、`CONTRIBUTING.en.md`、`SECURITY.md`、`docs/README.md`、`docs/architecture.md`、`docs/install.md`、`docs/design/01`、`docs/design/08`、`docs/adr/decisions.md`；不改业务代码、契约 Schema、依赖与接口。
+
+## D-073 品牌 Logo 改用新版 Icon.png 透明抠图（替换 D-071 的手工重建 SVG）
+- 日期：2026-12-19
+- 决策：
+  1. 用户提供调整后的最终图标 `Icon.png`（2000×2000 RGB，奶油底 `#F4EFE6`、深青圆角方底 `#1F3D3E`、珊瑚橙 `#E8A87C` 方块与菱形、两个奶油白圆形），要求抠出使用。采用从四边洪泛标记与外部连通的背景，只去掉外部奶油底、保留内部同色圆形；紧邻外部的抗锯齿边缘按背景→深青混色线估算 alpha 并还原深青前景色；按不透明区域紧致裁切为 1200×1200 正方形。
+  2. 由抠图输出 `cubby_library/static/logo.png`（512×512 RGBA，供 Web UI 品牌位）、`favicon.png`（256×256 RGBA）与多尺寸 `favicon.ico`（16/24/32/48/64/128/256），替换 D-071 由 PDF 手工重建的 SVG 与旧 favicon。
+  3. Web UI 两处品牌标（登录页与侧边栏）由内联 SVG 改为同源 `<img src="/logo.png" alt="">`，`.brand-mark` 样式改为适配 `img`；新增公开路由 `GET /logo.png`（与其他静态图标同为 `Cache-Control: public, max-age=86400`、`X-Content-Type-Options: nosniff`，不放宽 CSP）；HTML/CSS/JS 仍单文件。`<head>` 中 favicon 链接带 `?v=2` 版本参数，避免升级后浏览器沿用旧 favicon 缓存。
+  4. 测试：`tests/integration/test_web_ui_stage5.py` 断言两处引用 `/logo.png`、旧 SVG 与旧样式移除；公开访问测试覆盖 `/logo.png`、`/favicon.png`（512/256 尺寸、RGBA alpha、PNG 签名）与 `/favicon.ico`。
+- 原因：D-071 的图标是按旧版 PDF 矢量重建的占位方案；用户随后给出定稿图标文件，要求抠出背景直接使用，以保证 Web UI 与 `--app` 任务栏图标与最终视觉稿完全一致。
+- 影响：`cubby_library/static/{index.html,logo.png,favicon.png,favicon.ico}`、`cubby_library/interfaces/rest/app.py`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`CHANGELOG.md`；不改数据库、业务接口、依赖、打包规则（`static/*.png`/`*.ico` 已覆盖）与 CSP。

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cubby</title>
-<link rel="icon" type="image/png" sizes="256x256" href="/favicon.png">
-<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=2">
+<link rel="icon" href="/favicon.ico?v=2" sizes="any">
 <style nonce="__CSP_NONCE__">
   :root {
     --canvas: #F6F3EC;
@@ -85,7 +85,7 @@
   .sidebar { width: 208px; flex: 0 0 208px; position: sticky; top: 0; align-self: flex-start; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 20px 12px 14px; background: var(--surface-2); border-right: 1px solid var(--line); overflow-y: auto; }
   .brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 6px; }
   .brand-mark { width: 26px; height: 26px; display: inline-flex; color: var(--ink); flex: none; }
-  .brand-mark svg { width: 100%; height: 100%; display: block; }
+  .brand-mark img { width: 100%; height: 100%; display: block; }
   .brand-name { font-size: 17px; font-weight: 700; letter-spacing: 0.01em; }
   .nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
   .nav-label { padding: 10px 10px 4px; font-size: 11px; letter-spacing: 0.08em; color: var(--ink-3); }
@@ -395,16 +395,7 @@
     <div class="login-art">
       <div class="login-art-top">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 168 168" aria-hidden="true">
-            <rect width="75" height="75" rx="16.5" fill="#FF6B4A"/>
-            <circle cx="37.5" cy="37.5" r="17.625" fill="#FFFFFF"/>
-            <rect x="93" width="75" height="75" rx="16.5" fill="#19B3A6"/>
-            <rect x="112.875" y="19.875" width="35.25" height="35.25" rx="7.5" fill="#FFFFFF"/>
-            <rect y="93" width="75" height="75" rx="16.5" fill="#FFC53D"/>
-            <path d="M37.5 112.875 55.125 130.5 37.5 148.125 19.875 130.5Z" fill="#1D1B3A"/>
-            <rect x="93" y="93" width="75" height="75" rx="16.5" fill="#1D1B3A"/>
-            <circle cx="130.5" cy="130.5" r="17.625" fill="#FFC53D"/>
-          </svg>
+          <img src="/logo.png" alt="">
         </span>
         <span class="login-brand-name">Cubby</span>
       </div>
@@ -437,16 +428,7 @@
   <aside class="sidebar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 168 168" aria-hidden="true">
-          <rect width="75" height="75" rx="16.5" fill="#FF6B4A"/>
-          <circle cx="37.5" cy="37.5" r="17.625" fill="#FFFFFF"/>
-          <rect x="93" width="75" height="75" rx="16.5" fill="#19B3A6"/>
-          <rect x="112.875" y="19.875" width="35.25" height="35.25" rx="7.5" fill="#FFFFFF"/>
-          <rect y="93" width="75" height="75" rx="16.5" fill="#FFC53D"/>
-          <path d="M37.5 112.875 55.125 130.5 37.5 148.125 19.875 130.5Z" fill="#1D1B3A"/>
-          <rect x="93" y="93" width="75" height="75" rx="16.5" fill="#1D1B3A"/>
-          <circle cx="130.5" cy="130.5" r="17.625" fill="#FFC53D"/>
-        </svg>
+        <img src="/logo.png" alt="">
       </span>
       <span class="brand-name">Cubby</span>
     </div>

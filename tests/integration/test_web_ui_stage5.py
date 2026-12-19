@@ -63,27 +63,31 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert "state.librarySeq" in html and "state.detailSeq" in html
         assert "node.dataset.errorFor === String(item.field)" in html
         assert "[data-error-for='\" + String(item.field)" not in html
-        # 品牌 logo：页面内两处品牌标使用新四格图形，favicon 走同源静态路由
-        assert html.count('viewBox="0 0 168 168"') == 2
-        for color in ("#FF6B4A", "#19B3A6", "#FFC53D", "#1D1B3A"):
-            assert html.count(color) >= 2
-        assert '<link rel="icon" type="image/png" sizes="256x256" href="/favicon.png">' in html
-        assert '<link rel="icon" href="/favicon.ico" sizes="any">' in html
+        # 品牌 logo：页面内两处品牌标引用抠出透明底的 /logo.png，favicon 走同源静态路由
+        assert html.count('<img src="/logo.png" alt="">') == 2
+        assert 'viewBox="0 0 168 168"' not in html
         assert "mark-accent" not in html
+        assert '<link rel="icon" type="image/png" sizes="256x256" href="/favicon.png?v=2">' in html
+        assert '<link rel="icon" href="/favicon.ico?v=2" sizes="any">' in html
 
 
-def test_favicon_routes_are_public_and_served(tmp_path: Path) -> None:
+def test_brand_icon_routes_are_public_and_served(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     context = build_context(home)
     app = create_app(context=context)
     client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50001))
     try:
-        png = client.get("/favicon.png")
-        assert png.status_code == 200
-        assert png.headers["content-type"].startswith("image/png")
-        assert png.headers["cache-control"] == "public, max-age=86400"
-        assert png.headers["x-content-type-options"] == "nosniff"
-        assert png.content.startswith(b"\x89PNG\r\n\x1a\n")
+        for path, expected_size in (("/logo.png", 512), ("/favicon.png", 256)):
+            res = client.get(path)
+            assert res.status_code == 200
+            assert res.headers["content-type"].startswith("image/png")
+            assert res.headers["cache-control"] == "public, max-age=86400"
+            assert res.headers["x-content-type-options"] == "nosniff"
+            assert res.content.startswith(b"\x89PNG\r\n\x1a\n")
+            width = int.from_bytes(res.content[16:20], "big")
+            height = int.from_bytes(res.content[20:24], "big")
+            assert (width, height) == (expected_size, expected_size)
+            assert res.content[25] == 6  # RGBA：透明底抠图
         ico = client.get("/favicon.ico")
         assert ico.status_code == 200
         assert ico.headers["content-type"].startswith("image/x-icon")

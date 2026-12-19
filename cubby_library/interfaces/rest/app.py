@@ -49,6 +49,7 @@ from cubby_library.interfaces.rest.token_routes import (
 from cubby_library.runtime import resolve_home
 
 _INDEX_HTML = Path(__file__).resolve().parents[2] / "static" / "index.html"
+_LOGO_PNG = Path(__file__).resolve().parents[2] / "static" / "logo.png"
 _FAVICON_PNG = Path(__file__).resolve().parents[2] / "static" / "favicon.png"
 _FAVICON_ICO = Path(__file__).resolve().parents[2] / "static" / "favicon.ico"
 _CSP_NONCE_PLACEHOLDER = "__CSP_NONCE__"
@@ -86,6 +87,10 @@ def _static_icon(path: Path, media_type: str) -> Response:
     return response
 
 
+async def logo_png(_request: Request) -> Response:
+    return _static_icon(_LOGO_PNG, "image/png")
+
+
 async def favicon_png(_request: Request) -> Response:
     return _static_icon(_FAVICON_PNG, "image/png")
 
@@ -98,6 +103,7 @@ def _routes() -> list[Route]:
     return [
         Route("/health", health),
         Route("/", index),
+        Route("/logo.png", logo_png),
         Route("/favicon.png", favicon_png),
         Route("/favicon.ico", favicon_ico),
         Route("/api/config", config_info),

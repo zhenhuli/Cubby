@@ -9,7 +9,7 @@
 
 | 端口 | 服务 | 路径 |
 | --- | --- | --- |
-| 8765（`server.port`，开发环境默认 8865） | MCP `streamable-http` + REST + Web UI | `/mcp`、`/api/*`、`/`（内嵌静态页）、`/favicon.png`、`/favicon.ico`（公开品牌图标） |
+| 8765（`server.port`，开发环境默认 8865） | MCP `streamable-http` + REST + Web UI | `/mcp`、`/api/*`、`/`（内嵌静态页）、`/logo.png`、`/favicon.png`、`/favicon.ico`（公开品牌图标） |
 | 8766（`server.file_port`，开发环境默认 8866） | 文件通道 + 健康检查 | `PUT /upload/<token>`、`GET /download/<token>`、`GET /health` |
 
 - 两个端口监听地址与主服务配置一致（本机模式 `127.0.0.1`，局域网模式 `0.0.0.0`）。
@@ -111,7 +111,7 @@
 ## 4. REST `/api/*`
 
 - 用途：内置 Web UI 与浏览器访问；字段与校验复用 `contracts/schema` 与服务层，不写第二套逻辑；不提供上传、建议/复核与账号体系。
-- 鉴权：不按来源 IP 免令牌（回环访问同样需要凭证）；除公开端点外 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；主人身份由内置「本机」主人令牌判定。公开端点仅 `/`、`/favicon.png`、`/favicon.ico`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
+- 鉴权：不按来源 IP 免令牌（回环访问同样需要凭证）；除公开端点外 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；主人身份由内置「本机」主人令牌判定。公开端点仅 `/`、`/logo.png`、`/favicon.png`、`/favicon.ico`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
 - 来源防护：主服务挂载请求防护中间件——Host 白名单（IP 字面量、`localhost`、`server.public_host`，否则 403 `host_not_allowed`）与写请求同源校验（`Origin` 与 Host 同源，或无 `Origin` 时 `Sec-Fetch-Site` 为 `same-origin`/`none`，否则 403 `cross_site`）；主服务与文件通道 uvicorn 均设 `proxy_headers=False`，不信任代理头。
 
 | 组 | 端点 | 权限 | 说明 |
@@ -136,7 +136,7 @@
 
 ## 5. Web UI 页面规格
 
-- **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；采用「暖纸画廊 · 收纳格秩序」设计 token（暖纸画布、白卡片、墨色正文、陶土橙主强调、统一圆角与轻阴影，`prefers-reduced-motion` 降级）；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。品牌 logo 为四色收纳格（珊瑚橙圆点、青绿方块、明黄菱形、深蓝圆点），以内联 SVG 显示在侧边栏与登录页品牌位；`/favicon.png` 与 `/favicon.ico` 为公开同源静态图标（`Cache-Control: public, max-age=86400`，不放宽 CSP），供浏览器标签页与 `--app` 应用窗口/任务栏显示。
+- **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；采用「暖纸画廊 · 收纳格秩序」设计 token（暖纸画布、白卡片、墨色正文、陶土橙主强调、统一圆角与轻阴影，`prefers-reduced-motion` 降级）；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。品牌 logo 为新版四格图标（深青 `#1F3D3E` 圆角方底，内嵌两个奶油白圆形、珊瑚橙 `#E8A87C` 圆角方块与菱形；由 `Icon.png` 抠出透明底裁切），在侧边栏与登录页品牌位以同源 `<img src="/logo.png">` 显示；`/logo.png`、`/favicon.png` 与 `/favicon.ico` 为公开同源静态图标（`Cache-Control: public, max-age=86400`，不放宽 CSP），供 Web UI、浏览器标签页与 `--app` 应用窗口/任务栏显示；favicon 链接带 `?v=` 版本参数用于升级后刷新浏览器缓存。
 - **身份**：未登录访问（含手动打开 `127.0.0.1`）先显示登录页，输入令牌换 `cubby_session` Cookie；`desktop` 与 `serve` 自动打开的浏览器地址带 `#host-token=<主人令牌>`，前端启动时自动换取主人 Cookie 并清除 hash，无需手动登录。左侧固定侧边栏（窄屏折叠为顶部导航条）按「浏览 / 治理」分组，底部显示当前身份（`主人` / `只读：令牌名` / `读写：令牌名`）、访问地址与退出登录（主人身份隐藏退出按钮）。
 - **页面骨架**：每页统一为「页标题 + 说明副标题」，主体内容由统计卡（`.stat-card`）、分布条（`.bar-list`）、面板（`.panel-head`）、折叠详情与空状态组成；进度条宽度经 CSSOM 设置，不写内联 `style=`。
 - **不做**：上传入口、建议/复核、非主机的彻底删除、多账号注册。
