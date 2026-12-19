@@ -584,3 +584,13 @@
   3. 测试：限流单测覆盖 32 线程并发请求最多放行 5 次、释放/清零/乱序时钟；集成测试覆盖非法请求与内部异常不占失败名额、窗口滑过后恢复；安全测试覆盖 7 种 `server.host` 变体下本机 CLI 寻址与显式 `--server` 行为；文档同步 docs/03 §6.6、docs/04 §3、docs/install.md、CHANGELOG。
 - 原因：D-066 遗留观察确认两处未覆盖边界——并发登录在“检查—记录失败”窗口内可超过每 60 秒 5 次阈值；`server.host` 配置为具体局域网 IP 时本机 CLI 固定连 `127.0.0.1` 导致连不上。
 - 影响：`cubby_library/auth/rate_limit.py`、`interfaces/rest/auth_routes.py`、`interfaces/cli_remote.py`、测试与上述文档；不改变 REST 路径、错误码结构、配置 Schema 或数据库结构。
+
+## D-069 第五轮审查遗留修复（二）：保留期自动清理与孤儿对象回收（每日维护）
+- 日期：2026-12-19
+- 决策：
+  1. 新增 `cubby_library/maintenance.py`：`prune_retention` 删除 `audit_log` / `usage_events` 中 `ts < 截止时间` 的行（UTC ISO 秒精度字符串比较，按 `config.retention.audit_days` / `usage_days`）；不执行 `VACUUM`。用量统计默认窗口仍取 `usage_days`。
+  2. 孤儿对象回收：`gc_orphan_objects` 以数据库 `assets.asset_key`/`preview_key`/`proxy_key` 为保留集合，扫描 `data/objects/`，删除未被引用且 mtime 超过 7 天宽限期的普通文件及遗留 `.part` 文件；引用读取失败时中止且不删任何文件；单文件 stat/删除异常计入错误并继续；符号链接与非普通文件跳过。`create_asset` 校验失败时不立即删对象（调用方可用同一批 key 修正重试），归档资产对象保留。
+  3. 维护调度：`MaintenanceWorker` 在 `build_context` 启动时同步执行一轮（失败只记 warning 不阻塞启动），随后后台守护线程每 24 小时执行一轮，`AppContext.close()` 时通过事件唤醒并 join 停止；`build_context(..., start_maintenance=...)` 可在测试中关闭。默认宽限 7 天、间隔 24 小时为模块常量。
+  4. 测试：新增 `tests/unit/test_maintenance.py` 覆盖边界时间不删、过期删除、归档/引用/宽限期内对象保留、遗留 `.part` 与引用对象旁 `.part` 清理、单文件异常不阻断、引用不可读不删除、启动同步清理与关闭停线程、周期性执行与失败恢复；文档同步 docs/03、docs/06、docs/architecture.md 与 CHANGELOG。
+- 原因：`retention.audit_days` 从未执行、`usage_days` 只影响查询窗口；`create_asset` 校验失败或上传中断会留下无引用的对象/`.part` 无人回收；用户确认无需人工操作每日维护。
+- 影响：新增 `cubby_library/maintenance.py`、`tests/unit/test_maintenance.py`，修改 `interfaces/context.py`、`tests/helpers.py` 与上述文档；不改变数据库 Schema、接口路径与配置项。

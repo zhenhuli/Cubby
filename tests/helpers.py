@@ -66,8 +66,18 @@ def harness(
     *,
     encoders: EncoderSet | None = None,
     start_worker: bool = True,
+    start_maintenance: bool = True,
 ) -> Iterator[Any]:
-    ctx = context if context is not None else build_context(home, encoders=encoders, start_worker=start_worker)
+    ctx = (
+        context
+        if context is not None
+        else build_context(
+            home,
+            encoders=encoders,
+            start_worker=start_worker,
+            start_maintenance=start_maintenance,
+        )
+    )
     main_app = create_app(context=ctx)
     file_app = create_file_app(context=ctx)
     default_headers = host_headers(ctx) if host == "127.0.0.1" else None

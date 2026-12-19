@@ -15,6 +15,7 @@ Cubby 是运行在本机或局域网里的素材库服务：Agent 通过 MCP 工
 | CLI | `cubby_library/interfaces/cli.py` 及 `cli_home.py`、`cli_models.py`、`cli_doctor.py`、`cli_remote.py` | `serve` / `desktop` / `home` / `models` / `doctor` / `upload` / `download`；`upload` / `download` 内部走 MCP 工具与签名文件通道，不另写业务逻辑 |
 | 桌面模式 | `cubby_library/interfaces/desktop.py` | 后台启动主服务与文件通道，用本机 Edge/Chrome 应用窗口打开 Web UI，关闭窗口即停止 |
 | 后台向量 worker | `cubby_library/embedding/worker.py` | 单线程后台任务：为入库或修改过的资产生成文本与图像向量，维护向量状态与缓存 |
+| 每日维护 | `cubby_library/maintenance.py` | 启动时执行一轮、之后每 24 小时一次：按保留期清理审计/用量明细，回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件 |
 
 ## 分层与模块
 
