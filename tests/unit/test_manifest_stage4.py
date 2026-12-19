@@ -11,10 +11,14 @@ from typing import Any
 import pytest
 
 from cubby_library.config import Config, load_config
-from cubby_library.embedding import manifest
+from cubby_library.embedding import manifest, model_files
+from cubby_library.embedding.model_cards import builtin_card
 from cubby_library.errors import CubbyError
 
 MINIMAL_ONNX = b"\x08\x07\x12\x04test\x3a\x02\x0a\x00"
+TEXT_CARD = builtin_card("bge-small-zh-v1.5")
+IMAGE_CARD = builtin_card("chinese-clip-vit-b16")
+assert TEXT_CARD is not None and IMAGE_CARD is not None
 
 
 def _config(tmp_path: Path) -> Config:
@@ -88,78 +92,79 @@ def test_load_onnx_session_without_and_with_runtime(tmp_path: Path, monkeypatch:
 
 
 def test_validate_model_folder_checks_all_artifacts(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     text_dir = tmp_path / "text"
     _write_model(text_dir, "text")
-    manifest.validate_model_folder("text", text_dir)
+    manifest.validate_model_folder(TEXT_CARD, text_dir)
     (text_dir / "tokenizer.json").write_text("{bad", encoding="utf-8")
     with pytest.raises(CubbyError):
-        manifest.validate_model_folder("text", text_dir)
+        manifest.validate_model_folder(TEXT_CARD, text_dir)
     (text_dir / "tokenizer.json").write_text("[]", encoding="utf-8")
     with pytest.raises(CubbyError):
-        manifest.validate_model_folder("text", text_dir)
+        manifest.validate_model_folder(TEXT_CARD, text_dir)
     (text_dir / "tokenizer.json").unlink()
     with pytest.raises(CubbyError) as missing:
-        manifest.validate_model_folder("text", text_dir)
+        manifest.validate_model_folder(TEXT_CARD, text_dir)
     assert "缺少" in missing.value.message
 
     image_dir = tmp_path / "image"
     _write_model(image_dir, "image")
-    manifest.validate_model_folder("image", image_dir)
+    manifest.validate_model_folder(IMAGE_CARD, image_dir)
     (image_dir / "preprocessor_config.json").write_text("[]", encoding="utf-8")
     with pytest.raises(CubbyError):
-        manifest.validate_model_folder("image", image_dir)
+        manifest.validate_model_folder(IMAGE_CARD, image_dir)
     (image_dir / "preprocessor_config.json").write_text("{}", encoding="utf-8")
     (image_dir / "model_quantized.onnx").unlink()
     (image_dir / "vision_model.onnx").write_bytes(MINIMAL_ONNX)
     (image_dir / "text_model.onnx").write_bytes(MINIMAL_ONNX)
-    manifest.validate_model_folder("image", image_dir)
+    manifest.validate_model_folder(IMAGE_CARD, image_dir)
     checked = tmp_path / "image2"
     _write_model(checked, "image")
     (checked / "model_quantized.onnx").write_bytes(MINIMAL_ONNX)
     seen: list[str] = []
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: seen.append(path.name))
-    manifest.validate_model_folder("image", checked)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: seen.append(path.name))
+    manifest.validate_model_folder(IMAGE_CARD, checked)
     assert seen == ["model_quantized.onnx"]
 
 
 def test_pull_local_and_skip_and_replace(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     config = _config(tmp_path)
+    text_name, image_name = config.vector.text_model, config.vector.image_model
     home = tmp_path / "home"
     source_parent = tmp_path / "source"
-    _write_model(source_parent / config.vector.text_model, "text")
-    _write_model(source_parent / config.vector.image_model, "image")
+    _write_model(source_parent / text_name, "text")
+    _write_model(source_parent / image_name, "image")
     result = manifest.pull_models(home, config, target="all", from_dir=source_parent)
     models = result["models"]
-    assert isinstance(models, dict) and set(models) == {"text", "image"}
-    assert models["text"]["action"] == "pulled" and models["image"]["action"] == "pulled"
-    assert models["text"]["source"].startswith("local:")
-    assert (home / "models" / config.vector.text_model / "model.onnx").is_file()
-    assert (home / "models" / config.vector.image_model / "model_quantized.onnx").is_file()
+    assert isinstance(models, dict) and set(models) == {text_name, image_name}
+    assert models[text_name]["action"] == "pulled" and models[image_name]["action"] == "pulled"
+    assert models[text_name]["source"].startswith("local:")
+    assert models[text_name]["modality"] == "text" and models[image_name]["modality"] == "image"
+    assert (home / "models" / text_name / "model.onnx").is_file()
+    assert (home / "models" / image_name / "model_quantized.onnx").is_file()
     skipped = manifest.pull_models(home, config, target="text")
-    assert skipped["models"]["text"]["action"] == "skipped"
-    assert skipped["models"]["text"]["source"] == "existing"
+    assert skipped["models"][text_name]["action"] == "skipped"
+    assert skipped["models"][text_name]["source"] == "existing"
 
     direct = tmp_path / "direct_text"
     _write_model(direct, "text")
     (direct / "tokenizer.json").write_text('{"changed": true}', encoding="utf-8")
     pulled = manifest.pull_models(home, config, target="text", from_dir=direct)
-    assert pulled["models"]["text"]["action"] == "pulled"
-    assert (home / "models" / config.vector.text_model / "tokenizer.json").read_text(
-        encoding="utf-8"
-    ) == '{"changed": true}'
+    assert pulled["models"][text_name]["action"] == "pulled"
+    assert (home / "models" / text_name / "tokenizer.json").read_text(encoding="utf-8") == '{"changed": true}'
 
-    broken_dest = home / "models" / config.vector.image_model
+    broken_dest = home / "models" / image_name
     (broken_dest / "tokenizer.json").unlink()
-    repaired = manifest.pull_models(home, config, target="image", from_dir=source_parent / config.vector.image_model)
-    assert repaired["models"]["image"]["action"] == "pulled"
+    repaired = manifest.pull_models(home, config, target="image", from_dir=source_parent / image_name)
+    assert repaired["models"][image_name]["action"] == "pulled"
     assert (broken_dest / "tokenizer.json").is_file()
 
 
 def test_pull_local_error_paths_leave_existing_intact(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     config = _config(tmp_path)
+    text_name = config.vector.text_model
     home = tmp_path / "home"
     with pytest.raises(CubbyError) as bad_target:
         manifest.pull_models(home, config, target="video")
@@ -168,7 +173,7 @@ def test_pull_local_error_paths_leave_existing_intact(tmp_path: Path, monkeypatc
         manifest.pull_models(home, config, target="text", from_dir=tmp_path / "nope")
     assert missing_from.value.code == "INVALID_ARGUMENT"
     parent = tmp_path / "incomplete"
-    _write_model(parent / config.vector.text_model, "text")
+    _write_model(parent / text_name, "text")
     with pytest.raises(CubbyError) as no_image:
         manifest.pull_models(home, config, target="all", from_dir=parent)
     assert no_image.value.code == "INVALID_ARGUMENT" and "子目录" in no_image.value.message
@@ -176,7 +181,7 @@ def test_pull_local_error_paths_leave_existing_intact(tmp_path: Path, monkeypatc
     valid_source = tmp_path / "valid_source"
     _write_model(valid_source, "text")
     manifest.pull_models(home, config, target="text", from_dir=valid_source)
-    destination = home / "models" / config.vector.text_model
+    destination = home / "models" / text_name
     before = (destination / "model.onnx").read_bytes()
     broken_source = tmp_path / "broken_source"
     broken_source.mkdir()
@@ -188,8 +193,9 @@ def test_pull_local_error_paths_leave_existing_intact(tmp_path: Path, monkeypatc
 
 
 def test_pull_remote_fallback_and_all_sources_failed(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     config = _config(tmp_path)
+    text_name, image_name = config.vector.text_model, config.vector.image_model
     home = tmp_path / "home"
     monkeypatch.setattr(manifest, "DOWNLOAD_RETRY_DELAY_SECONDS", 0)
     calls: list[str] = []
@@ -205,7 +211,7 @@ def test_pull_remote_fallback_and_all_sources_failed(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(manifest, "_download_file", fake_download)
     result = manifest.pull_models(home, config, target="text")
-    assert result["models"]["text"]["source"] == "hf-mirror"
+    assert result["models"][text_name]["source"] == "hf-mirror"
     assert len([call for call in calls if "huggingface.co" in call and call.endswith("model.onnx")]) == 2
 
     monkeypatch.setattr(manifest, "_download_file", lambda url, target: (_ for _ in ()).throw(RuntimeError("down")))
@@ -214,6 +220,7 @@ def test_pull_remote_fallback_and_all_sources_failed(tmp_path: Path, monkeypatch
     assert failed.value.code == "MODEL_UNAVAILABLE"
     details = failed.value.details
     assert isinstance(details, dict) and len(details["sources"]) == 2
+    assert not (home / "models" / image_name).exists()
 
 
 def test_download_file_and_retry_with_fake_response(tmp_path: Path, monkeypatch: Any) -> None:

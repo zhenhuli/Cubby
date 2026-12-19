@@ -162,9 +162,10 @@ def test_inspect_models_with_runtime_dependency_branches(tmp_path: Path, monkeyp
     assert inspect_models(tmp_path, config)["text"].available is True
     image_dir = models_dir / config.vector.image_model
     image_dir.mkdir(parents=True)
+    assert "model_quantized.onnx" in inspect_models(tmp_path, config)["image"].reason
     (image_dir / "vision_model.onnx").write_bytes(b"x")
-    assert "text_model.onnx" in inspect_models(tmp_path, config)["image"].reason
     (image_dir / "text_model.onnx").write_bytes(b"x")
+    assert "tokenizer.json" in inspect_models(tmp_path, config)["image"].reason
     (image_dir / "tokenizer.json").write_text("{}", encoding="utf-8")
     assert "preprocessor_config.json" in inspect_models(tmp_path, config)["image"].reason
     (image_dir / "preprocessor_config.json").write_text("{}", encoding="utf-8")
@@ -194,21 +195,24 @@ def test_provider_injected_fake_and_mode_off(tmp_path: Path) -> None:
 
 def test_provider_real_loading_success_and_failures(tmp_path: Path, monkeypatch: Any) -> None:
     config = _config(tmp_path)
-    folder = tmp_path / "models" / config.vector.text_model
+    monkeypatch.setattr(provider, "missing_runtime_dependencies", lambda: [])
+    text_name = config.vector.text_model
+    folder = tmp_path / "models" / text_name
     folder.mkdir(parents=True)
-    for name in provider.TEXT_MODEL_FILES:
-        (folder / name).write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(provider, "_base_info", lambda kind, home, cfg: ModelInfo("text-model-name", True, "", ""))
+    (folder / "model.onnx").write_bytes(b"x")
+    (folder / "tokenizer.json").write_text("{}", encoding="utf-8")
     loaded: list[str] = []
 
-    def fake_text_encoder(path: Path, *, model_name: str) -> Any:
-        loaded.append(model_name)
-        return FakeTextEncoder(model_name)
+    def fake_text_encoder(path: Path, **kwargs: Any) -> Any:
+        loaded.append(kwargs["model_name"])
+        assert kwargs["hash_key"].startswith(f"{text_name}#")
+        assert kwargs["pooling"] == "mean" and kwargs["max_tokens"] == 512
+        return FakeTextEncoder(kwargs["model_name"])
 
     monkeypatch.setattr(provider, "OnnxTextEncoder", fake_text_encoder)
     prov = EncoderProvider(tmp_path, config)
     assert prov.text_available() is True and isinstance(prov.text_encoder(), FakeTextEncoder)
-    assert loaded == ["text-model-name"]
+    assert loaded == [text_name]
     assert prov.text_encoder() is prov.text_encoder()
 
     monkeypatch.setattr(
@@ -222,8 +226,16 @@ def test_provider_real_loading_success_and_failures(tmp_path: Path, monkeypatch:
     prov.reload()
     assert "boom" in prov.text_info().reason
 
-    def fake_image_encoder(path: Path, *, model_name: str) -> Any:
-        return FakeImageEncoder(model_name)
+    image_name = config.vector.image_model
+    image_folder = tmp_path / "models" / image_name
+    image_folder.mkdir(parents=True)
+    (image_folder / "model_quantized.onnx").write_bytes(b"x")
+    (image_folder / "tokenizer.json").write_text("{}", encoding="utf-8")
+    (image_folder / "preprocessor_config.json").write_text("{}", encoding="utf-8")
+
+    def fake_image_encoder(path: Path, **kwargs: Any) -> Any:
+        assert kwargs["hash_key"].startswith(f"{image_name}#") and kwargs["max_tokens"] == 52
+        return FakeImageEncoder(kwargs["model_name"])
 
     monkeypatch.setattr(provider, "OnnxImageEncoder", fake_image_encoder)
     prov.reload()
@@ -239,16 +251,21 @@ def test_provider_real_loading_success_and_failures(tmp_path: Path, monkeypatch:
 def test_provider_lazy_load_is_thread_safe(tmp_path: Path, monkeypatch: Any) -> None:
     """回归：慢加载期间并发 text_info 不得命中半初始化状态（docs/07 并发安全）。"""
     config = _config(tmp_path)
-    monkeypatch.setattr(provider, "_base_info", lambda kind, home, cfg: ModelInfo("slow-text", True, "", ""))
+    monkeypatch.setattr(provider, "missing_runtime_dependencies", lambda: [])
+    text_name = config.vector.text_model
+    folder = tmp_path / "models" / text_name
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"x")
+    (folder / "tokenizer.json").write_text("{}", encoding="utf-8")
     started = threading.Event()
     release = threading.Event()
     calls: list[str] = []
 
-    def slow_text_encoder(path: Path, *, model_name: str) -> Any:
-        calls.append(model_name)
+    def slow_text_encoder(path: Path, **kwargs: Any) -> Any:
+        calls.append(kwargs["model_name"])
         started.set()
         assert release.wait(5.0)
-        return FakeTextEncoder(model_name)
+        return FakeTextEncoder(kwargs["model_name"])
 
     monkeypatch.setattr(provider, "OnnxTextEncoder", slow_text_encoder)
     prov = EncoderProvider(tmp_path, config)
@@ -271,8 +288,8 @@ def test_provider_lazy_load_is_thread_safe(tmp_path: Path, monkeypatch: Any) -> 
     first.join(timeout=5.0)
     second.join(timeout=5.0)
     assert not errors
-    assert len(results) == 2 and all(item.available and item.name == "slow-text" for item in results)
-    assert calls == ["slow-text"]
+    assert len(results) == 2 and all(item.available and item.name == text_name for item in results)
+    assert calls == [text_name]
     assert isinstance(prov.text_encoder(), FakeTextEncoder)
 
 

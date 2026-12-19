@@ -31,7 +31,8 @@ from cubby_library import runtime  # noqa: E402
 from cubby_library.auth.principal import host_principal  # noqa: E402
 from cubby_library.config import load_config  # noqa: E402
 from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash  # noqa: E402
-from cubby_library.embedding.provider import EncoderSet, missing_files_in_folder, missing_runtime_dependencies  # noqa: E402
+from cubby_library.embedding.model_cards import missing_files, resolve_card  # noqa: E402
+from cubby_library.embedding.provider import EncoderSet, missing_runtime_dependencies  # noqa: E402
 from cubby_library.errors import CubbyError  # noqa: E402
 from cubby_library.interfaces.context import build_context  # noqa: E402
 from cubby_library.interfaces.rest.app import create_app  # noqa: E402
@@ -193,7 +194,10 @@ def _prepare_home(temp_root: Path, mode: str, models_from: Path | None) -> Path:
             raise RuntimeError(f"缺少向量运行时依赖：{', '.join(missing_deps)}")
         for kind, name in (("text", config.vector.text_model), ("image", config.vector.image_model)):
             source = models_from / name
-            missing = missing_files_in_folder(kind, source)
+            card = resolve_card(name, source)
+            if card.modality != kind:
+                raise FileNotFoundError(f"模型卡声明的模态（{card.modality}）与当前配置（{kind}）不一致：{source}")
+            missing = missing_files(card, source)
             if missing:
                 raise FileNotFoundError(f"模型目录不可用：{source}（缺失 {', '.join(missing)}）")
             destination = home / "models" / name

@@ -594,3 +594,16 @@
   4. 测试：新增 `tests/unit/test_maintenance.py` 覆盖边界时间不删、过期删除、归档/引用/宽限期内对象保留、遗留 `.part` 与引用对象旁 `.part` 清理、单文件异常不阻断、引用不可读不删除、启动同步清理与关闭停线程、周期性执行与失败恢复；文档同步 docs/03、docs/06、docs/architecture.md 与 CHANGELOG。
 - 原因：`retention.audit_days` 从未执行、`usage_days` 只影响查询窗口；`create_asset` 校验失败或上传中断会留下无引用的对象/`.part` 无人回收；用户确认无需人工操作每日维护。
 - 影响：新增 `cubby_library/maintenance.py`、`tests/unit/test_maintenance.py`，修改 `interfaces/context.py`、`tests/helpers.py` 与上述文档；不改变数据库 Schema、接口路径与配置项。
+
+## D-070 模型卡（model.json）与轻量可插拔模型（方向 B）
+- 日期：2026-12-19
+- 背景：项目已开源，原先 `vector.text_model`/`image_model` 看似可配但 `MODEL_SPECS`、下载文件清单与两类 ONNX 编码器写死（改配置名只会把 bge 权重下到别的目录），不同用户的多语言、精度/硬件取舍、图像模型偏好与自定义模型需求无法满足。用户确认按“轻量可插拔”方向实施：模型规格数据化 + 少量内置编码器族，不做第三方 Python 插件系统。
+- 决策：
+  1. 新增 `cubby_library/embedding/model_cards.py`：`ModelCard`（name/modality/arch/dim/max_tokens/pooling/query_prefix/passage_prefix/file_groups/sources/downloads/description）、严格 JSON 校验（未知字段报错）、内置注册表 `BUILTIN_MODELS`（`bge-small-zh-v1.5`、`chinese-clip-vit-b16`、新增可选 `multilingual-e5-small`（384 维、mean、`query: `/`passage: ` 前缀）与 `bge-m3`（1024 维、cls、8192 token、量化权重约 570MB））、`resolve_card`（目录 `model.json` 优先，缺失时按内置注册表兜底）、文件组选择（任一 `file_groups` 完整即齐备，否则按缺文件最少的一组报告）。
+  2. 编码器按 `arch` 族驱动：`bert-mean`（`OnnxTextEncoder` 支持 mean/cls 池化、`max_tokens`、查询/文档前缀）与 `clip`（`OnnxImageEncoder` 支持 `max_tokens`、查询前缀）；`provider` 按模型卡分派并校验 `modality` 与配置位置一致、`arch` 与编码器族匹配；`manifest` 拉取/校验改按模型卡（在线按卡内 `sources`/`downloads`，自定义卡在线重拉时保留目录内 `model.json`），`validate_model_folder` 与 ONNX/JSON 校验拆到 `model_files.py`。
+  3. 前缀与哈希：新增 `encode_query`/`encode_passage`/`encoder_hash_key` 辅助（注入的假编码器无属性时缺省视为空前缀/模型名本身）；`text_hash = sha256(hash_key + "\n" + composed_text)`、图像同用 `hash_key`，`hash_key = <name>#<spec_fingerprint>`（sha256 前 16 位十六进制，覆盖 name/arch/dim/max_tokens/pooling/query_prefix/passage_prefix）；同名模型卡改编码参数会自动失效重算，切换模型名同样由既有 worker 扫描重算。
+  4. CLI/脚本：`cubby models pull [text|image|all|<模型名>]`（`text/image/all` 解析为当前配置名；结果按模型名键控）；新增 `cubby models list [--json]`（内置 + `models/` 下自定义卡：模态/架构/维度/是否已安装/是否当前使用/是否支持在线拉取，非法卡显示原因）；`scripts/eval_retrieval.py` 新增 `--text-model`/`--image-model`，`scripts/bench.py` 适配新校验入口。
+  5. 边界：不开放第三方 Python 插件；检索融合权重与拼装常量仍为单一来源、不暴露为用户配置；`vector.text_model`/`image_model` 配置键不变，非默认模型不保证未经 `eval_retrieval.py` 的评测基线；升级后首次启动因 `hash_key` 加入规格指纹会重算一次全部向量（文档与 CHANGELOG 已注明）。
+  6. 测试：新增 `tests/unit/test_model_cards.py`（卡片解析全分支、内置卡回环、指纹变化、文件组选择、前缀/池化/哈希辅助、编码器参数）、`tests/unit/test_model_pluggable.py`（自定义卡拉取/在线重拉/未知模型与安全名校验、`list_models`、CLI list/pull、provider 卡片与模态失败分支）、`tests/integration/test_encoder_card_flow.py`（worker 文档前缀与指纹哈希、search 查询前缀、切换模型名重算、同名卡指纹变化重算）；更新因新校验签名与缺失文件提示变化的旧测试（监测 `model_files._load_onnx_session`）。
+- 原因：把“模型是什么”从代码常量变成数据，让绝大多数 BERT/CLIP 衍生 ONNX 模型通过模型卡 + 两个内置编码器族即可接入；保持无代码执行与供应链风险，存储结构与接口路径不变，避免过早承诺插件 API。
+- 影响：新增 `cubby_library/embedding/{model_cards,model_files}.py` 与 3 个测试文件；修改 `embedding/{encoders,provider,manifest,worker}.py`、`services/{search,vector_state}.py`、`interfaces/{cli,cli_models}.py`、`scripts/{eval_retrieval,bench}.py`、docs/03、docs/04、docs/05、docs/install.md、docs/architecture.md、README/README.en、CHANGELOG；不改数据库 Schema、依赖、REST/MCP 路径与配置键。

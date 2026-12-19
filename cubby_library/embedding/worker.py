@@ -16,7 +16,7 @@ from PIL import Image
 from cubby_library.config import Config
 from cubby_library.embedding.cache import VectorCache
 from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash
-from cubby_library.embedding.encoders import ImageEncoder, TextEncoder
+from cubby_library.embedding.encoders import ImageEncoder, TextEncoder, encode_passage, encoder_hash_key
 from cubby_library.embedding.provider import EncoderProvider
 from cubby_library.storage.assets import AssetRow, get_asset_row, get_asset_tags, list_asset_ids
 from cubby_library.storage.db import connect, transaction, utc_now_iso
@@ -189,7 +189,7 @@ class VectorWorker:
             _LOG.debug("写入向量失败记录异常", exc_info=True)
 
     def _encode_text(self, encoder: TextEncoder, text: str) -> list[float]:
-        matrix = encoder.encode_texts([text])
+        matrix = encode_passage(encoder, text)
         return _validated_vector(matrix, expect_rows=1)
 
     def _process_text(self, conn: sqlite3.Connection, row: AssetRow) -> None:
@@ -198,7 +198,7 @@ class VectorWorker:
             return
         tags = get_asset_tags(conn, row.asset_id)
         composed = compose_text(_compose_values(row), tags)
-        digest = text_hash(encoder.model_name, composed)
+        digest = text_hash(encoder_hash_key(encoder), composed)
         meta = get_embedding_meta(conn, row.asset_id, "text")
         if (
             meta is not None
@@ -245,7 +245,7 @@ class VectorWorker:
         source_key = image_source_key(row.media_type, row.asset_key, row.preview_key)
         if source_key is None:
             return
-        digest = image_source_hash(encoder.model_name, source_key)
+        digest = image_source_hash(encoder_hash_key(encoder), source_key)
         meta = get_embedding_meta(conn, row.asset_id, "image")
         if (
             meta is not None

@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import importlib.util
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from cubby_library.config import Config
 from cubby_library.embedding.encoders import ImageEncoder, OnnxImageEncoder, OnnxTextEncoder, TextEncoder
+from cubby_library.embedding.model_cards import (
+    ModelCard,
+    is_safe_model_name,
+    missing_files,
+    resolve_card,
+)
 from cubby_library.errors import CubbyError
-
-TEXT_MODEL_FILES: tuple[str, ...] = ("model.onnx", "tokenizer.json")
-IMAGE_MODEL_SINGLE: tuple[str, ...] = ("model_quantized.onnx",)
-IMAGE_MODEL_SPLIT: tuple[str, ...] = ("vision_model.onnx", "text_model.onnx")
-IMAGE_MODEL_EXTRA: tuple[str, ...] = ("tokenizer.json", "preprocessor_config.json")
 
 
 @dataclass(frozen=True)
@@ -46,29 +49,8 @@ def image_model_name(config: Config) -> str:
     return config.vector.image_model
 
 
-def is_safe_model_name(name: str) -> bool:
-    """模型名只允许单层目录名，避免配置指向 models 目录之外。"""
-    if not name or name in (".", "..") or ".." in name:
-        return False
-    return "/" not in name and "\\" not in name and ":" not in name
-
-
-def missing_files_in_folder(kind: str, folder: Path) -> list[str]:
-    if kind == "text":
-        return [name for name in TEXT_MODEL_FILES if not (folder / name).is_file()]
-    if all((folder / name).is_file() for name in IMAGE_MODEL_SINGLE):
-        return [name for name in IMAGE_MODEL_EXTRA if not (folder / name).is_file()]
-    if all((folder / name).is_file() for name in IMAGE_MODEL_SPLIT):
-        return [name for name in IMAGE_MODEL_EXTRA if not (folder / name).is_file()]
-    return list(IMAGE_MODEL_SPLIT) + [name for name in IMAGE_MODEL_EXTRA if not (folder / name).is_file()]
-
-
-def missing_text_files(home: Path, config: Config) -> list[str]:
-    return missing_files_in_folder("text", home / "models" / text_model_name(config))
-
-
-def missing_image_files(home: Path, config: Config) -> list[str]:
-    return missing_files_in_folder("image", home / "models" / image_model_name(config))
+def _configured_name(kind: str, config: Config) -> str:
+    return text_model_name(config) if kind == "text" else image_model_name(config)
 
 
 def missing_runtime_dependencies() -> list[str]:
@@ -81,12 +63,24 @@ def _pull_hint(kind: str) -> str:
 
 
 def _base_info(kind: str, home: Path, config: Config) -> ModelInfo:
-    name = text_model_name(config) if kind == "text" else image_model_name(config)
+    name = _configured_name(kind, config)
     if config.vector.mode != "on":
         return ModelInfo(name, False, "向量模式已关闭（vector.mode=off）", "将 vector.mode 设为 on 后拉取模型")
     if not is_safe_model_name(name):
         return ModelInfo(name, False, "模型名称非法", "检查 config 中 vector.text_model / vector.image_model 配置")
-    missing = missing_text_files(home, config) if kind == "text" else missing_image_files(home, config)
+    folder = home / "models" / name
+    try:
+        card = resolve_card(name, folder)
+    except CubbyError as exc:
+        return ModelInfo(name, False, exc.message, exc.hint or _pull_hint(kind))
+    if card.modality != kind:
+        return ModelInfo(
+            name,
+            False,
+            f"模型卡声明的模态（{card.modality}）与当前配置（{kind}）不一致",
+            "检查 config 中 vector.text_model / vector.image_model 或模型卡 model.json",
+        )
+    missing = missing_files(card, folder)
     if missing:
         return ModelInfo(name, False, f"模型文件缺失：{', '.join(missing)}", _pull_hint(kind))
     missing_deps = missing_runtime_dependencies()
@@ -101,8 +95,58 @@ def _base_info(kind: str, home: Path, config: Config) -> ModelInfo:
 
 
 def inspect_models(home: Path, config: Config) -> dict[str, ModelInfo]:
-    """只检查模式、模型文件与运行时依赖（不加载 ONNX，供 doctor 快速自检）。"""
+    """只检查模式、模型卡、模型文件与运行时依赖（不加载 ONNX，供 doctor 快速自检）。"""
     return {"text": _base_info("text", home, config), "image": _base_info("image", home, config)}
+
+
+def _build_text_encoder(card: ModelCard, folder: Path) -> TextEncoder:
+    if card.arch != "bert-mean":
+        raise CubbyError(
+            "MODEL_UNAVAILABLE", f"文本模型不支持架构：{card.arch}", hint="model.json 的 arch 应为 bert-mean"
+        )
+    return OnnxTextEncoder(
+        folder,
+        model_name=card.name,
+        max_tokens=card.max_tokens,
+        pooling=card.pooling,
+        query_prefix=card.query_prefix,
+        passage_prefix=card.passage_prefix,
+        hash_key=card.hash_key,
+    )
+
+
+def _build_image_encoder(card: ModelCard, folder: Path) -> ImageEncoder:
+    if card.arch != "clip":
+        raise CubbyError("MODEL_UNAVAILABLE", f"图像模型不支持架构：{card.arch}", hint="model.json 的 arch 应为 clip")
+    return OnnxImageEncoder(
+        folder,
+        model_name=card.name,
+        max_tokens=card.max_tokens,
+        query_prefix=card.query_prefix,
+        hash_key=card.hash_key,
+    )
+
+
+def _load_model_encoder(
+    kind: str,
+    name: str,
+    folder: Path,
+    builder: Callable[[ModelCard, Path], object],
+) -> tuple[object | None, ModelInfo]:
+    """按模型卡与架构族装载编码器；卡片/架构/加载错误统一转为不可用状态。"""
+    try:
+        card = resolve_card(name, folder)
+        if card.modality != kind:
+            raise CubbyError(
+                "MODEL_UNAVAILABLE",
+                f"模型卡声明的模态（{card.modality}）与当前配置（{kind}）不一致",
+                hint="检查 config 中的模型名或模型卡 model.json",
+            )
+        return builder(card, folder), ModelInfo(name, True, "", "")
+    except CubbyError as exc:
+        return None, ModelInfo(name, False, f"模型加载失败：{exc.message}", exc.hint or _pull_hint(kind))
+    except Exception as exc:
+        return None, ModelInfo(name, False, f"模型加载失败：{exc}", _pull_hint(kind))
 
 
 class EncoderProvider:
@@ -128,7 +172,7 @@ class EncoderProvider:
         self._load_lock = threading.RLock()
 
     def _folder(self, kind: str) -> Path:
-        name = text_model_name(self.config) if kind == "text" else image_model_name(self.config)
+        name = _configured_name(kind, self.config)
         if not is_safe_model_name(name):
             return self.home / "models" / "__invalid_model_name__"
         return self.home / "models" / name
@@ -152,36 +196,21 @@ class EncoderProvider:
         self._image_loaded = True
         return True
 
-    def _load_failure(self, kind: str, exc: CubbyError) -> ModelInfo:
-        name = text_model_name(self.config) if kind == "text" else image_model_name(self.config)
-        hint = exc.hint or _pull_hint(kind)
-        return ModelInfo(name, False, f"模型加载失败：{exc.message}", hint)
-
     def _load_text_model(self) -> tuple[TextEncoder | None, ModelInfo]:
         """装载文本编码器并返回 (编码器, 状态)；不修改实例状态，供持锁调用方提交。"""
         base = _base_info("text", self.home, self.config)
         if not base.available:
             return None, base
-        try:
-            encoder = OnnxTextEncoder(self._folder("text"), model_name=base.name)
-        except CubbyError as exc:
-            return None, self._load_failure("text", exc)
-        except Exception as exc:
-            return None, ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("text"))
-        return encoder, ModelInfo(base.name, True, "", "")
+        encoder, info = _load_model_encoder("text", base.name, self._folder("text"), _build_text_encoder)
+        return cast(TextEncoder | None, encoder), info
 
     def _load_image_model(self) -> tuple[ImageEncoder | None, ModelInfo]:
         """装载图像编码器并返回 (编码器, 状态)；不修改实例状态，供持锁调用方提交。"""
         base = _base_info("image", self.home, self.config)
         if not base.available:
             return None, base
-        try:
-            encoder = OnnxImageEncoder(self._folder("image"), model_name=base.name)
-        except CubbyError as exc:
-            return None, self._load_failure("image", exc)
-        except Exception as exc:
-            return None, ModelInfo(base.name, False, f"模型加载失败：{exc}", _pull_hint("image"))
-        return encoder, ModelInfo(base.name, True, "", "")
+        encoder, info = _load_model_encoder("image", base.name, self._folder("image"), _build_image_encoder)
+        return cast(ImageEncoder | None, encoder), info
 
     def _ensure_text_locked(self) -> None:
         if self._load_injected("text"):

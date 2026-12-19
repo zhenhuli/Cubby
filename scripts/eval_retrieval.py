@@ -24,9 +24,9 @@ from PIL import Image, ImageDraw  # noqa: E402
 from cubby_library import runtime  # noqa: E402
 from cubby_library.auth.principal import host_principal  # noqa: E402
 from cubby_library.config import load_config  # noqa: E402
+from cubby_library.embedding.model_cards import missing_files, resolve_card  # noqa: E402
 from cubby_library.embedding.provider import (  # noqa: E402
     image_model_name,
-    missing_files_in_folder,
     missing_runtime_dependencies,
     text_model_name,
 )
@@ -381,14 +381,35 @@ def _render_image(spec: tuple[str, str, list[str], list[str], dict[str, str], tu
     return buffer.getvalue()
 
 
-def _prepare_home(temp_root: Path, models_from: Path) -> Path:
+def _resolve_source_model(kind: str, name: str, models_from: Path) -> None:
+    source = models_from / name
+    try:
+        card = resolve_card(name, source)
+    except CubbyError as exc:
+        raise FileNotFoundError(f"模型目录不可用：{source}（{exc.message}）") from exc
+    if card.modality != kind:
+        raise FileNotFoundError(f"模型卡声明的模态（{card.modality}）与当前配置（{kind}）不一致：{source}")
+    missing = missing_files(card, source)
+    if missing:
+        raise FileNotFoundError(f"缺少模型目录或文件：{source}（缺失 {', '.join(missing)}）")
+
+
+def _prepare_home(
+    temp_root: Path,
+    models_from: Path,
+    *,
+    text_model: str | None = None,
+    image_model: str | None = None,
+) -> Path:
     home = temp_root / "home"
     (home / "config").mkdir(parents=True, exist_ok=True)
+    vector: dict[str, object] = {"mode": "on"}
+    if text_model:
+        vector["text_model"] = text_model
+    if image_model:
+        vector["image_model"] = image_model
     (home / "config" / "cubby.json").write_text(
-        json.dumps(
-            {"server": {"open_browser": False}, "vector": {"mode": "on"}},
-            ensure_ascii=False,
-        ),
+        json.dumps({"server": {"open_browser": False}, "vector": vector}, ensure_ascii=False),
         encoding="utf-8",
     )
     config_text = load_config(home, env={})
@@ -396,10 +417,8 @@ def _prepare_home(temp_root: Path, models_from: Path) -> Path:
     models_root = home / "models"
     models_root.mkdir(parents=True, exist_ok=True)
     for kind, name in names.items():
+        _resolve_source_model(kind, name, models_from)
         source = models_from / name
-        missing = missing_files_in_folder(kind, source)
-        if missing:
-            raise FileNotFoundError(f"缺少模型目录或文件：{source}（缺失 {', '.join(missing)}）")
         destination = models_root / name
         try:
             os.symlink(source, destination, target_is_directory=True)
@@ -435,7 +454,14 @@ def _insert_golden_assets(ctx: Any) -> dict[str, str]:
     return key_to_id
 
 
-def run_eval(models_from: Path, *, limit: int = 10, verbose: bool = True) -> dict[str, Any]:
+def run_eval(
+    models_from: Path,
+    *,
+    limit: int = 10,
+    verbose: bool = True,
+    text_model: str | None = None,
+    image_model: str | None = None,
+) -> dict[str, Any]:
     if not models_from.is_dir():
         raise FileNotFoundError(f"模型目录不存在：{models_from}")
     missing_deps = missing_runtime_dependencies()
@@ -446,7 +472,7 @@ def run_eval(models_from: Path, *, limit: int = 10, verbose: bool = True) -> dic
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="cubby-eval-") as directory:
         temp_root = Path(directory)
-        home = _prepare_home(temp_root, models_from)
+        home = _prepare_home(temp_root, models_from, text_model=text_model, image_model=image_model)
         ctx = build_context(home)
         try:
             infos = ctx.services.vectors.provider.model_infos()
@@ -537,6 +563,12 @@ def main(argv: list[str] | None = None) -> int:
         help="包含文本/图像模型子目录的 models 目录（默认 CUBBY_EVAL_MODELS_DIR，其次当前环境数据目录下 models）",
     )
     parser.add_argument("--limit", type=int, default=10, help="每个查询取前 K 条（默认 10）")
+    parser.add_argument(
+        "--text-model", dest="text_model", default=None, help="覆盖文本模型名（默认 bge-small-zh-v1.5）"
+    )
+    parser.add_argument(
+        "--image-model", dest="image_model", default=None, help="覆盖图像模型名（默认 chinese-clip-vit-b16）"
+    )
     parser.add_argument("--json", action="store_true", help="只输出 JSON 结果")
     args = parser.parse_args(argv)
     if args.limit <= 0:
@@ -551,7 +583,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        report = run_eval(Path(raw_models), limit=args.limit, verbose=not args.json)
+        report = run_eval(
+            Path(raw_models),
+            limit=args.limit,
+            verbose=not args.json,
+            text_model=args.text_model,
+            image_model=args.image_model,
+        )
     except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
         print(f"评测失败：{exc}", file=sys.stderr)
         print("可先执行 cubby models pull all --from <本地模型目录> 或在线拉取模型后重试。", file=sys.stderr)

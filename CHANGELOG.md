@@ -11,12 +11,17 @@
 - 请求来源防护：Host 白名单、写请求同源校验，不信任代理头。
 - 开源配套文档：英文 README、贡献指南、行为准则、安全策略、架构概览、文档地图、文档站配置。
 - 每日维护：启动时与每 24 小时自动按保留期清理审计/用量明细，并回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件（D-069）。
+- 模型卡与轻量可插拔：`models/<模型名>/model.json` 描述模型的 `arch`（`bert-mean` / `clip` 编码器族）、`dim`、`max_tokens`、`pooling`（mean/cls）、`query_prefix`/`passage_prefix`、`file_groups`、下载源等；内置注册表新增可选模型卡 `multilingual-e5-small` 与 `bge-m3`；自定义 ONNX 模型无需改代码即可接入（D-070）。
+- 新增 `cubby models list [--json]`；`cubby models pull` 支持直接传模型名（`text` / `image` / `all` 仍按当前配置解析），自定义模型卡目录可用 `--from` 复制或声明下载源在线拉取。
+- `scripts/eval_retrieval.py` 支持 `--text-model` / `--image-model` 指定评测模型。
 
 ### Changed
 
 - **破坏性变更**：取消“回环免令牌”。回环访问同样需要凭证；`/mcp` 只接受 `Authorization: Bearer <令牌>`；桌面应用与自动打开的浏览器通过 `#host-token=` fragment 自动登录主人身份。升级后旧版无鉴权的本机 MCP 配置会返回 401，请在令牌页「本机主人」卡片重新「复制 MCP 配置」；旧格式会话 Cookie 失效，需要重新登录。
 - Web UI 二期视觉改版：「暖纸画廊」风格覆盖登录页、健康度、词表、审计、用量与令牌管理页。
 - 会话 Cookie 增加与令牌 secret 绑定的指纹（`SameSite=Strict`），重置令牌后旧 Cookie 与旧 Bearer 立即失效。
+- 向量缓存哈希改为 `hash_key = <模型名>#<模型卡规格指纹>`（覆盖 arch / dim / max_tokens / pooling / query_prefix / passage_prefix）：切换模型名，或修改模型卡编码参数，worker 都会自动重算向量；升级到本版本后首次启动会因指纹变化后台重算一次全部向量。
+- `cubby models pull` 的结果按模型名键控；图像模型不再写死 Chinese-CLIP 与固定 52 token，文本模型按模型卡支持 mean/cls 池化与查询/文档前缀（如 e5 的 `query: ` / `passage: `）。
 
 ### Fixed
 

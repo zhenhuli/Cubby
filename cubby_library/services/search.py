@@ -14,6 +14,7 @@ import numpy as np
 
 from cubby_library.auth.principal import Principal
 from cubby_library.config import Config
+from cubby_library.embedding.encoders import encode_query
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
@@ -180,7 +181,7 @@ class SearchService:
         if encoder is None or (allowed is not None and not allowed):
             return [], {}, False
         try:
-            matrix = encoder.encode_texts([query])
+            matrix = encode_query(encoder, query)
             if matrix.shape[0] < 1:
                 raise ValueError("查询编码为空")
             query_vector = np.asarray(matrix[0], dtype=np.float32)

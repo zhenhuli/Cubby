@@ -41,7 +41,7 @@ def test_models_availability_branches(tmp_path: Path, monkeypatch: Any) -> None:
     monkeypatch.setattr("cubby_library.embedding.provider.missing_runtime_dependencies", lambda: [])
     assert inspect_models(home, config)["text"].reason.startswith("模型文件缺失")
     assert "model.onnx" in inspect_models(home, config)["text"].reason
-    assert "vision_model.onnx" in inspect_models(home, config)["image"].reason
+    assert "model_quantized.onnx" in inspect_models(home, config)["image"].reason
     _write_model(home, config.vector.text_model, {"model.onnx": b"x", "tokenizer.json": b"{}"})
     text_info = inspect_models(home, config)["text"]
     assert text_info.available is True and text_info.reason == ""

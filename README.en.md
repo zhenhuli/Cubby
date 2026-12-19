@@ -61,7 +61,7 @@ Example client config (adapt to your MCP client):
 
 ## Architecture
 
-Python 3.11+ · Starlette / Uvicorn · SQLite (FTS5 trigram) · ONNX Runtime (`bge-small-zh-v1.5` for text, `chinese-clip-vit-b16` for images) · single-file vanilla HTML/CSS/JS Web UI. Ports: `8765` for MCP + REST + Web UI and `8766` for the signed file channel. Design docs in [docs/](docs/) are written in Chinese; start from the [doc map](docs/README.md), the [architecture overview](docs/architecture.md) or [README.md](README.md).
+Python 3.11+ · Starlette / Uvicorn · SQLite (FTS5 trigram) · ONNX Runtime (defaults: `bge-small-zh-v1.5` for text, `chinese-clip-vit-b16` for images; model cards make them swappable — optional built-in `multilingual-e5-small` / `bge-m3` or your own `model.json`) · single-file vanilla HTML/CSS/JS Web UI. Ports: `8765` for MCP + REST + Web UI and `8766` for the signed file channel. Design docs in [docs/](docs/) are written in Chinese; start from the [doc map](docs/README.md), the [architecture overview](docs/architecture.md) or [README.md](README.md).
 
 ## Development
 

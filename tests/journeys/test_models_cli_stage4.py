@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from cubby_library.embedding import manifest
+from cubby_library.embedding import model_files
 from cubby_library.interfaces.cli import main
 from tests.helpers import make_home
 
@@ -25,7 +25,7 @@ def _write_source(folder: Path, kind: str) -> None:
 
 
 def test_models_pull_from_local_and_skip(tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     home = make_home(tmp_path)
     config = json.loads((home / "config" / "cubby.json").read_text(encoding="utf-8"))
     text_model = config.get("vector", {}).get("text_model", "bge-small-zh-v1.5")
@@ -51,7 +51,7 @@ def test_models_pull_from_local_and_skip(tmp_path: Path, capsys: Any, monkeypatc
 
 
 def test_models_pull_single_direct_folder_and_errors(tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
-    monkeypatch.setattr(manifest, "_load_onnx_session", lambda path: None)
+    monkeypatch.setattr(model_files, "_load_onnx_session", lambda path: None)
     home = make_home(tmp_path)
     config = json.loads((home / "config" / "cubby.json").read_text(encoding="utf-8"))
     image_model = config.get("vector", {}).get("image_model", "chinese-clip-vit-b16")

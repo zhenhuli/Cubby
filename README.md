@@ -26,7 +26,7 @@ Agent / CLI / 浏览器
    ▼
 Cubby 主服务（8765）
    ├─ 严格校验 → SQLite（资产、FTS5、向量）+ 对象存储（data/objects）
-   └─ 本地 ONNX 模型（models/）：bge-small-zh-v1.5（文本）· Chinese-CLIP（图像）
+   └─ 本地 ONNX 模型（models/，模型卡可切换）：默认 bge-small-zh-v1.5（文本）· Chinese-CLIP（图像）
 ```
 
 ## 快速开始
@@ -97,7 +97,8 @@ Cubby 主服务（8765）
 | `cubby desktop` | 桌面应用模式：打开应用窗口并启动服务，关闭窗口即停止服务 |
 | `cubby serve` | 前台启动服务（`--host`、`--port`、`--file-port`、`--no-browser` 等） |
 | `cubby home set <目录>` / `cubby home show [--json]` | 设置 / 查看当前环境的数据目录指针 |
-| `cubby models pull [text\|image\|all] [--from <目录>]` | 拉取或从本地目录复制检索模型 |
+| `cubby models pull [text\|image\|all\|<模型名>] [--from <目录>]` | 拉取或从本地目录复制检索模型（内置名或自定义模型名均可） |
+| `cubby models list [--json]` | 查看内置与已安装模型（模态、架构、维度、是否可用，含 `multilingual-e5-small` / `bge-m3` 可选卡） |
 | `cubby doctor` | 自检：Python、依赖、数据目录、端口、模型与向量运行时 |
 | `cubby upload <文件> --caption ... --description ... --tags ...` | 人工上传并入库（自动查重、上传原文件与封面/代理、创建资产） |
 | `cubby download <asset_id> [-o <路径>] [--variant original\|preview\|proxy]` | 下载原文件 / 预览 / 代理 |
@@ -123,7 +124,7 @@ Cubby 主服务（8765）
 
 - **分层**：接口层（MCP / REST / CLI）→ 应用服务层（资产、检索、鉴权、治理）→ 存储与模型层（SQLite、对象存储、向量、ONNX），单向依赖。
 - **技术栈**：Python 3.11+、Starlette、Uvicorn、SQLite（FTS5 trigram）、ONNX Runtime；Web UI 为单文件原生 HTML / CSS / JS。
-- **模型**：`bge-small-zh-v1.5`（文本向量）与 `chinese-clip-vit-b16`（图像向量），不随仓库与发布包分发，存放在数据目录的 `models/` 下。
+- **模型**：默认 `bge-small-zh-v1.5`（文本向量）与 `chinese-clip-vit-b16`（图像向量），不随仓库与发布包分发，存放在数据目录的 `models/` 下。模型规格由模型卡（`model.json`）数据化：可用内置可选卡（`multilingual-e5-small`、`bge-m3`），或把自己的 ONNX 模型与 `model.json` 放进 `models/<模型名>/` 后在 `config/cubby.json` 切换（不改代码，见 [docs/05-检索与向量.md](docs/05-检索与向量.md) §4）。
 - **端口**：主服务 `8765`（MCP + REST + Web UI），文件通道 `8766`（限时签名上传 / 下载）；开发环境默认 `8865 / 8866`。
 - **数据目录**：`data/`、`config/`、`logs/`、`models/`，由 `cubby home set` 指定，没有隐式默认位置。
 

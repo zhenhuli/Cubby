@@ -25,7 +25,7 @@ interfaces/   MCP 工具、REST 路由、CLI、文件通道、桌面壳（协议
 services/     应用服务：资产、检索、治理、传输、向量状态（事务编排与业务规则）
    │
    ├─ storage/      SQLite（迁移、资产、FTS、向量、令牌、审计、用量）与对象存储
-   ├─ embedding/    文本拼装、ONNX 编码器、模型 manifest 与拉取、向量缓存与 worker
+   ├─ embedding/    文本拼装、ONNX 编码器（bert-mean / clip 族）、模型卡与拉取、向量缓存与 worker
    ├─ retrieval/    四路召回、RRF、重排特征（constants.py 为权重单一来源）
    ├─ auth/         令牌、Cookie 会话与指纹、权限判定、签名文件令牌、登录限流
    └─ validation/   字段契约校验与规范化（与接口层共用同一实现）
@@ -45,7 +45,7 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 ### 检索（`search_assets` / `GET /api/assets`）
 
 - 硬过滤（`status`、`media_type`、`category`、标签、时长、归属等）先在 SQL 中限定候选集；
-- 四路召回：标签、FTS5 全文（trigram，短词降级 `LIKE`）、文本语义（`bge-small-zh-v1.5`）、图像语义（Chinese-CLIP，以文搜图 / 视频封面）；
+- 四路召回：标签、FTS5 全文（trigram，短词降级 `LIKE`）、文本语义（默认 `bge-small-zh-v1.5`，按模型卡加查询前缀）、图像语义（默认 Chinese-CLIP，以文搜图 / 视频封面）；
 - `retrieval/rrf.py` 融合 → `retrieval/features.py` 加权重排 → 每条结果带 `match_reason`，降级写入 `notes`；空查询直接按过滤条件列表分页。
 - 细节与权重见 [05-检索与向量.md](05-检索与向量.md)。
 
@@ -68,7 +68,7 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 | 库端职责 | 只做校验 + 存储 + 向量 + 检索；不调用大模型、不做媒体处理（不转码、不抽帧、不生成缩略图 / 代理） | 02 §2、02 §5 |
 | 入库信息不完整 | 直接拒绝并逐字段说明如何修正，避免「存进去却搜不到」 | 02 §2、03 §7 |
 | 查重 | 强制去重：`file_hash` 全局唯一，重复入库返回既有资产 | 03 §7.1 |
-| 模型 | 不随仓库与发布包分发；`cubby models pull` 按源重试拉取或 `--from` 复制；缺失自动降级 | 05 §4 |
+| 模型 | 不随仓库与发布包分发；规格由模型卡（`model.json`）数据化，可切内置可选卡或用自定义 ONNX 模型（不改代码，不加载第三方插件）；`cubby models pull` 按源重试拉取或 `--from` 复制；缺失自动降级 | 05 §4 |
 | 词表 | 给 Agent 的业务参考与自查清单，不是入库硬规则 | 02 §6 |
 | 删除 | 默认归档可恢复；彻底删除仅主人、限已归档资产、需 `confirm_asset_id` 二次确认 | 03 §7.3、04 §2 |
 | 程序与数据 | 数据目录必须显式指定并持久化，正式 / 开发环境指针与端口隔离 | 08 §1.1 |

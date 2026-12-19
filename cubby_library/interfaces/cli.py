@@ -1,4 +1,4 @@
-"""Cubby 命令行入口：serve / desktop / home / upload / download / doctor / models pull（docs/04 §3）。"""
+"""Cubby 命令行入口：serve / desktop / home / upload / download / doctor / models pull|list（docs/04 §3）。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.cli_doctor import run_doctor
 from cubby_library.interfaces.cli_home import run_home_set, run_home_show
-from cubby_library.interfaces.cli_models import run_models_pull
+from cubby_library.interfaces.cli_models import run_models_list, run_models_pull
 from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
@@ -80,10 +80,13 @@ def _add_home_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
 def _add_models_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     models = subparsers.add_parser("models", help="模型管理")
     models_sub = models.add_subparsers(dest="models_command", required=True)
-    pull = models_sub.add_parser("pull", help="拉取文本/图像 ONNX 模型")
-    pull.add_argument("target", nargs="?", choices=["text", "image", "all"], default="all")
+    pull = models_sub.add_parser("pull", help="拉取模型（text、image、all 或内置/自定义模型名）")
+    pull.add_argument("target", nargs="?", default="all", help="text、image、all 或模型名（默认 all）")
     pull.add_argument("--from", dest="from_dir", default=None, help="从本地齐备模型目录复制")
     pull.add_argument("--home", default=None, help=_HOME_HELP)
+    lst = models_sub.add_parser("list", help="列出内置与已安装模型")
+    lst.add_argument("--home", default=None, help=_HOME_HELP)
+    lst.add_argument("--json", action="store_true", help="输出 JSON")
 
 
 def _add_upload_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -269,6 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "doctor":
             return run_doctor(args)
         if args.command == "models":
+            if args.models_command == "list":
+                return run_models_list(args)
             return run_models_pull(args)
     except CubbyError as exc:
         hint = f"（{exc.hint}）" if exc.hint else ""

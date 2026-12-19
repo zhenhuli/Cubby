@@ -45,6 +45,24 @@ class ImageEncoder(Protocol):
         """用视觉塔编码 PIL 图片，返回 L2 归一化矩阵。"""
 
 
+def encode_query(encoder: TextEncoder | ImageEncoder, text: str) -> FloatArray:
+    """查询编码：套用模型卡的 query_prefix 后调用编码器（注入的假编码器无该属性视为空串）。"""
+    prefix = str(getattr(encoder, "query_prefix", ""))
+    return encoder.encode_texts([prefix + text])
+
+
+def encode_passage(encoder: TextEncoder, text: str) -> FloatArray:
+    """文档（素材拼装文本）编码：套用模型卡的 passage_prefix 后调用编码器。"""
+    prefix = str(getattr(encoder, "passage_prefix", ""))
+    return encoder.encode_texts([prefix + text])
+
+
+def encoder_hash_key(encoder: TextEncoder | ImageEncoder) -> str:
+    """向量哈希使用的模型指纹键；编码器未提供 hash_key 时退回模型名。"""
+    key = getattr(encoder, "hash_key", None)
+    return key if isinstance(key, str) and key else encoder.model_name
+
+
 class _EncodedLike(Protocol):
     ids: list[int]
     attention_mask: list[int]
@@ -222,9 +240,12 @@ def _mean_pool(hidden: FloatArray, attention: IntArray) -> FloatArray:
     return cast(FloatArray, (summed / counts).astype(np.float32, copy=False))
 
 
-def _extract_embedding(output: NDArray[np.generic], attention: IntArray | None) -> FloatArray:
+def _extract_embedding(output: NDArray[np.generic], attention: IntArray | None, *, pooling: str = "mean") -> FloatArray:
+    """从模型输出取向量：3D 输出按 pooling（mean/cls）池化，2D 输出视为已池化。"""
     array = np.asarray(output, dtype=np.float32)
     if array.ndim == 3:
+        if pooling == "cls":
+            return _normalize_rows(cast(FloatArray, array[:, 0, :]))
         pooled: FloatArray
         if attention is None:
             pooled = np.asarray(array.mean(axis=1), dtype=np.float32)
@@ -266,11 +287,27 @@ def _text_feed(
 
 
 class OnnxTextEncoder:
-    """bge-small-zh-v1.5 文本编码器：WordPiece 分词 + 均值池化 + L2 归一化。"""
+    """arch=bert-mean 文本编码器族：WordPiece 分词 + 池化（mean/cls）+ L2 归一化。"""
 
-    def __init__(self, folder: Path, *, model_name: str) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        model_name: str,
+        max_tokens: int = TEXT_MAX_TOKENS,
+        pooling: str = "mean",
+        query_prefix: str = "",
+        passage_prefix: str = "",
+        hash_key: str | None = None,
+    ) -> None:
+        if pooling not in ("mean", "cls"):
+            raise CubbyError("MODEL_UNAVAILABLE", f"不支持的文本池化方式：{pooling}", hint="pooling 只能是 mean 或 cls")
         self.model_name = model_name
-        self._tokenizer = HFTokenizer(folder / "tokenizer.json", max_length=TEXT_MAX_TOKENS)
+        self.hash_key = hash_key or model_name
+        self.query_prefix = query_prefix
+        self.passage_prefix = passage_prefix
+        self.pooling = pooling
+        self._tokenizer = HFTokenizer(folder / "tokenizer.json", max_length=max_tokens)
         self._session = create_onnx_session(folder / "model.onnx")
         self._output_name = _pick_output_name(self._session, ("last_hidden_state", "sentence_embedding"))
 
@@ -280,7 +317,7 @@ class OnnxTextEncoder:
         batch = self._tokenizer.encode_batch(texts)
         feed = _text_feed(self._session, batch)
         outputs = self._session.run([self._output_name], feed)
-        return _extract_embedding(outputs[0], batch.attention_mask)
+        return _extract_embedding(outputs[0], batch.attention_mask, pooling=self.pooling)
 
 
 def _config_floats(raw: Mapping[str, Any], key: str, default: Sequence[float]) -> tuple[float, float, float]:
@@ -398,13 +435,22 @@ class _ClipSessions:
 
 
 class OnnxImageEncoder:
-    """Chinese-CLIP 图像编码器：文本塔编码查询、视觉塔编码图片。"""
+    """arch=clip 图像编码器族：文本塔编码查询、视觉塔编码图片。"""
 
-    def __init__(self, folder: Path, *, model_name: str) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        model_name: str,
+        max_tokens: int = IMAGE_TEXT_MAX_TOKENS,
+        query_prefix: str = "",
+        hash_key: str | None = None,
+    ) -> None:
         self.model_name = model_name
-        self._tokenizer = HFTokenizer(
-            folder / "tokenizer.json", max_length=IMAGE_TEXT_MAX_TOKENS, fixed_length=IMAGE_TEXT_MAX_TOKENS
-        )
+        self.hash_key = hash_key or model_name
+        self.query_prefix = query_prefix
+        self.passage_prefix = ""
+        self._tokenizer = HFTokenizer(folder / "tokenizer.json", max_length=max_tokens, fixed_length=max_tokens)
         self._preprocess = load_preprocessor(folder)
         self._sessions = _ClipSessions(folder)
 

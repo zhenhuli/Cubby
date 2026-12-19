@@ -58,7 +58,9 @@ macOS 示例：`cubby home set ~/CubbyData`。
 ### 2.3 自检与拉取模型
 
 - `cubby doctor`：检查 Python、依赖、数据目录可写性、配置、端口与模型 / 向量运行时；缺模型或缺 `onnxruntime` 只显示 WARN 与补齐命令，不阻塞启动。
-- `cubby models pull [text|image|all] [--from <本地模型目录>] [--home <数据目录>]`：在线从 huggingface / hf-mirror 拉取 `bge-small-zh-v1.5`（文本）与 `chinese-clip-vit-b16`（图像），或从本地目录复制。默认目标为 `all`；模型先落临时目录、校验必需文件 / JSON / ONNX 可加载后再原子替换，失败保留旧模型；启动服务不会自动联网下载模型。
+- `cubby models pull [text|image|all|<模型名>] [--from <本地模型目录>] [--home <数据目录>]`：`text` / `image` / `all` 按当前配置的模型名拉取（默认 `bge-small-zh-v1.5` 与 `chinese-clip-vit-b16`），也可直接传内置或自定义模型名（如 `multilingual-e5-small`、`bge-m3`）；在线从模型卡声明的下载源（huggingface / hf-mirror）拉取，或 `--from` 从本地目录复制。模型先落临时目录、按模型卡校验必需文件 / JSON / ONNX 可加载后再原子替换，失败保留旧模型；启动服务不会自动联网下载模型。
+- `cubby models list [--json]`：查看内置模型（含可选的多语言模型）与已安装的自定义模型，以及各自是否已安装、是否为当前配置使用。
+- 自定义模型（方案 B 轻量可插拔）：在 `models/<模型名>/` 放入 `model.json` 模型卡与模型文件，再把 `config/cubby.json` 的 `vector.text_model` 或 `vector.image_model` 改为该模型名并重启；字段与示例见 `docs/05` §4。只支持内置的 `bert-mean`（文本）与 `clip`（图像）编码器族，不加载第三方 Python 插件。
 - 模型按 manifest 顺序尝试多个下载源，每个源有限重试、失败换下一个；全部失败时返回各源原因与 `--from` / 网络检查提示。Agent 不要在同一个失败地址上无限重试。
 - 缺少 `onnxruntime` / `numpy` / `tokenizers` 时服务仍可启动，向量状态为 `unavailable` 并自动降级为标签 / 全文检索；补齐后执行 `cubby models pull`，并在 Web UI 健康度页或 `POST /api/vector/reindex` 重算。
 

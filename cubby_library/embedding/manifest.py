@@ -1,216 +1,40 @@
-"""模型清单、完整性校验与 cubby models pull 拉取实现（docs/05 §4、docs/04 CLI）。"""
+"""模型拉取、校验与列表（model.json 模型卡驱动，docs/05 §4、docs/04 CLI）。"""
 
 from __future__ import annotations
 
-import importlib
-import json
 import os
 import shutil
 import tempfile
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 
 from cubby_library.config import Config
-from cubby_library.embedding.provider import (
-    IMAGE_MODEL_EXTRA,
-    IMAGE_MODEL_SINGLE,
-    IMAGE_MODEL_SPLIT,
-    TEXT_MODEL_FILES,
-    image_model_name,
+from cubby_library.embedding.model_cards import (
+    CARD_FILENAME,
+    ModelCard,
+    builtin_card,
+    builtin_cards,
     is_safe_model_name,
-    missing_files_in_folder,
-    text_model_name,
+    missing_files,
+    read_card,
+    select_file_group,
+)
+from cubby_library.embedding.model_files import (
+    _load_onnx_session as _load_onnx_session,
+)
+from cubby_library.embedding.model_files import (
+    _structural_onnx_check as _structural_onnx_check,
+)
+from cubby_library.embedding.model_files import (
+    validate_model_folder,
 )
 from cubby_library.errors import CubbyError
 
 DOWNLOAD_ATTEMPTS_PER_SOURCE = 2
 DOWNLOAD_TIMEOUT_SECONDS = 120
 DOWNLOAD_RETRY_DELAY_SECONDS = 0.5
-
-
-@dataclass(frozen=True)
-class ModelFileSpec:
-    remote_path: str
-    filename: str
-
-
-@dataclass(frozen=True)
-class ModelSource:
-    name: str
-    base_url: str
-
-
-@dataclass(frozen=True)
-class ModelSpec:
-    kind: str
-    files: tuple[ModelFileSpec, ...]
-    sources: tuple[ModelSource, ...]
-
-
-def _hf_sources(repo: str) -> tuple[ModelSource, ...]:
-    return (
-        ModelSource("huggingface", f"https://huggingface.co/{repo}/resolve/main"),
-        ModelSource("hf-mirror", f"https://hf-mirror.com/{repo}/resolve/main"),
-    )
-
-
-MODEL_SPECS: dict[str, ModelSpec] = {
-    "text": ModelSpec(
-        kind="text",
-        files=(
-            ModelFileSpec("onnx/model.onnx", "model.onnx"),
-            ModelFileSpec("tokenizer.json", "tokenizer.json"),
-        ),
-        sources=_hf_sources("Xenova/bge-small-zh-v1.5"),
-    ),
-    "image": ModelSpec(
-        kind="image",
-        files=(
-            ModelFileSpec("onnx/model_quantized.onnx", "model_quantized.onnx"),
-            ModelFileSpec("tokenizer.json", "tokenizer.json"),
-            ModelFileSpec("preprocessor_config.json", "preprocessor_config.json"),
-        ),
-        sources=_hf_sources("Xenova/chinese-clip-vit-base-patch16"),
-    ),
-}
-
-
-def _model_name(kind: str, config: Config) -> str:
-    name = text_model_name(config) if kind == "text" else image_model_name(config)
-    if not is_safe_model_name(name):
-        raise CubbyError(
-            "INVALID_ARGUMENT",
-            f"模型名称非法：{name}",
-            hint="检查 config 中 vector.text_model / vector.image_model 配置",
-        )
-    return name
-
-
-def _onnx_files_for(kind: str, folder: Path) -> list[str]:
-    if kind == "text":
-        return ["model.onnx"]
-    if (folder / "model_quantized.onnx").is_file():
-        return ["model_quantized.onnx"]
-    return ["vision_model.onnx", "text_model.onnx"]
-
-
-def _required_files_for(kind: str, folder: Path) -> list[str]:
-    if kind == "text":
-        return list(TEXT_MODEL_FILES)
-    if (folder / "model_quantized.onnx").is_file():
-        return list(IMAGE_MODEL_SINGLE) + list(IMAGE_MODEL_EXTRA)
-    return list(IMAGE_MODEL_SPLIT) + list(IMAGE_MODEL_EXTRA)
-
-
-def _read_varint(data: bytes, position: int) -> tuple[int, int]:
-    value = 0
-    shift = 0
-    while position < len(data) and shift <= 63:
-        byte = data[position]
-        position += 1
-        value |= (byte & 0x7F) << shift
-        if not byte & 0x80:
-            return value, position
-        shift += 7
-    raise ValueError("varint 截断")
-
-
-def _read_proto_field(data: bytes, position: int) -> tuple[int, int, int | None, int]:
-    """解析一个 protobuf 顶层字段，返回 (field, wire, 数值/长度, 下一位置)。"""
-    tag, position = _read_varint(data, position)
-    field, wire = tag >> 3, tag & 7
-    if field == 0:
-        raise ValueError("非法字段号")
-    if wire == 0:
-        value, next_position = _read_varint(data, position)
-        return field, wire, value, next_position
-    if wire == 1:
-        return field, wire, None, position + 8
-    if wire == 2:
-        length, data_start = _read_varint(data, position)
-        end = data_start + length
-        if end > len(data):
-            raise ValueError("长度越界")
-        return field, wire, length, end
-    if wire == 5:
-        return field, wire, None, position + 4
-    raise ValueError("不支持的 wire type")
-
-
-def _onnx_invalid(path: Path) -> CubbyError:
-    return CubbyError(
-        "MODEL_UNAVAILABLE",
-        f"ONNX 模型文件非法：{path.name}",
-        hint="模型文件可能损坏，请重新拉取或更换 --from 来源",
-    )
-
-
-def _structural_onnx_check(path: Path) -> None:
-    """无 onnxruntime 时的兜底结构校验：顶层必须是含 ir_version 与 graph 的 protobuf。"""
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise _onnx_invalid(path) from exc
-    position = 0
-    ir_version: int | None = None
-    has_graph = False
-    try:
-        while position < len(data):
-            field, wire, value, position = _read_proto_field(data, position)
-            if field == 1 and wire == 0 and value is not None:
-                ir_version = value
-            if field == 7 and wire == 2:
-                has_graph = bool(value)
-    except ValueError as exc:
-        raise _onnx_invalid(path) from exc
-    if ir_version is None or ir_version < 1 or not has_graph:
-        raise _onnx_invalid(path)
-
-
-def _load_onnx_session(path: Path) -> object | None:
-    """优先真实加载 ONNX；缺少 onnxruntime 时退化到结构校验。"""
-    try:
-        runtime = importlib.import_module("onnxruntime")
-    except ImportError:
-        _structural_onnx_check(path)
-        return None
-    try:
-        session: object = runtime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-    except Exception as exc:
-        raise CubbyError(
-            "MODEL_UNAVAILABLE",
-            f"ONNX 模型无法加载：{path.name}",
-            hint="模型文件可能损坏，请重新拉取或更换 --from 来源",
-        ) from exc
-    return session
-
-
-def _validate_json_object(path: Path, label: str) -> None:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CubbyError("MODEL_UNAVAILABLE", f"{label} 无法读取或不是合法 JSON") from exc
-    if not isinstance(raw, dict):
-        raise CubbyError("MODEL_UNAVAILABLE", f"{label} 顶层必须是对象")
-
-
-def validate_model_folder(kind: str, folder: Path) -> None:
-    """校验必需文件、JSON 配置与 ONNX 可加载性；失败抛 MODEL_UNAVAILABLE。"""
-    missing = missing_files_in_folder(kind, folder)
-    if missing:
-        raise CubbyError(
-            "MODEL_UNAVAILABLE",
-            f"模型文件不完整，缺少：{', '.join(missing)}",
-            hint="检查模型目录或 --from 路径是否齐备",
-        )
-    _validate_json_object(folder / "tokenizer.json", "tokenizer.json")
-    if kind == "image":
-        _validate_json_object(folder / "preprocessor_config.json", "preprocessor_config.json")
-    for name in _onnx_files_for(kind, folder):
-        _load_onnx_session(folder / name)
 
 
 def _download_file(url: str, target: Path) -> None:
@@ -258,104 +82,166 @@ def _install_directory(temp: Path, destination: Path) -> None:
         shutil.rmtree(backup, ignore_errors=True)
 
 
-def _copy_from_local(kind: str, source: Path, temp: Path) -> None:
-    for name in _required_files_for(kind, source):
+def _copy_from_local(card: ModelCard, source: Path, temp: Path) -> None:
+    for name in select_file_group(card, source):
         shutil.copy2(source / name, temp / name)
+    if (source / CARD_FILENAME).is_file():
+        shutil.copy2(source / CARD_FILENAME, temp / CARD_FILENAME)
 
 
-def _resolve_local_source(kind: str, from_dir: Path, model_name: str, single: bool) -> Path:
-    nested = from_dir / model_name
+def _resolve_local_source(name: str, from_dir: Path, *, single: bool) -> Path:
+    nested = from_dir / name
     if nested.is_dir():
         return nested
     if single:
         return from_dir
     raise CubbyError(
         "INVALID_ARGUMENT",
-        f"本地模型目录缺少子目录：{model_name}",
-        hint="拉取 all 时 --from 应指向包含各模型子目录的父目录，或指定 text/image 单个目标",
+        f"本地模型目录缺少子目录：{name}",
+        hint="拉取 all 时 --from 应指向包含各模型子目录的父目录，或指定 text/image/模型名 单个目标",
     )
 
 
-def _existing_is_valid(kind: str, destination: Path) -> bool:
+def _existing_is_valid(card: ModelCard, destination: Path) -> bool:
     if not destination.is_dir():
         return False
     try:
-        validate_model_folder(kind, destination)
+        validate_model_folder(card, destination)
     except CubbyError:
         return False
     return True
 
 
-def _result(kind: str, name: str, action: str, source: str, destination: Path) -> dict[str, object]:
-    return {"kind": kind, "name": name, "action": action, "source": source, "path": str(destination)}
+def _result(card: ModelCard, action: str, source: str, destination: Path) -> dict[str, object]:
+    return {
+        "name": card.name,
+        "modality": card.modality,
+        "action": action,
+        "source": source,
+        "path": str(destination),
+    }
+
+
+def _card_for_online(name: str, destination: Path) -> ModelCard:
+    if (destination / CARD_FILENAME).is_file():
+        card = read_card(destination, expected_name=name)
+        assert card is not None
+        return card
+    builtin = builtin_card(name)
+    if builtin is not None:
+        return builtin
+    raise CubbyError(
+        "INVALID_ARGUMENT",
+        f"未知模型：{name}",
+        hint=(
+            "用 cubby models list 查看内置模型名，或先用 "
+            "cubby models pull <模型名> --from <本地目录> 导入带 model.json 的自定义模型"
+        ),
+    )
+
+
+def _card_for_source(name: str, source_dir: Path) -> ModelCard:
+    card = read_card(source_dir, expected_name=name)
+    if card is not None:
+        return card
+    builtin = builtin_card(name)
+    if builtin is not None:
+        return builtin
+    raise CubbyError(
+        "MODEL_UNAVAILABLE",
+        f"本地模型目录缺少模型卡 model.json，无法识别自定义模型：{name}",
+        hint="在源目录提供 model.json（字段见 docs/05 §4），或使用内置模型名（cubby models list 查看）",
+    )
 
 
 def _pull_from_local(
-    kind: str,
-    model_name: str,
+    card: ModelCard,
     destination: Path,
     models_root: Path,
     source_dir: Path,
 ) -> dict[str, object]:
-    missing = missing_files_in_folder(kind, source_dir)
+    missing = missing_files(card, source_dir)
     if missing:
         raise CubbyError(
             "MODEL_UNAVAILABLE",
             f"本地目录模型不完整，缺少：{', '.join(missing)}",
             hint="检查 --from 路径是否包含齐备的模型文件",
         )
-    temp = Path(tempfile.mkdtemp(prefix=f".pull-{kind}-", dir=models_root))
+    temp = Path(tempfile.mkdtemp(prefix="-pull-", dir=models_root))
     try:
-        _copy_from_local(kind, source_dir, temp)
-        validate_model_folder(kind, temp)
+        _copy_from_local(card, source_dir, temp)
+        validate_model_folder(card, temp)
         _install_directory(temp, destination)
     finally:
         shutil.rmtree(temp, ignore_errors=True)
-    return _result(kind, model_name, "pulled", f"local:{source_dir}", destination)
+    return _result(card, "pulled", f"local:{source_dir}", destination)
 
 
-def _pull_from_remote(kind: str, model_name: str, destination: Path, models_root: Path) -> dict[str, object]:
-    spec = MODEL_SPECS[kind]
+def _pull_from_remote(card: ModelCard, destination: Path, models_root: Path) -> dict[str, object]:
+    if not card.sources or not card.downloads:
+        raise CubbyError(
+            "MODEL_UNAVAILABLE",
+            f"模型卡未声明下载源：{card.name}",
+            hint=f"请用 cubby models pull {card.name} --from <本地目录> 提供模型文件",
+        )
     failures: list[dict[str, str]] = []
-    for source in spec.sources:
-        temp = Path(tempfile.mkdtemp(prefix=f".pull-{kind}-", dir=models_root))
+    for source in card.sources:
+        temp = Path(tempfile.mkdtemp(prefix="-pull-", dir=models_root))
         try:
-            for file_spec in spec.files:
-                _download_with_retry(f"{source.base_url}/{file_spec.remote_path}", temp / file_spec.filename)
-            validate_model_folder(kind, temp)
+            for item in card.downloads:
+                _download_with_retry(f"{source.base_url}/{item.remote_path}", temp / item.filename)
+            validate_model_folder(card, temp)
+            if (destination / CARD_FILENAME).is_file():
+                # 自定义模型目录自带的模型卡不随原子替换丢失
+                shutil.copy2(destination / CARD_FILENAME, temp / CARD_FILENAME)
             _install_directory(temp, destination)
         except (RuntimeError, CubbyError, OSError) as exc:
             failures.append({"source": source.name, "reason": str(exc)})
             continue
         finally:
             shutil.rmtree(temp, ignore_errors=True)
-        return _result(kind, model_name, "pulled", source.name, destination)
+        return _result(card, "pulled", source.name, destination)
     raise CubbyError(
         "MODEL_UNAVAILABLE",
-        f"模型下载失败：{model_name}",
-        hint="检查网络/代理，或改用 cubby models pull <text|image|all> --from <本地目录>",
+        f"模型下载失败：{card.name}",
+        hint=f"检查网络/代理，或改用 cubby models pull {card.name} --from <本地目录>",
         details={"sources": failures},
     )
 
 
-def _pull_one(
-    home: Path,
-    config: Config,
-    kind: str,
-    *,
-    from_dir: Path | None,
-    single: bool,
-) -> dict[str, object]:
-    model_name = _model_name(kind, config)
-    models_root = home / "models"
-    models_root.mkdir(parents=True, exist_ok=True)
-    destination = models_root / model_name
-    if from_dir is None and _existing_is_valid(kind, destination):
-        return _result(kind, model_name, "skipped", "existing", destination)
-    if from_dir is not None:
-        source_dir = _resolve_local_source(kind, from_dir, model_name, single)
-        return _pull_from_local(kind, model_name, destination, models_root, source_dir)
-    return _pull_from_remote(kind, model_name, destination, models_root)
+def _pull_one(models_root: Path, name: str, *, from_dir: Path | None, single: bool) -> dict[str, object]:
+    destination = models_root / name
+    if from_dir is None:
+        card = _card_for_online(name, destination)
+        if _existing_is_valid(card, destination):
+            return _result(card, "skipped", "existing", destination)
+        return _pull_from_remote(card, destination, models_root)
+    source_dir = _resolve_local_source(name, from_dir, single=single)
+    card = _card_for_source(name, source_dir)
+    return _pull_from_local(card, destination, models_root, source_dir)
+
+
+def _resolve_targets(config: Config, target: str) -> list[str]:
+    if target == "all":
+        names = [config.vector.text_model, config.vector.image_model]
+        if names[0] == names[1]:
+            raise CubbyError(
+                "INVALID_ARGUMENT",
+                "文本模型与图像模型不能同名",
+                hint="在 config/cubby.json 的 vector 中分别配置不同的模型名",
+            )
+        return names
+    if target == "text":
+        return [config.vector.text_model]
+    if target == "image":
+        return [config.vector.image_model]
+    if not is_safe_model_name(target):
+        raise CubbyError(
+            "INVALID_ARGUMENT",
+            f"模型名称非法：{target}",
+            hint="模型名只能是单层目录名，或使用 text / image / all",
+        )
+    return [target]
 
 
 def pull_models(
@@ -365,13 +251,69 @@ def pull_models(
     target: str = "all",
     from_dir: Path | None = None,
 ) -> dict[str, object]:
-    """拉取一个或全部模型，返回每个模型的处理结果。"""
-    if target not in ("text", "image", "all"):
-        raise CubbyError("INVALID_ARGUMENT", "模型目标只能是 text、image 或 all")
+    """拉取一个或全部模型，返回以模型名为键的处理结果。"""
     if from_dir is not None and not from_dir.is_dir():
         raise CubbyError("INVALID_ARGUMENT", f"本地模型目录不存在：{from_dir}")
-    kinds = ["text", "image"] if target == "all" else [target]
+    names = _resolve_targets(config, target)
+    models_root = home / "models"
+    models_root.mkdir(parents=True, exist_ok=True)
     results: dict[str, dict[str, object]] = {}
-    for kind in kinds:
-        results[kind] = _pull_one(home, config, kind, from_dir=from_dir, single=target != "all")
+    for name in names:
+        results[name] = _pull_one(models_root, name, from_dir=from_dir, single=len(names) == 1)
     return {"ok": True, "models": results}
+
+
+def _configured_as(name: str, config: Config) -> str | None:
+    roles = [
+        kind
+        for kind, current in (("text", config.vector.text_model), ("image", config.vector.image_model))
+        if current == name
+    ]
+    return "+".join(roles) if roles else None
+
+
+def _model_entry(card: ModelCard, folder: Path, config: Config) -> dict[str, object]:
+    installed = folder.is_dir() and not missing_files(card, folder)
+    return {
+        "name": card.name,
+        "modality": card.modality,
+        "arch": card.arch,
+        "dim": card.dim,
+        "max_tokens": card.max_tokens,
+        "pooling": card.pooling,
+        "description": card.description,
+        "builtin": builtin_card(card.name) is not None,
+        "installed": installed,
+        "configured": _configured_as(card.name, config),
+        "online_pull": bool(card.sources and card.downloads),
+    }
+
+
+def list_models(home: Path, config: Config) -> dict[str, object]:
+    """列出内置模型与 models 目录下的自定义模型（只检查文件齐备性，不加载 ONNX）。"""
+    models_root = home / "models"
+    entries: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for builtin in builtin_cards():
+        seen.add(builtin.name)
+        entries.append(_model_entry(builtin, models_root / builtin.name, config))
+    if models_root.is_dir():
+        for folder in sorted(path for path in models_root.iterdir() if path.is_dir()):
+            if folder.name in seen or not (folder / CARD_FILENAME).is_file():
+                continue
+            try:
+                custom_card = read_card(folder, expected_name=folder.name)
+            except CubbyError as exc:
+                entries.append(
+                    {
+                        "name": folder.name,
+                        "configured": _configured_as(folder.name, config),
+                        "builtin": False,
+                        "installed": False,
+                        "error": exc.message,
+                    }
+                )
+                continue
+            if custom_card is not None:
+                entries.append(_model_entry(custom_card, folder, config))
+    return {"ok": True, "models": entries}
