@@ -106,6 +106,14 @@ def test_read_token_mcp_permission_matrix(tmp_path: Path) -> None:
                 headers=headers,
             )
             assert delete_error["code"] == "FORBIDDEN" and delete_error["details"]["reason"] == "host_only"
+            vocabulary_error = tool_err(
+                lan,
+                "update_vocabulary",
+                {"version": 1, "groups": [], "aliases": {}, "forbidden": []},
+                headers=headers,
+            )
+            assert vocabulary_error["code"] == "FORBIDDEN"
+            assert vocabulary_error["details"]["reason"] == "host_only"
         finally:
             lan.close()
 
@@ -164,6 +172,14 @@ def test_write_token_owner_isolation_and_host_override(tmp_path: Path) -> None:
                 headers=headers,
             )
             assert writer_delete["code"] == "FORBIDDEN" and writer_delete["details"]["reason"] == "host_only"
+            writer_vocabulary = tool_err(
+                lan,
+                "update_vocabulary",
+                {"version": 1, "groups": [], "aliases": {}, "forbidden": []},
+                headers=headers,
+            )
+            assert writer_vocabulary["code"] == "FORBIDDEN"
+            assert writer_vocabulary["details"]["reason"] == "host_only"
             purged = tool_ok(main, "delete_asset", {"asset_id": asset_id, "confirm_asset_id": asset_id})
             assert purged["ok"] is True
         finally:

@@ -40,6 +40,7 @@ def test_mcp_initialize_protocol_and_notifications(tmp_path: Path) -> None:
         assert result["capabilities"]["tools"]["listChanged"] is False
         assert result["instructions"] == INSTRUCTIONS
         assert "get_contract" in result["instructions"] and "duplicate_archived" in result["instructions"]
+        assert "update_vocabulary" in result["instructions"]
         assert len(result["instructions"]) < 3500
         custom = _post(
             main,
@@ -82,11 +83,12 @@ def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
         listed = _post(main, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools = listed.json()["result"]["tools"]
         assert tuple(tool["name"] for tool in tools) == TOOL_NAMES
-        assert len(tools) == 12
+        assert len(tools) == 13
         names = {tool["name"] for tool in tools}
         assert names == {
             "get_contract",
             "library_health",
+            "update_vocabulary",
             "find_duplicate",
             "get_upload_url",
             "get_download_url",
@@ -108,7 +110,12 @@ def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
         assert "只读" in descriptions["search_assets"]
         assert "读写" in descriptions["create_asset"]
         assert "仅主机主人" in descriptions["delete_asset"]
+        assert "仅主机主人" in descriptions["update_vocabulary"]
         assert "duplicate_archived" in descriptions["create_asset"]
+        vocabulary_props = next(t for t in tools if t["name"] == "update_vocabulary")["inputSchema"]
+        assert set(vocabulary_props["required"]) == {"version", "groups", "aliases", "forbidden"}
+        assert set(vocabulary_props["properties"]) == {"version", "groups", "aliases", "forbidden"}
+        assert vocabulary_props["additionalProperties"] is False
         update_props = next(t for t in tools if t["name"] == "update_asset")["inputSchema"]["properties"]
         assert "asset_id" in update_props and "if_revision" in update_props and "caption" in update_props
         create_props = next(t for t in tools if t["name"] == "create_asset")["inputSchema"]["properties"]
@@ -231,7 +238,7 @@ def test_get_contract_sections_and_versions(tmp_path: Path) -> None:
         ):
             assert required in full["schemas"]
         guide_names = [guide["name"] for guide in full["guides"]]
-        assert guide_names == ["ingest", "search", "inspect"]
+        assert guide_names == ["ingest", "search", "inspect", "vocabulary"]
         assert all("content" not in guide for guide in full["guides"])
         assert all(guide["summary"] for guide in full["guides"])
 
@@ -247,7 +254,12 @@ def test_get_contract_sections_and_versions(tmp_path: Path) -> None:
         assert ingest["name"] == "ingest" and "入库流程" in ingest["content"]
         assert ingest["version"]
         all_guides = tool_ok(main, "get_contract", {"section": "guides"})
-        assert len(all_guides["guides"]) == 3
+        assert len(all_guides["guides"]) == 4
+        vocabulary_guides = tool_ok(main, "get_contract", {"section": "guides", "names": ["vocabulary"]})
+        vocabulary_guide = vocabulary_guides["guides"][0]
+        assert vocabulary_guide["name"] == "vocabulary" and vocabulary_guide["content"]
+        for marker in ("get_contract", "update_vocabulary", "version", "groups", "aliases", "forbidden"):
+            assert marker in vocabulary_guide["content"]
         assert json.dumps(full, ensure_ascii=False)
 
 
@@ -265,3 +277,8 @@ def test_guide_schema_examples_validate() -> None:
         payload = json.loads(block)
         validate_schema("asset_create.json", payload)
         assert payload["media_type"] in {"image", "video", "audio"}
+
+    vocab_text = (root / "contracts" / "guides" / "vocabulary.md").read_text(encoding="utf-8")
+    vocab_blocks = re.findall(r"```json vocabulary\n(.*?)```", vocab_text, flags=re.S)
+    assert len(vocab_blocks) == 1
+    validate_schema("vocabulary.json", json.loads(vocab_blocks[0]))

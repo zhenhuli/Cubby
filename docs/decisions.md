@@ -513,3 +513,14 @@
   7. 二期仍保持单文件内嵌与全部静态约束：CSP nonce 恰好 2 处，无外链 URL、无 `style=`、无 `innerHTML`、无外链脚本，进度条宽度通过 CSSOM 设置；所有动态内容继续经 `textContent` 渲染；测试断言未放宽。
 - 原因：一期只完成壳、素材库与详情；其余五页与登录页沿用旧版蓝灰样式与表格/表单布局，与「暖纸画廊」方向割裂，且审计与令牌信息密度高、缺少层级。二期用同一套 token 重排信息层级并补齐窄屏适配。
 - 影响：仅修改 `cubby_library/static/index.html` 与文档（`docs/04 §5` 与本记录）；REST 接口、Schema、MCP、CLI、存储与服务层均未改动；全量 pytest 557 passed、`scripts/verify.py --quick` 通过，并以真实浏览器对治理各页、登录/错误令牌/读写令牌与非主机权限、430px 窄屏及控制台错误完成冒烟验证。
+
+## D-063 MCP 新增词表维护工具 update_vocabulary 与 vocabulary 指南
+- 日期：2026-12-19
+- 决策：
+  1. MCP 工具集由 12 个增至 13 个：新增 `update_vocabulary`（`TOOL_NAMES` 位于 `library_health` 之后），入参出参复用 `contracts/schema/vocabulary.json`（`version`/`groups`/`aliases`/`forbidden` 必填、`additionalProperties: false`），语义为整体替换写回 `config/vocabulary.json`；读取词表仍由 `get_contract(section=vocabulary)` 承担，不新增重复的读取工具。
+  2. 权限保持仅主机主人（本机回环 `127.0.0.1`/`::1`）：复用 `GovernanceService.update_vocabulary` 的 `require_host`，局域网只读/读写令牌调用返回 `FORBIDDEN`（`details.reason="host_only"`）；校验、原子写文件、版本递增（当前版本 + 1）与审计 `vocabulary.update` 与 Web UI / `PUT /api/vocabulary` 共用同一实现。
+  3. 校验错误可操作：MCP 入参 Schema 校验失败（由 `handlers.run_tool` 按工具选择 `guide`）与语义校验失败（`GovernanceService.update_vocabulary` 将 `validate_vocabulary_data` 的 `CONFIG_ERROR` 转 `raise_invalid(..., guide="vocabulary")`）统一返回 `INVALID_ARGUMENT` + `details.errors[]`，并附 `guide="vocabulary"` 与 `contract_hint`；REST `PUT /api/vocabulary` 同步返回该引导信息。
+  4. 新增指南 `contracts/guides/vocabulary.md`：说明 `get_contract(section=vocabulary)` 读取 → 修改 → `update_vocabulary` 整体写回流程、字段上限与唯一性/单层别名规则、示例、错误处理与审计；`GUIDE_NAMES` 扩为 `ingest/search/inspect/vocabulary`，`GUIDE_SUMMARIES`、`get_contract` 工具描述与 `initialize` 的 `instructions` 同步增加词表维护要点；健康度未配置词表提示补充 `update_vocabulary`。
+  5. 文档同步：docs/04 §2（13 个工具、工具表项、§2.1 instructions 与指南/错误说明）、docs/04 §4、docs/02 §6、docs/03 §3 词表配置说明、docs/06 §1/§3/§6、docs/07 契约测试说明与 README；`scripts/verify.py` 未改动，新指南由 `tests/unit/test_mcp_contract.py` 契约测试覆盖。
+- 原因：用户明确要求词表管理也加入 MCP，软件全面面向 Agent，词表应由 Agent 按业务素材维护而非人手工填写；此前只有 Web UI / REST 能写词表，MCP 缺少对应写工具，Agent 无法独立完成词表管理闭环。
+- 影响：`cubby_library/interfaces/mcp/tool_definitions.py`、`handlers.py`、`descriptions.py`、`cubby_library/services/contracts.py`、`governance.py`，新增 `contracts/guides/vocabulary.md`，补充 `tests/unit/test_mcp_contract.py`、`tests/integration/test_governance_stage3.py`、`tests/security/test_stage3_security.py` 与上述文档；不改数据库结构与 REST 路径，既有权限矩阵不变。

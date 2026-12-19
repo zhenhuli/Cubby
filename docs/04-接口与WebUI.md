@@ -42,7 +42,7 @@
 - **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。
 - **预览与代理全部由调用方提供**：调用方/CLI 用 `purpose=preview`（视频/音频封面图）与 `purpose=proxy`（浏览器可播视频/音频）上传；库端不生成缩略图、不抽帧、不转码；图片在 Web UI 直接使用原图。
 
-## 2. MCP 工具集（已确认，12 个）
+## 2. MCP 工具集（已确认，13 个）
 
 - 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用主服务端口（正式环境默认 8765，开发环境默认 8865）。
 - 鉴权：本机回环（`127.0.0.1`/`::1`）免令牌，自动主人权限；局域网 `/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie），按令牌权限与资产归属判定。
@@ -52,6 +52,7 @@
 | --- | --- | --- |
 | `get_contract` | 只读 | 取契约：`section=vocabulary` / `schemas` / `guides` / `all`；Agent 入库前调用 |
 | `library_health` | 只读 | 只读健康度：资产统计、模型与向量状态、待补/失败数量、存储占用、是否配置词表（06 §5） |
+| `update_vocabulary` | **仅主机主人（本机回环）** | 整体写回词表（`version`/`groups`/`aliases`/`forbidden`，入参出参同 `vocabulary.json`）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，提交后以当前版本 +1 递增并写审计 `vocabulary.update`，返回保存后的完整词表；字段错误 `INVALID_ARGUMENT` + `details.errors`（`guide="vocabulary"`）；局域网令牌调用 `FORBIDDEN`（`details.reason="host_only"`）；与 Web UI 词表页、`PUT /api/vocabulary` 共用同一服务逻辑 |
 | `find_duplicate` | 只读 | 按 `file_hash` / `asset_key` 查重，返回命中资产（含 `status` 与 `asset_id`），不写库 |
 | `get_upload_url` | 读写 | 申请 `purpose=asset\|preview\|proxy` 的限时上传 URL 与对象 key；需写权限 |
 | `get_download_url` | 只读 | 按 `variant=original\|preview\|proxy` 申请限时下载 URL；需读权限 |
@@ -65,7 +66,7 @@
 
 - 已移除 / 不提供：`list_assets`（空查询 `search_assets` 代替）、`check_retrievable`（由 `get_asset` 的 `vector_status` 与 `search_assets` 验证代替）、建议/复核类工具、`record_usage` / `usage_stats` / `list_audit`（库端自动记使用；统计与审计仅在主机 Web UI）、批量更新工具（巡检由主机 Agent 逐条调用 `update_asset`）。
 - 巡检：主机主人使用 Agent 通过本机回环 MCP 调 `search_assets`（空查询 + 过滤与分页）列出资产 → `get_asset` 检查字段 → 人确认后 `update_asset` 直接修改。
-- 归属限制：写权限令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；只读工具对所有有效令牌开放；`delete_asset` 仅本机回环主人可调用。
+- 归属限制：写权限令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；只读工具对所有有效令牌开放；`delete_asset` 与 `update_vocabulary` 仅本机回环主人可调用。
 
 ### 2.1 面向 Agent 的自描述与指南（不依赖 Skill，已确认）
 
@@ -77,13 +78,15 @@
   3. 硬规则：`caption/description/tags` 必填与长度限制；视频必传 `preview_key` 与 `technical(duration,width,height)`；音频必传 `duration` 且 `voice` 必传 `transcript`；图片 `preview_key` 与 `transcript` 必须为空；禁止伪造 `asset_key`/哈希；
   4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。`caption` 具体一句话；`tags` 3–8 个短分类词；`extra_keywords` 放同义词/品牌/细节；`attributes` 用稳定键值；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；
   5. 校验失败按 `details.errors[]` 逐字段修正后重试，不重复提交同一非法 payload；命中归档资产返回 `duplicate_archived` 时不自动复活（按 03 §7.1 处理）。
+  6. 词表维护（仅主机主人本机回环）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，修改后调用 `update_vocabulary` 完整提交 `version`/`groups`/`aliases`/`forbidden`（整体替换，未提交条目会被移除），服务端递增版本并写审计 `vocabulary.update`；规则与流程见 `vocabulary` 指南。
 - **工具自描述（`tools/list`）**：每个工具写清用途、权限、关键参数含义与约束、副作用（是否写库/申请上传/删除）、典型错误；参数 description 与 JSON Schema 均带约束和示例；只读/读写/仅主机在描述中写明。
 - **`get_contract` 指南（单一真源 `contracts/guides/*.md`）**：
   - `ingest`（必读）：完整入库流程逐步说明；逐字段用途、必填、上下限、填写标准与正反例；按图片、视频、音频（bgm/voice/sfx）分别给出推荐字段组合与示例；**`description` 两层写法（首段检索摘要 + 后续剪辑可用性细节）与“检索后无需抽帧/重新检测即可判断素材内容与用法”的填写目标**；视频封面帧选择（最有代表性一帧，音频可选展示封面）；词表参考用法（分组、规范标签、别名、禁用词仅供自查）；`technical` 来源；错误码与修正闭环；重复与归档重复处理；入库后用 `get_asset` / `search_assets` 验证的方法。
   - `search`：自然语言与标签/过滤写法、空查询列表与分页、`match_reason`/`notes`/`zero_hit` 解读、各检索路适用场景、下载流程。
   - `inspect`：主机巡检流程（`search_assets` 空查询翻页 → `get_asset` → 人确认 → `update_asset`）。
+  - `vocabulary`：主机词表维护——`get_contract(section=vocabulary)` 读取当前词表 → 修改 → `update_vocabulary` 整体写回（字段上限、唯一性与单层别名校验、示例、错误处理、版本递增与审计）。
   - `get_contract` 支持 `section=guides`、`names=[...]` 限定；`section=all` 返回指南名称与摘要，不返回全文以控制上下文；指南、Schema、词表均带版本号。
-- **校验错误可操作**：`details.errors[]` 逐字段返回 `{field, code, message, hint}`，`hint` 写清期望（长度范围、缺失字段示例、该 `media_type`/`category` 的必填项）；错误顶层附 `guide: "ingest"` 与 `contract_hint`；禁止返回堆栈或含糊的“参数错误”。
+- **校验错误可操作**：`details.errors[]` 逐字段返回 `{field, code, message, hint}`，`hint` 写清期望（长度范围、缺失字段示例、该 `media_type`/`category` 的必填项）；错误顶层附 `guide`（入库为 `ingest`、词表为 `vocabulary`）与 `contract_hint`；禁止返回堆栈或含糊的“参数错误”。
 - **契约测试约束**：`verify.py` 检查指南文件存在且覆盖全部必填字段、各媒体模板、正反例与错误恢复说明；`tools/list` 描述与 `instructions` 非空且包含关键流程要点；指南示例能通过 Schema 校验（07 §1 契约测试）。
 
 ## 3. CLI `cubby`
@@ -121,7 +124,7 @@
 | 彻底删除 | `POST /api/assets/{asset_id}/purge` | 仅主机 | 资产必须已归档并提交 `confirm_asset_id=asset_id`；局域网令牌返回 `FORBIDDEN` |
 | 健康度 | `GET /api/health` | 读 | 同 `library_health`：资产/存储统计、模型与向量状态、待补/失败数量、是否配置词表 |
 | 标签统计 | `GET /api/tags` | 读 | 筛选栏与标签统计（标签、数量） |
-| 词表 | `GET /api/vocabulary`（读）、`PUT /api/vocabulary`（仅主机） | 读 / 仅主机 | 读词表供界面展示；写词表校验后写回、递增版本并写审计 `vocabulary.update` |
+| 词表 | `GET /api/vocabulary`（读）、`PUT /api/vocabulary`（仅主机） | 读 / 仅主机 | 读词表供界面展示；写词表校验后写回、递增版本并写审计 `vocabulary.update`（与 MCP `update_vocabulary` 共用同一服务逻辑） |
 | 审计 / 用量 | `GET /api/audit`、`GET /api/usage` | 仅主机 | 治理页查看；用量默认近 90 天 |
 | 令牌管理 | `GET/POST /api/tokens`、`PATCH/DELETE /api/tokens/{token_id}`、`POST /api/tokens/{token_id}/reset` | 仅主机 | 本机令牌管理页；令牌明文仅在此组接口返回，不写日志 |
 | 向量 | `POST /api/vector/reindex` | 仅主机 | 触发缺失/失败向量重算；不接受指定模型之外的参数；模型缺失返回 503 `MODEL_UNAVAILABLE` |

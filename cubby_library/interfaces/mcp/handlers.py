@@ -68,6 +68,8 @@ def _dispatch(
     result = _dispatch_query(name, args, principal, services, request_host)
     if result is not None:
         return result
+    if name == "update_vocabulary":
+        return services.governance.update_vocabulary(principal, args)
     return _dispatch_asset(name, args, principal, services)
 
 
@@ -86,7 +88,8 @@ def run_tool(
         error = CubbyError("INVALID_ARGUMENT", "工具参数必须是 JSON 对象", hint="用 arguments 对象传参")
         return True, error.to_dict()
     try:
-        validate_payload_against_schema(tool["inputSchema"], arguments, guide="ingest")
+        guide = "vocabulary" if name == "update_vocabulary" else "ingest"
+        validate_payload_against_schema(tool["inputSchema"], arguments, guide=guide)
         payload = _dispatch(name, arguments, principal, services, request_host)
         return False, payload
     except CubbyError as exc:

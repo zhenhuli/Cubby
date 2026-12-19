@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cubby_library.auth.principal import Principal, require_host
 from cubby_library.config import Config
@@ -222,7 +222,9 @@ class GovernanceService:
             normalized = validate_vocabulary_data(dict(payload))
         except CubbyError as exc:
             if exc.code == "CONFIG_ERROR":
-                raise CubbyError("INVALID_ARGUMENT", exc.message, hint=exc.hint, details=exc.details) from exc
+                raw_errors = exc.details.get("errors")
+                errors = cast(list[dict[str, str]], raw_errors) if isinstance(raw_errors, list) else []
+                raise_invalid(errors, guide="vocabulary")
             raise
         current = load_vocabulary(self.home)
         new_version = int(current.get("version", 0)) + 1
@@ -264,7 +266,10 @@ class GovernanceService:
 
     def _vocabulary_status(self) -> tuple[bool, str]:
         if not vocabulary_path(self.home).is_file():
-            return False, "未配置词表（仅提示）：可由主机主人通过 PUT /api/vocabulary 或 config/vocabulary.json 配置"
+            return False, (
+                "未配置词表（仅提示）：可由主机主人通过本机回环 MCP update_vocabulary、"
+                "Web UI 词表页或 PUT /api/vocabulary 配置"
+            )
         try:
             load_vocabulary(self.home)
         except CubbyError as exc:

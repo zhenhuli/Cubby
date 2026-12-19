@@ -92,7 +92,8 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 
 - 本机 MCP：`http://127.0.0.1:8765/mcp`（streamable-http，免令牌、自动主人权限）。
 - 局域网 MCP：`http://<主机局域网IP>:8765/mcp`，请求头 `Authorization: Bearer <令牌>`；令牌可在 Web UI 令牌管理页“复制 MCP 配置”获得（含服务地址、`/mcp`、Bearer 令牌与提示文本）。
-- 接入后先调用 `get_contract` / 阅读 `initialize` 的 `instructions` 与 `tools/list`（12 个工具说明及 `ingest`/`search`/`inspect` 指南）。
+- 接入后先调用 `get_contract` / 阅读 `initialize` 的 `instructions` 与 `tools/list`（13 个工具说明及 `ingest`/`search`/`inspect`/`vocabulary` 指南）。
+- 主机词表维护：由本机 Agent 走回环 MCP 完成——先 `get_contract(section="vocabulary")` 读取当前词表，修改后调用 `update_vocabulary` 整体写回（仅主机主人可调用，版本自动递增并写审计；详见 `vocabulary` 指南）；Web UI 词表页保留供查看与少量手工调整。
 - CLI 入库与下载：
   - `cubby upload <文件> --caption "一句话标题" --description "描述（20–4000 字）" --tags 标签1,标签2 [--media-type image|video|audio --preview 封面.jpg --category clip|raw|bgm|voice|sfx --duration 秒 --width 像素 --height 像素 --proxy 代理.mp4 --json]`
   - `cubby download <asset_id> [-o 目标路径] [--variant original|preview|proxy] [--force]`
@@ -114,7 +115,7 @@ Cubby 是面向个人、小团队与小公司的本机 / 局域网小型全能�
 | [01-AI开发治理.md](docs/01-AI开发治理.md) | 全章定稿：规则优先级与硬约束、改动流程、代码干净标准、门禁与自查、文档治理 |
 | [02-产品定位与范围.md](docs/02-产品定位与范围.md) | 产品定位与范围全章定稿（定位、原则、用户与规模、场景、边界、词表、成功标准） |
 | [03-资产模型与数据契约.md](docs/03-资产模型与数据契约.md) | 全章定稿：统一资产模型、字段契约与严格校验、数据目录、配置、SQLite 表结构、错误码、安全与写入流程 |
-| [04-接口与WebUI.md](docs/04-接口与WebUI.md) | 全章定稿：服务端口与文件通道、MCP 工具集（12 个）、REST 端点、CLI、Web UI 页面规格 |
+| [04-接口与WebUI.md](docs/04-接口与WebUI.md) | 全章定稿：服务端口与文件通道、MCP 工具集（13 个）、REST 端点、CLI、Web UI 页面规格 |
 | [05-检索与向量.md](docs/05-检索与向量.md) | 全章定稿：分媒体文本拼装、四路召回与融合重排、模型交付与降级、评测调优 |
 | [06-AI素材治理.md](docs/06-AI素材治理.md) | 全章定稿：人驱动巡检、主机/令牌权限划分、审计与只读健康度/用量 |
 | [07-工程质量与验收.md](docs/07-工程质量与验收.md) | 全章定稿：测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |

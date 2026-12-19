@@ -15,7 +15,7 @@ from cubby_library.validation.common import field_error, raise_invalid
 CONTRACTS_ROOT = contracts_root()
 GUIDES_DIR = CONTRACTS_ROOT / "guides"
 SCHEMA_DIR = CONTRACTS_ROOT / "schema"
-GUIDE_NAMES: tuple[str, ...] = ("ingest", "search", "inspect")
+GUIDE_NAMES: tuple[str, ...] = ("ingest", "search", "inspect", "vocabulary")
 SECTIONS = ("vocabulary", "schemas", "guides", "all")
 
 

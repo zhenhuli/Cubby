@@ -14,6 +14,7 @@ from tests.helpers import (
     create_video,
     harness,
     make_home,
+    tool_err,
     tool_ok,
 )
 
@@ -89,6 +90,55 @@ def test_health_tags_and_vocabulary(tmp_path: Path) -> None:
             conn.close()
         tags = main.get("/api/tags").json()
         assert tags["total"] == 4 and tags["items"][0]["count"] == 2
+
+
+def test_mcp_update_vocabulary_and_errors(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home) as (ctx, main, _files):
+        initial = tool_ok(main, "get_contract", {"section": "vocabulary"})
+        assert initial["version"] == 1
+        payload = {
+            "version": 1,
+            "groups": [{"name": "主体", "tags": ["人物", "动物"]}, {"name": "场景", "tags": ["室内"]}],
+            "aliases": {"白兔": "兔子"},
+            "forbidden": ["敏感词"],
+        }
+        saved = tool_ok(main, "update_vocabulary", payload)
+        assert saved["version"] == 2
+        assert saved["groups"] == [{"name": "主体", "tags": ["人物", "动物"]}, {"name": "场景", "tags": ["室内"]}]
+        assert saved["aliases"] == {"白兔": "兔子"} and saved["forbidden"] == ["敏感词"]
+        assert tool_ok(main, "get_contract", {"section": "vocabulary"})["version"] == 2
+        again = tool_ok(main, "update_vocabulary", payload)
+        assert again["version"] == 3
+        health = main.get("/api/health").json()
+        assert health["integrity"]["vocabulary_configured"] is True
+
+        duplicate = {**payload, "groups": [{"name": "甲", "tags": ["猫"]}, {"name": "乙", "tags": ["猫"]}]}
+        error = tool_err(main, "update_vocabulary", duplicate)
+        assert error["code"] == "INVALID_ARGUMENT"
+        assert error["details"]["guide"] == "vocabulary"
+        assert "vocabulary" in error["details"]["contract_hint"]
+        assert any(
+            item["field"] == "groups.tags" and item["code"] == "duplicate" for item in error["details"]["errors"]
+        )
+
+        missing = tool_err(main, "update_vocabulary", {"version": 1, "groups": []})
+        assert missing["code"] == "INVALID_ARGUMENT"
+        missing_fields = {item["field"] for item in missing["details"]["errors"]}
+        assert {"aliases", "forbidden"} <= missing_fields
+        assert missing["details"]["guide"] == "vocabulary"
+
+        unknown = tool_err(main, "update_vocabulary", {**payload, "extra": 1})
+        assert unknown["code"] == "INVALID_ARGUMENT"
+        assert unknown["details"]["errors"][0]["field"] == "extra"
+
+        assert main.get("/api/vocabulary").json()["version"] == 3
+        conn = connect(ctx.db_path)
+        try:
+            audits = list_audit(conn, action="vocabulary.update")
+            assert len(audits) == 2 and audits[0].detail["version"] == 3
+        finally:
+            conn.close()
 
 
 def test_audit_usage_reindex_and_permissions(tmp_path: Path) -> None:

@@ -29,6 +29,9 @@ INSTRUCTIONS = "\n".join(
         "7. 下载先 get_download_url（variant=original|preview|proxy）再 GET download_url；"
         "search_assets 空查询 + 过滤/分页即资产列表，非空查询走标签/全文/文本语义/视觉语义四路融合排序；"
         "notes 出现 vector: unavailable 或 visual: unavailable 表示模型缺失降级，可提示主人运行 cubby models pull。",
+        "8. 词表维护仅主机主人本机回环可做：先 get_contract(section=vocabulary) 读取当前词表，修改后调用 "
+        "update_vocabulary 完整提交 version/groups/aliases/forbidden（整体替换，未提交条目会被移除），"
+        "版本自动递增并写审计 vocabulary.update；规则与流程见 vocabulary 指南。",
     ]
 )
 
@@ -36,4 +39,5 @@ GUIDE_SUMMARIES: dict[str, str] = {
     "ingest": "完整入库流程、逐字段填写标准、分媒体模板、正反例与错误修正闭环",
     "search": "自然语言与标签/过滤查询、结果解读、下载流程",
     "inspect": "主机巡检：空查询翻页 → get_asset → 人确认 → update_asset",
+    "vocabulary": "主机词表维护：读取当前词表 → 修改并整体写回 update_vocabulary → 校验与审计",
 }
