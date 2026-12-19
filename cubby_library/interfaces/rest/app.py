@@ -9,7 +9,7 @@ from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from cubby_library import APP_NAME, __version__
@@ -49,6 +49,8 @@ from cubby_library.interfaces.rest.token_routes import (
 from cubby_library.runtime import resolve_home
 
 _INDEX_HTML = Path(__file__).resolve().parents[2] / "static" / "index.html"
+_FAVICON_PNG = Path(__file__).resolve().parents[2] / "static" / "favicon.png"
+_FAVICON_ICO = Path(__file__).resolve().parents[2] / "static" / "favicon.ico"
 _CSP_NONCE_PLACEHOLDER = "__CSP_NONCE__"
 _CSP_TEMPLATE = (
     "default-src 'self'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
@@ -77,10 +79,27 @@ async def index(_request: Request) -> HTMLResponse:
     return response
 
 
+def _static_icon(path: Path, media_type: str) -> Response:
+    response = Response(path.read_bytes(), media_type=media_type)
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+async def favicon_png(_request: Request) -> Response:
+    return _static_icon(_FAVICON_PNG, "image/png")
+
+
+async def favicon_ico(_request: Request) -> Response:
+    return _static_icon(_FAVICON_ICO, "image/x-icon")
+
+
 def _routes() -> list[Route]:
     return [
         Route("/health", health),
         Route("/", index),
+        Route("/favicon.png", favicon_png),
+        Route("/favicon.ico", favicon_ico),
         Route("/api/config", config_info),
         Route("/api/login", login, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),

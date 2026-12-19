@@ -11,6 +11,7 @@
 - 请求来源防护：Host 白名单、写请求同源校验，不信任代理头。
 - 开源配套文档：英文 README、贡献指南、行为准则、安全策略、架构概览、文档地图、文档站配置。
 - 每日维护：启动时与每 24 小时自动按保留期清理审计/用量明细，并回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件（D-069）。
+- 启用新品牌 logo：Web UI 侧边栏与登录页品牌位改用四色收纳格 SVG 图形，新增同源 `/favicon.png` 与 `/favicon.ico`，浏览器标签页与 `cubby desktop` 的 `--app` 应用窗口/任务栏均显示新图标。
 - 模型卡与轻量可插拔：`models/<模型名>/model.json` 描述模型的 `arch`（`bert-mean` / `clip` 编码器族）、`dim`、`max_tokens`、`pooling`（mean/cls）、`query_prefix`/`passage_prefix`、`file_groups`、下载源等；内置注册表新增可选模型卡 `multilingual-e5-small` 与 `bge-m3`；自定义 ONNX 模型无需改代码即可接入（D-070）。
 - 新增 `cubby models list [--json]`；`cubby models pull` 支持直接传模型名（`text` / `image` / `all` 仍按当前配置解析），自定义模型卡目录可用 `--from` 复制或声明下载源在线拉取。
 - `scripts/eval_retrieval.py` 支持 `--text-model` / `--image-model` 指定评测模型。

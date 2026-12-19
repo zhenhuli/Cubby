@@ -63,6 +63,34 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert "state.librarySeq" in html and "state.detailSeq" in html
         assert "node.dataset.errorFor === String(item.field)" in html
         assert "[data-error-for='\" + String(item.field)" not in html
+        # 品牌 logo：页面内两处品牌标使用新四格图形，favicon 走同源静态路由
+        assert html.count('viewBox="0 0 168 168"') == 2
+        for color in ("#FF6B4A", "#19B3A6", "#FFC53D", "#1D1B3A"):
+            assert html.count(color) >= 2
+        assert '<link rel="icon" type="image/png" sizes="256x256" href="/favicon.png">' in html
+        assert '<link rel="icon" href="/favicon.ico" sizes="any">' in html
+        assert "mark-accent" not in html
+
+
+def test_favicon_routes_are_public_and_served(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    context = build_context(home)
+    app = create_app(context=context)
+    client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50001))
+    try:
+        png = client.get("/favicon.png")
+        assert png.status_code == 200
+        assert png.headers["content-type"].startswith("image/png")
+        assert png.headers["cache-control"] == "public, max-age=86400"
+        assert png.headers["x-content-type-options"] == "nosniff"
+        assert png.content.startswith(b"\x89PNG\r\n\x1a\n")
+        ico = client.get("/favicon.ico")
+        assert ico.status_code == 200
+        assert ico.headers["content-type"].startswith("image/x-icon")
+        assert ico.content.startswith(b"\x00\x00\x01\x00")
+    finally:
+        client.close()
+        context.close()
 
 
 def test_session_endpoint_host_lan_login_and_logout(tmp_path: Path) -> None:

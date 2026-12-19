@@ -607,3 +607,14 @@
   6. 测试：新增 `tests/unit/test_model_cards.py`（卡片解析全分支、内置卡回环、指纹变化、文件组选择、前缀/池化/哈希辅助、编码器参数）、`tests/unit/test_model_pluggable.py`（自定义卡拉取/在线重拉/未知模型与安全名校验、`list_models`、CLI list/pull、provider 卡片与模态失败分支）、`tests/integration/test_encoder_card_flow.py`（worker 文档前缀与指纹哈希、search 查询前缀、切换模型名重算、同名卡指纹变化重算）；更新因新校验签名与缺失文件提示变化的旧测试（监测 `model_files._load_onnx_session`）。
 - 原因：把“模型是什么”从代码常量变成数据，让绝大多数 BERT/CLIP 衍生 ONNX 模型通过模型卡 + 两个内置编码器族即可接入；保持无代码执行与供应链风险，存储结构与接口路径不变，避免过早承诺插件 API。
 - 影响：新增 `cubby_library/embedding/{model_cards,model_files}.py` 与 3 个测试文件；修改 `embedding/{encoders,provider,manifest,worker}.py`、`services/{search,vector_state}.py`、`interfaces/{cli,cli_models}.py`、`scripts/{eval_retrieval,bench}.py`、docs/03、docs/04、docs/05、docs/install.md、docs/architecture.md、README/README.en、CHANGELOG；不改数据库 Schema、依赖、REST/MCP 路径与配置键。
+
+## D-071 品牌 Logo 应用到 Web UI 与桌面应用窗口（--app 任务栏图标）
+- 日期：2026-12-19
+- 决策：
+  1. 以用户提供的 `Cubby logo.pdf` 为唯一视觉来源，按 PDF 矢量几何与颜色（珊瑚橙 `#FF6B4A`、青绿 `#19B3A6`、明黄 `#FFC53D`、深蓝 `#1D1B3A`，四块 75×75 圆角格，内嵌白圆、白圆角方块、深蓝菱形、明黄圆）重建四色收纳格品牌标，替换 `cubby_library/static/index.html` 中登录页与侧边栏两处占位品牌 SVG；移除不再使用的 `.mark-accent` 样式。
+  2. 由同一矢量几何生成透明底 `cubby_library/static/favicon.png`（256×256）与多尺寸 `favicon.ico`（16/24/32/48/64/128/256）；`GET /favicon.png`、`GET /favicon.ico` 作为公开同源静态路由返回（`Cache-Control: public, max-age=86400`、`X-Content-Type-Options: nosniff`），不为 `data:` 放宽 CSP；HTML `<head>` 声明两个 `rel="icon"` 链接。
+  3. 桌面应用窗口继续使用 Edge/Chrome `--app` 模式；Chromium 应用窗口从页面 favicon 读取标题栏与 Windows 任务栏图标，因此 `--app` 任务栏图标随同源 favicon 生效，无需新增命令行参数或平台专用图标逻辑（Windows 与 macOS 一致）。
+  4. 打包同步：`pyproject.toml` 的 package-data 与 `MANIFEST.in` 纳入 `static/*.png` / `static/*.ico`，wheel 与 sdist 均携带 favicon；HTML/CSS/JS 仍为单文件，不新增前端代码文件。
+  5. 测试：`tests/integration/test_web_ui_stage5.py` 断言新品牌 SVG（两处 `viewBox="0 0 168 168"`、四种品牌色、旧样式移除）与两个 favicon 链接，并新增公开访问 `/favicon.png`、`/favicon.ico` 的格式、Content-Type 与缓存头测试。
+- 原因：原 Web UI 仅有占位四格图形且无 favicon，浏览器标签页与 `cubby desktop` 的 `--app` 窗口/任务栏显示默认浏览器图标，品牌不一致；用户要求把提供的 logo 应用到 Web UI 与 `--app` 任务栏。
+- 影响：`cubby_library/static/index.html`、新增 `cubby_library/static/favicon.png` 与 `favicon.ico`、`cubby_library/interfaces/rest/app.py`、`pyproject.toml`、`MANIFEST.in`、`tests/integration/test_web_ui_stage5.py`、`docs/04`、`CHANGELOG.md`；不改数据库结构、MCP/REST 业务接口、依赖与 CSP 策略、不新增桌面命令行参数。
