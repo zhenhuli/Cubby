@@ -60,14 +60,16 @@ def test_browser_url_scheduling_and_open_browser_guard(monkeypatch: pytest.Monke
     assert opened == ["http://127.0.0.1:8765/"]
     monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: False)
     config = types.SimpleNamespace(server=types.SimpleNamespace(open_browser=True, host="127.0.0.1", port=8765))
-    assert cli._maybe_open_browser(config) is None  # type: ignore[arg-type]
+    secret = "cb_" + "a" * 43
+    assert cli._maybe_open_browser(config, secret) is None  # type: ignore[arg-type]
     monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
     config_off = types.SimpleNamespace(server=types.SimpleNamespace(open_browser=False, host="127.0.0.1", port=8765))
-    assert cli._maybe_open_browser(config_off) is None  # type: ignore[arg-type]
+    assert cli._maybe_open_browser(config_off, secret) is None  # type: ignore[arg-type]
     captured: list[str] = []
     monkeypatch.setattr(cli, "_schedule_browser", lambda url, delay=0.8: captured.append(url))
-    result = cli._maybe_open_browser(config)  # type: ignore[arg-type]
-    assert result is None and captured == ["http://127.0.0.1:8765/"]
+    result = cli._maybe_open_browser(config, secret)  # type: ignore[arg-type]
+    assert result is None and captured == ["http://127.0.0.1:8765/#host-token=" + secret]
+    assert cli.host_login_url("http://127.0.0.1:8765/", "cb_a b") == "http://127.0.0.1:8765/#host-token=cb_a%20b"
 
 
 def test_dev_scripts_initialize_venv_and_activate_dev_environment() -> None:

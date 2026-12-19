@@ -8,12 +8,15 @@ from dataclasses import dataclass
 
 from cubby_library.errors import CubbyError
 
-_COLUMNS = "token_id, name, secret, permission, enabled, created_at, updated_at, last_used_at"
+_COLUMNS = "token_id, name, secret, permission, enabled, created_at, updated_at, last_used_at, is_host"
 
 
 @dataclass(frozen=True)
 class TokenRecord:
-    """api_tokens 表的一行；secret 为明文令牌，仅在数据库与本机管理接口中使用。"""
+    """api_tokens 表的一行；secret 为明文令牌，仅在数据库与本机管理接口中使用。
+
+    `is_host=True` 表示内置「本机」主人令牌（全局唯一，不可停用/删除/改名/降权）。
+    """
 
     token_id: str
     name: str
@@ -23,6 +26,7 @@ class TokenRecord:
     created_at: str
     updated_at: str
     last_used_at: str | None
+    is_host: bool = False
 
 
 def _storage_error(message: str) -> CubbyError:
@@ -40,6 +44,7 @@ def _row_to_token(row: sqlite3.Row) -> TokenRecord:
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
         last_used_at=str(raw_last) if raw_last is not None else None,
+        is_host=bool(row["is_host"]),
     )
 
 
@@ -68,6 +73,15 @@ def get_token_by_name(conn: sqlite3.Connection, name: str) -> TokenRecord | None
     return _row_to_token(row) if row is not None else None
 
 
+def get_host_token(conn: sqlite3.Connection) -> TokenRecord | None:
+    """读取内置「本机」主人令牌（最多一条）。"""
+    try:
+        row = conn.execute(f"SELECT {_COLUMNS} FROM api_tokens WHERE is_host = 1").fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取主人令牌失败") from exc
+    return _row_to_token(row) if row is not None else None
+
+
 def find_token_by_secret(conn: sqlite3.Connection, secret: str) -> TokenRecord | None:
     """按令牌明文查找；逐条常量时间比较，避免通过耗时区分命中位置。"""
     try:
@@ -87,7 +101,7 @@ def insert_token(conn: sqlite3.Connection, record: TokenRecord) -> None:
     """插入令牌；名称冲突返回 CONFLICT（不返回令牌明文）。"""
     try:
         conn.execute(
-            f"INSERT INTO api_tokens({_COLUMNS}) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO api_tokens({_COLUMNS}) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.token_id,
                 record.name,
@@ -97,6 +111,7 @@ def insert_token(conn: sqlite3.Connection, record: TokenRecord) -> None:
                 record.created_at,
                 record.updated_at,
                 record.last_used_at,
+                int(record.is_host),
             ),
         )
     except sqlite3.IntegrityError as exc:
@@ -109,8 +124,8 @@ def update_token(conn: sqlite3.Connection, record: TokenRecord) -> bool:
     """整行更新可写字段（不含 created_at）；返回是否命中记录。"""
     try:
         cursor = conn.execute(
-            "UPDATE api_tokens SET name=?, secret=?, permission=?, enabled=?, updated_at=?, last_used_at=? "
-            "WHERE token_id=?",
+            "UPDATE api_tokens SET name=?, secret=?, permission=?, enabled=?, updated_at=?, last_used_at=?, "
+            "is_host=? WHERE token_id=?",
             (
                 record.name,
                 record.secret,
@@ -118,6 +133,7 @@ def update_token(conn: sqlite3.Connection, record: TokenRecord) -> bool:
                 int(record.enabled),
                 record.updated_at,
                 record.last_used_at,
+                int(record.is_host),
                 record.token_id,
             ),
         )

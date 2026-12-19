@@ -7,7 +7,6 @@ from starlette.responses import JSONResponse
 
 from cubby_library import APP_NAME, __version__
 from cubby_library.auth.keys import cookie_signing_key
-from cubby_library.auth.principal import is_loopback_host
 from cubby_library.auth.session import (
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
@@ -22,12 +21,17 @@ APP_TITLE = "Cubby"
 
 
 def config_payload(*, is_host: bool) -> dict[str, object]:
-    """公开配置只返回基础信息，不泄漏真实路径、密钥或令牌。"""
+    """公开配置只返回基础信息，不泄漏真实路径、密钥或令牌；is_host 按所带凭证判定。"""
     return {"name": APP_NAME, "title": APP_TITLE, "version": __version__, "is_host": is_host}
 
 
 async def config_info(request: Request) -> JSONResponse:
-    return JSONResponse(config_payload(is_host=is_loopback_host(client_ip(request))))
+    is_host = False
+    try:
+        is_host = current_principal(request).is_host
+    except CubbyError:
+        is_host = False
+    return JSONResponse(config_payload(is_host=is_host))
 
 
 def _unauthorized_login() -> CubbyError:
@@ -49,14 +53,16 @@ async def login(request: Request) -> JSONResponse:
         raise _unauthorized_login()
     state.rate_limiter.record_success(ip)
     cookie_key = cookie_signing_key(state.context.session_key)
-    cookie_value = issue_session_cookie(cookie_key, record.token_id, now=now)
-    response = JSONResponse({"ok": True, "name": record.name, "permission": record.permission, "is_host": False})
+    cookie_value = issue_session_cookie(cookie_key, record.token_id, secret=record.secret, now=now)
+    response = JSONResponse(
+        {"ok": True, "name": record.name, "permission": record.permission, "is_host": record.is_host}
+    )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=cookie_value,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
-        samesite="lax",
+        samesite="strict",
         path="/",
     )
     return response
@@ -64,7 +70,7 @@ async def login(request: Request) -> JSONResponse:
 
 async def logout(_request: Request) -> JSONResponse:
     response = JSONResponse({"ok": True})
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/", httponly=True, samesite="strict")
     return response
 
 

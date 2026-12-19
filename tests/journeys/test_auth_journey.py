@@ -18,13 +18,23 @@ class _Clock:
 
 
 def test_owner_init_tokens_login_and_disable_immediate(tmp_path: Path) -> None:
-    """P0 旅程 1 前半：回环主人 → 创建只读/读写令牌 → 局域网 Cookie 登录 → 权限生效与停用立即失效。"""
+    """P0 旅程 1 前半：本机主人令牌 → 创建只读/读写令牌 → 局域网 Cookie 登录 → 权限生效与停用立即失效。"""
     clock = _Clock()
     app = create_app(tmp_path / "home", clock=clock)
-    host = TestClient(app, client=("127.0.0.1", 50000))
-    lan = TestClient(app, client=("192.168.1.88", 50000))
+    context = app.state.cubby.context
+    host_secret = context.token_service.ensure_host_token().secret
+    host = TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        client=("127.0.0.1", 50000),
+        headers={"Authorization": f"Bearer {host_secret}"},
+    )
+    anonymous_local = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    lan = TestClient(app, base_url="http://127.0.0.1", client=("192.168.1.88", 50000))
 
-    # 1. 首次启动回环免令牌即主人
+    # 1. 启动即生成内置「本机」主人令牌；回环不再免凭证，携带主人令牌才为主人
+    assert anonymous_local.get("/api/config").json()["is_host"] is False
+    assert anonymous_local.get("/api/tokens").status_code == 401
     assert host.get("/api/config").json()["is_host"] is True
     assert host.get("/api/tokens").status_code == 200
 
@@ -32,7 +42,7 @@ def test_owner_init_tokens_login_and_disable_immediate(tmp_path: Path) -> None:
     read_token = host.post("/api/tokens", json={"name": "只读同事", "permission": "read"}).json()
     write_token = host.post("/api/tokens", json={"name": "读写同事", "permission": "write"}).json()
     assert read_token["permission"] == "read" and write_token["permission"] == "write"
-    assert host.get("/api/tokens").json()["total"] == 2
+    assert host.get("/api/tokens").json()["total"] == 3
 
     # 3. 局域网未登录 401；Bearer 可用但不是主人；登录换 Cookie
     assert lan.get("/api/tokens").status_code == 401
@@ -57,7 +67,7 @@ def test_owner_init_tokens_login_and_disable_immediate(tmp_path: Path) -> None:
     assert lan.get("/api/tokens").status_code == 401
 
     # 读写令牌登录与退出
-    lan2 = TestClient(app, client=("192.168.1.89", 50000))
+    lan2 = TestClient(app, base_url="http://127.0.0.1", client=("192.168.1.89", 50000))
     ok_login = lan2.post("/api/login", json={"token": write_token["secret"]})
     assert ok_login.status_code == 200
     assert ok_login.json()["permission"] == "write"

@@ -524,3 +524,16 @@
   5. 文档同步：docs/04 §2（13 个工具、工具表项、§2.1 instructions 与指南/错误说明）、docs/04 §4、docs/02 §6、docs/03 §3 词表配置说明、docs/06 §1/§3/§6、docs/07 契约测试说明与 README；`scripts/verify.py` 未改动，新指南由 `tests/unit/test_mcp_contract.py` 契约测试覆盖。
 - 原因：用户明确要求词表管理也加入 MCP，软件全面面向 Agent，词表应由 Agent 按业务素材维护而非人手工填写；此前只有 Web UI / REST 能写词表，MCP 缺少对应写工具，Agent 无法独立完成词表管理闭环。
 - 影响：`cubby_library/interfaces/mcp/tool_definitions.py`、`handlers.py`、`descriptions.py`、`cubby_library/services/contracts.py`、`governance.py`，新增 `contracts/guides/vocabulary.md`，补充 `tests/unit/test_mcp_contract.py`、`tests/integration/test_governance_stage3.py`、`tests/security/test_stage3_security.py` 与上述文档；不改数据库结构与 REST 路径，既有权限矩阵不变。
+
+## D-064 取消回环免令牌：内置「本机」主人令牌、会话密钥指纹与请求来源防护
+- 日期：2026-12-19
+- 决策：
+  1. 取消“回环 IP 即主人、免令牌”规则：来源 IP 与 `X-Forwarded-For`/`X-Real-IP` 等代理头不再参与授权；主服务与文件通道 uvicorn 均设 `proxy_headers=False`。除公开端点（`/`、`/api/config`、`/api/login`、`/api/logout`）外，REST `/api/*` 与 `/mcp` 一律需要有效凭证（`/mcp` 只认 Bearer，不接受 Cookie）。
+  2. 数据库 Schema 升至 4：`api_tokens` 新增 `is_host INTEGER NOT NULL DEFAULT 0` 与唯一部分索引 `idx_api_tokens_host`；首次初始化（`build_context`）自动创建唯一一条内置「本机」主人令牌（保留名「本机」、`permission=write`、启用，`cb_` + 32 字节随机 secret）。内置令牌不可改名、停用、降权或删除（`update`/`delete` 返回 403 `FORBIDDEN`，`details.reason="host_token"`），仅可查看明文、复制本机 MCP 配置与重置；普通令牌访问 `/api/tokens*` 等主机接口返回 403 `host_only`，内置令牌被映射为主人主体（`owner`/`actor` 为 `本机`）。
+  3. 启动注入：`desktop` 与 `serve` 自动打开浏览器时把本机地址拼为 `#host-token=<主人令牌>`（URL fragment 不进请求日志与 Referer）；Web UI 启动时解析 fragment 调 `POST /api/login` 换取 Cookie 自动登录主人身份并立即 `history.replaceState` 清除 hash；手动在普通浏览器打开 `http://127.0.0.1:<port>/` 未登录时显示登录页，粘贴令牌页「本机主人」卡片中的令牌即可登录。本机 CLI 未显式指定 `--server`/`--token` 时自动读取本地数据目录中的内置主人令牌；本机 Agent MCP 使用令牌页「本机主人」卡片复制的 `Authorization: Bearer <主人令牌>` 配置。
+  4. 会话 Cookie 载荷改为 `{token_id, exp, fp}`，`SameSite` 改为 `Strict`（登出同步）；`fp = base64url(HMAC-SHA256(cookie_signing_key, token_id + "\n" + secret))`，每次请求重算并与令牌当前 secret 比对。令牌重置后旧 secret 的 Bearer 与旧 Cookie 立即 401；Web UI 重置主人令牌后使用接口返回的新明文重新登录当前窗口，其他已登录会话全部失效。
+  5. 新增请求来源防护中间件 `interfaces/rest/guard.py`：Host 白名单只允许 IP 字面量、`localhost` 与配置的 `server.public_host`，否则 403 `details.reason="host_not_allowed"`（防 DNS rebinding）；`POST/PUT/PATCH/DELETE` 写请求若带 `Origin` 必须与 Host 同源，无 `Origin` 时 `Sec-Fetch-Site` 只允许 `same-origin`/`none`，否则 403 `details.reason="cross_site"`。
+  6. 令牌管理页新增「本机主人」内置卡片：显示 `本机主人` 徽章与明文，提供「复制 MCP 配置」与「重置」按钮（带确认），无改名/停用/删除/权限控件；普通令牌卡片保持原有创建、改名、启停、权限、重置、删除与复制 MCP 配置。
+  7. 测试与文档：更新既有鉴权/CLI/桌面/旅程测试以适配新模型；新增 `tests/security/test_host_token_and_guard.py` 覆盖回环匿名与伪造代理头 401、内置令牌保护、Cookie 指纹与重置失效、Host 白名单、跨站写请求拦截、启动注入与 CLI 自动带令牌；docs/02/03/04/06/07/08 同步取消“回环免令牌”表述并补充防护与令牌页规格。
+- 原因：用户担心主人机被反向代理或代理头伪造成局域网来源“被当成主人机”，以及网页 CSRF / DNS rebinding 风险；同时原设计“回环免凭证”让授权完全依赖来源 IP，且重置令牌无法让既有会话立即失效。采用不可变的内置本机主人令牌 + 启动 fragment 自动登录，在主人机日常使用几乎无感的前提下把主人身份收敛为持有随机密钥凭证。
+- 影响：`cubby_library/storage/db.py`、`storage/tokens.py`、`auth/session.py`、`auth/authenticator.py`、`auth/principal.py`、`auth/tokens.py`、`interfaces/context.py`、`interfaces/rest/guard.py`（新增）、`app.py`、`auth_routes.py`、`token_routes.py`、`deps.py`、`common.py`、`interfaces/cli.py`、`desktop.py`、`cli_remote.py`、`static/index.html`、`scripts/bench.py`、上述文档与测试。升级影响：旧版无鉴权的本机 MCP 配置访问将返回 401，需按令牌页「本机主人」卡片重新配置；旧格式 Cookie（无 `fp`）失效并需重新登录；Schema 迁移 4 只新增列、索引与内置主人令牌，既有资产/普通令牌数据保留。本记录取代此前各文档与决策中“回环 IP 即主人、免令牌”的约定。

@@ -1,4 +1,4 @@
-"""令牌管理端点：仅本机回环主人可用（docs/04 §4、docs/03 §6.2）。"""
+"""令牌管理端点：仅主机主人（持有内置主人令牌）可用（docs/04 §4、docs/03 §6.2）。"""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ def token_to_dict(record: TokenRecord) -> dict[str, object]:
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "last_used_at": record.last_used_at,
+        "is_host": record.is_host,
     }
 
 

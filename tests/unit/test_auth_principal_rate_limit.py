@@ -18,7 +18,7 @@ from cubby_library.errors import CubbyError
 from cubby_library.storage.tokens import TokenRecord
 
 
-def _record(name: str, permission: str, enabled: bool = True) -> TokenRecord:
+def _record(name: str, permission: str, enabled: bool = True, *, is_host: bool = False) -> TokenRecord:
     return TokenRecord(
         token_id="tok_0123456789ab",
         name=name,
@@ -28,6 +28,7 @@ def _record(name: str, permission: str, enabled: bool = True) -> TokenRecord:
         created_at="2026-12-17T00:00:00Z",
         updated_at="2026-12-17T00:00:00Z",
         last_used_at=None,
+        is_host=is_host,
     )
 
 
@@ -51,6 +52,11 @@ def test_principals_properties() -> None:
     assert read_token.token_id == "tok_0123456789ab"
     write_token = token_principal(_record("读写", "write"))
     assert write_token.permission == "write"
+    host_token = token_principal(_record(HOST_ACTOR, "write", is_host=True))
+    assert host_token.is_host is True
+    assert host_token.actor == HOST_ACTOR
+    assert host_token.permission == "write"
+    assert host_token.token_id == "tok_0123456789ab"
 
 
 def test_require_write_matrix() -> None:

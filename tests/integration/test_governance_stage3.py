@@ -198,7 +198,7 @@ def test_audit_usage_reindex_and_permissions(tmp_path: Path) -> None:
         read_token = create_token(main, "reader", "read")
         write_token = create_token(main, "writer", "write")
         headers = auth_headers(read_token)
-        lan = main.__class__(main.app, client=("192.168.1.20", 50000))
+        lan = main.__class__(main.app, base_url="http://127.0.0.1", client=("192.168.1.20", 50000))
         try:
             assert lan.get("/api/health").status_code == 401
             lan_headers = auth_headers(read_token)

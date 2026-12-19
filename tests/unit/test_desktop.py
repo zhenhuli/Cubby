@@ -53,10 +53,16 @@ class _FakeProc:
         self.log.append("terminate")
 
 
+class _FakeTokenService:
+    def ensure_host_token(self) -> Any:
+        return types.SimpleNamespace(secret="cb_" + "a" * 43)
+
+
 class _FakeContext:
     def __init__(self, home: Path, log: list[str]) -> None:
         self.home = home
         self.log = log
+        self.token_service = _FakeTokenService()
 
     def close(self) -> None:
         self.log.append("context.close")
@@ -189,6 +195,7 @@ def test_start_main_server_success_and_failure(monkeypatch: pytest.MonkeyPatch, 
     handle = desktop.start_main_server(app, "127.0.0.1", 9995)
     assert created[0].config.port == 9995
     assert created[0].config.access_log is False
+    assert created[0].config.proxy_headers is False
     assert created[0].started is True
     handle.stop()
     assert created[0].should_exit is True
@@ -275,7 +282,7 @@ def test_run_desktop_opens_window_and_stops_on_close(monkeypatch: pytest.MonkeyP
     home = state["home"]
     assert state["launched"] == {
         "browser": Path("/browser"),
-        "url": "http://127.0.0.1:9123/",
+        "url": "http://127.0.0.1:9123/#host-token=cb_" + "a" * 43,
         "profile_dir": home / "data" / "desktop-profile",
     }
     assert log == [
@@ -356,7 +363,7 @@ def test_wait_browser_window_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_run_desktop_lan_host_still_opens_loopback_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     state, _log = _patch_session(monkeypatch, tmp_path, host="0.0.0.0")
     assert desktop.run_desktop(state["args"]) == 0
-    assert state["launched"]["url"] == "http://127.0.0.1:9123/"
+    assert state["launched"]["url"] == "http://127.0.0.1:9123/#host-token=cb_" + "a" * 43
     assert "start:file:0.0.0.0:9124" in state["log"]
 
 

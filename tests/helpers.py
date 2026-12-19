@@ -53,6 +53,11 @@ def make_home(tmp_path: Path, config: dict[str, Any] | None = None) -> Path:
     return home
 
 
+def host_headers(ctx: AppContext) -> dict[str, str]:
+    """本机主人令牌的 Bearer 头（回环不再免凭证，主机测试用它模拟桌面自动登录）。"""
+    return {"Authorization": f"Bearer {ctx.token_service.ensure_host_token().secret}"}
+
+
 @contextmanager
 def harness(
     home: Path,
@@ -65,7 +70,8 @@ def harness(
     ctx = context if context is not None else build_context(home, encoders=encoders, start_worker=start_worker)
     main_app = create_app(context=ctx)
     file_app = create_file_app(context=ctx)
-    main_client = TestClient(main_app, client=(host, 50000))
+    default_headers = host_headers(ctx) if host == "127.0.0.1" else None
+    main_client = TestClient(main_app, base_url="http://127.0.0.1", client=(host, 50000), headers=default_headers)
     file_client = TestClient(file_app)
     try:
         yield ctx, main_client, file_client

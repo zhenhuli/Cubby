@@ -44,7 +44,7 @@ class MainServerHandle:
 
 def start_main_server(app: Starlette, host: str, port: int) -> MainServerHandle:
     """在后台线程启动主服务：桌面窗口与主服务同进程，关闭窗口即可一并停止。"""
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False))
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False, proxy_headers=False))
     thread = threading.Thread(target=server.run, name="cubby-desktop-main", daemon=True)
     thread.start()
     deadline = time.monotonic() + 5.0
@@ -295,7 +295,8 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
         main_app = create_app(context=context)
         file_handle = cli.start_file_server(file_app, effective.server.host, effective.server.file_port)
         main_handle = start_main_server(main_app, effective.server.host, effective.server.port)
-        url = cli._browser_url(effective.server.host, effective.server.port)
+        host_secret = context.token_service.ensure_host_token().secret
+        url = cli.host_login_url(cli._browser_url(effective.server.host, effective.server.port), host_secret)
         existing_windows = snapshot_windows()
         proc = launch_browser(browser, url, context.home / "data" / "desktop-profile")
         wait_browser_window(proc, existing_windows)

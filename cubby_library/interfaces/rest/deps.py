@@ -33,7 +33,7 @@ def get_rest_state(request: Request) -> RestState:
 
 
 def current_principal(request: Request, *, allow_cookie: bool = True) -> Principal:
-    """解析当前请求的认证主体；未认证抛 UNAUTHORIZED。"""
+    """解析当前请求的认证主体；未认证抛 UNAUTHORIZED（来源 IP 不参与授权判定）。"""
     state = get_rest_state(request)
     credentials = RequestCredentials(
         client_host=request.client.host if request.client else None,

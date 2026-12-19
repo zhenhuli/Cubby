@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from cubby_library import __version__
+from cubby_library.auth.tokens import TokenService
 from cubby_library.config import load_config
 from cubby_library.errors import CubbyError
 from cubby_library.runtime import resolve_home
@@ -149,17 +150,32 @@ def _payload_from_content(result: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _local_host_token(home: Path) -> str | None:
+    """本机调用默认复用内置「本机」主人令牌；数据库尚未初始化时返回 None。"""
+    db_path = home / "data" / "library.db"
+    if not db_path.is_file():
+        return None
+    try:
+        record = TokenService(db_path).get_host_token()
+    except CubbyError:
+        return None
+    return record.secret if record is not None else None
+
+
 def _resolve_server(args: Any) -> tuple[str, str | None]:
     explicit = getattr(args, "server", None)
+    token = getattr(args, "token", None)
     if explicit:
-        return str(explicit), getattr(args, "token", None)
+        return str(explicit), token
     home = resolve_home(getattr(args, "home", None))
     try:
         config = load_config(home)
     except CubbyError:
         config = None
     port = config.server.port if config is not None else 8765
-    return f"http://127.0.0.1:{port}", getattr(args, "token", None)
+    if token is None:
+        token = _local_host_token(home)
+    return f"http://127.0.0.1:{port}", token
 
 
 def _mime_for_path(path: Path) -> str:

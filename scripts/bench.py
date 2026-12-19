@@ -418,8 +418,8 @@ def mixed_run(ctx: Any, duration: float, clients: int, start_index: int) -> Mixe
     return merged
 
 
-def _measure_http(app: Any, first_asset_id: str, samples: int) -> tuple[float, float]:
-    client = TestClient(app, client=("127.0.0.1", 50000))
+def _measure_http(app: Any, first_asset_id: str, samples: int, headers: dict[str, str]) -> tuple[float, float]:
+    client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), headers=headers)
     list_latencies: list[float] = []
     media_latencies: list[float] = []
     try:
@@ -504,7 +504,8 @@ def run_bench(args: argparse.Namespace) -> dict[str, Any]:
                 query_started = time.perf_counter()
                 ctx.services.search.search(principal, {"query": query, "limit": 20})
                 search_latencies.append((time.perf_counter() - query_started) * 1000.0)
-            list_p95, media_p95 = _measure_http(app, first_id, args.list_samples)
+            host_headers = {"Authorization": f"Bearer {ctx.token_service.ensure_host_token().secret}"}
+            list_p95, media_p95 = _measure_http(app, first_id, args.list_samples, host_headers)
             create_p95, created_count = _measure_creates(ctx, args.create_samples, args.assets + 1000)
             mixed = MixedResult()
             if args.concurrency_seconds > 0:

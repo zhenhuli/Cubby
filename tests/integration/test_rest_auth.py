@@ -18,8 +18,12 @@ def _app(tmp_path: Path, *, clock: Any = None) -> Any:
     return create_app(tmp_path / "home", clock=clock)
 
 
-def _client(app: Any, host: str = "127.0.0.1") -> TestClient:
-    return TestClient(app, client=(host, 50000))
+def _client(app: Any, host: str = "127.0.0.1", *, auth: bool = True) -> TestClient:
+    headers: dict[str, str] | None = None
+    if host == "127.0.0.1" and auth:
+        context = app.state.cubby.context
+        headers = {"Authorization": f"Bearer {context.token_service.ensure_host_token().secret}"}
+    return TestClient(app, base_url="http://127.0.0.1", client=(host, 50000), headers=headers)
 
 
 def _create(client: TestClient, name: str, permission: str) -> dict[str, Any]:
@@ -78,8 +82,10 @@ def test_host_token_management_flow(tmp_path: Path) -> None:
 
     listed = client.get("/api/tokens")
     assert listed.status_code == 200
-    assert listed.json()["total"] == 1
-    assert listed.json()["items"][0] == created
+    host_item = listed.json()["items"][0]
+    assert host_item["name"] == "本机" and host_item["is_host"] is True
+    assert listed.json()["total"] == 2
+    assert listed.json()["items"][1] == created
 
     updated = client.patch(f"/api/tokens/{token_id}", json={"name": "编辑 乙", "permission": "read", "enabled": False})
     assert updated.status_code == 200
@@ -96,7 +102,7 @@ def test_host_token_management_flow(tmp_path: Path) -> None:
     deleted = client.delete(f"/api/tokens/{token_id}")
     assert deleted.status_code == 200
     assert deleted.json() == {"ok": True}
-    assert client.get("/api/tokens").json() == {"items": [], "total": 0}
+    assert client.get("/api/tokens").json() == {"items": [host_item], "total": 1}
     missing = client.delete(f"/api/tokens/{token_id}")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "NOT_FOUND"
@@ -110,11 +116,15 @@ def test_host_token_management_flow(tmp_path: Path) -> None:
     assert reset.json()["secret"] not in payload
 
 
-def test_host_loopback_ignores_bad_bearer(tmp_path: Path) -> None:
+def test_loopback_requires_valid_credentials(tmp_path: Path) -> None:
     app = _app(tmp_path)
-    client = _client(app)
-    response = client.get("/api/tokens", headers={"Authorization": "Bearer bogus"})
-    assert response.status_code == 200
+    anonymous = _client(app, auth=False)
+    missing = anonymous.get("/api/tokens")
+    assert missing.status_code == 401
+    assert missing.json()["error"]["code"] == "UNAUTHORIZED"
+    assert anonymous.get("/api/session").status_code == 401
+    bad = anonymous.get("/api/tokens", headers={"Authorization": "Bearer bogus"})
+    assert bad.status_code == 401
 
 
 def test_token_validation_and_conflict_errors(tmp_path: Path) -> None:
@@ -215,7 +225,7 @@ def test_lan_bearer_and_cookie_permission_matrix(tmp_path: Path) -> None:
     set_cookie = login.headers["set-cookie"].lower()
     assert "cubby_session=" in set_cookie
     assert "httponly" in set_cookie
-    assert "samesite=lax" in set_cookie
+    assert "samesite=strict" in set_cookie
     assert "path=/" in set_cookie
     assert "max-age=604800" in set_cookie
     # Cookie 已认证但不是主人：403 而非 401
@@ -343,7 +353,7 @@ def test_internal_error_hides_details(tmp_path: Path) -> None:
 
     app = _app(tmp_path)
     app.router.routes.append(Route("/boom", boom))
-    client = TestClient(app, raise_server_exceptions=False)
+    client = TestClient(app, base_url="http://127.0.0.1", raise_server_exceptions=False)
     response = client.get("/boom")
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"

@@ -105,11 +105,17 @@ def test_desktop_real_lifecycle_and_single_instance(monkeypatch: pytest.MonkeyPa
         assert _health_service(port) == "cubby"
         assert _health_service(file_port) == "cubby"
         assert desktop.is_cubby_running(port) is True
-        assert launched == {
-            "browser": Path("/fake/browser"),
-            "url": f"http://127.0.0.1:{port}/",
-            "profile_dir": home / "data" / "desktop-profile",
-        }
+        assert launched["browser"] == Path("/fake/browser")
+        assert launched["profile_dir"] == home / "data" / "desktop-profile"
+        url = str(launched["url"])
+        assert url.startswith(f"http://127.0.0.1:{port}/#host-token=cb_"), url
+        assert "#host-token=" in url and url.rsplit("#host-token=", 1)[1]
+        assert "cb_" not in url.split("#host-token=", 1)[0]
+        # 注入的 fragment 令牌可直接换取主人会话（--app 窗口自动登录的等价流程）
+        injected = url.rsplit("#host-token=", 1)[1]
+        login = httpx.post(f"http://127.0.0.1:{port}/api/login", json={"token": injected}, timeout=5.0)
+        assert login.status_code == 200 and login.json()["is_host"] is True
+        assert "cubby_session=" in login.headers.get("set-cookie", "")
         # 已有实例在运行时再次启动只提示，不再拉起新窗口
         assert desktop.run_desktop(args) == 0
         assert messages == [("Cubby", "Cubby 已在运行，无需重复启动。", False)]

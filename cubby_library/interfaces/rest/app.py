@@ -37,6 +37,7 @@ from cubby_library.interfaces.rest.governance_routes import (
     vocabulary_get_endpoint,
     vocabulary_put_endpoint,
 )
+from cubby_library.interfaces.rest.guard import RequestGuardMiddleware, allowed_hostnames_for
 from cubby_library.interfaces.rest.media_routes import media_endpoint
 from cubby_library.interfaces.rest.token_routes import (
     create_token_endpoint,
@@ -125,4 +126,5 @@ def create_app(
     app = Starlette(routes=_routes())
     app.state.cubby = state
     install_error_handlers(app)
+    app.add_middleware(RequestGuardMiddleware, allowed_hostnames=allowed_hostnames_for(ctx.config.server.public_host))
     return app

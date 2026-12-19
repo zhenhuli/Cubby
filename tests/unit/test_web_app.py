@@ -13,14 +13,14 @@ def test_health_payload() -> None:
 
 
 def test_health_endpoint(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "home"))
+    client = TestClient(create_app(tmp_path / "home"), base_url="http://127.0.0.1")
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "cubby", "version": __version__}
 
 
 def test_index_page(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "home"))
+    client = TestClient(create_app(tmp_path / "home"), base_url="http://127.0.0.1")
     response = client.get("/")
     assert response.status_code == 200
     assert "Cubby" in response.text

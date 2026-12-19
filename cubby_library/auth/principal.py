@@ -1,4 +1,4 @@
-"""认证主体、回环判定与权限矩阵（docs/03 §6、docs/06 §3）。"""
+"""认证主体、回环地址工具与权限矩阵（docs/03 §6、docs/06 §3）。"""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
 
 @dataclass(frozen=True)
 class Principal:
-    """一次请求的认证主体：回环主人或持有有效令牌的局域网调用方。"""
+    """一次请求的认证主体：持有内置主人令牌的主机主人，或持有有效令牌的调用方。"""
 
     kind: PrincipalKind
     name: str
@@ -38,6 +38,9 @@ def host_principal() -> Principal:
 
 
 def token_principal(record: TokenRecord) -> Principal:
+    """按令牌记录解析主体；内置「本机」主人令牌映射为主人体。"""
+    if record.is_host:
+        return Principal(kind="host", name=HOST_ACTOR, permission="write", token_id=record.token_id)
     return Principal(
         kind="token",
         name=record.name,
@@ -68,12 +71,12 @@ def require_write(principal: Principal) -> None:
 
 
 def require_host(principal: Principal) -> None:
-    """仅主机主人（本机回环）可执行的管理操作。"""
+    """仅主机主人（持有内置主人令牌）可执行的管理操作。"""
     if not principal.is_host:
         raise CubbyError(
             "FORBIDDEN",
             "仅主机主人可执行此操作",
-            hint="请在本机回环访问",
+            hint="使用本机桌面窗口，或携带本机主人令牌访问",
             details={"reason": "host_only"},
         )
 

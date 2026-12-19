@@ -36,23 +36,23 @@
 4. 封面/代理上传：视频必传 `purpose=preview` 封面（Agent 抽帧中最有代表性的一帧）；音频可传 `purpose=preview` 封面（展示用）；浏览器无法播放或播放压力大时可选传 `purpose=proxy`；分别走同样流程上传得到 `preview_key` / `proxy_key`。
 5. 调 MCP `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，命中既有资产则返回既有资产（`duplicate=true, idempotent=true`）并清理本次上传且未被引用的对象；命中归档资产时同样返回并在 `notes` 标 `duplicate_archived`（不自动恢复，可 `restore_asset` 后再 `update_asset`，或由主机主人在 Web UI 彻底删除后重传）；成功后触发向量任务。
 6. 下载：调 MCP `get_download_url`（`variant=original|preview|proxy`）取签名 `GET /download/<token>` 地址，或由 `cubby download` 完成。
-7. 彻底删除仅主机主人可执行：先将资产归档，再通过本机回环 MCP `delete_asset` 或 Web UI（REST `POST /api/assets/{asset_id}/purge`，仅本机回环）提交 `confirm_asset_id` 二次确认后彻底删除；局域网令牌调用均返回 `FORBIDDEN`。
+7. 彻底删除仅主机主人可执行：先将资产归档，再通过 MCP `delete_asset`（携带内置「本机」主人令牌）或 Web UI（REST `POST /api/assets/{asset_id}/purge`，仅主机主人）提交 `confirm_asset_id` 二次确认后彻底删除；其他令牌调用均返回 `FORBIDDEN`。
 
-- 权限：申请上传签名 URL 需要 `write` 权限令牌；申请下载签名 URL 需要 `read` 及以上权限令牌；读写令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；词表编辑、令牌管理、审计查看、彻底删除仅主机主人（本机回环）可做，局域网令牌访问返回 `FORBIDDEN`（令牌权限见 03 §6 与 06 §3）。
+- 权限：申请上传签名 URL 需要 `write` 权限令牌；申请下载签名 URL 需要 `read` 及以上权限令牌；读写令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；词表编辑、令牌管理、审计查看、彻底删除仅主机主人（持内置「本机」主人令牌）可做，其他令牌访问返回 `FORBIDDEN`（令牌权限见 03 §6 与 06 §3）。
 - **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。
 - **预览与代理全部由调用方提供**：调用方/CLI 用 `purpose=preview`（视频/音频封面图）与 `purpose=proxy`（浏览器可播视频/音频）上传；库端不生成缩略图、不抽帧、不转码；图片在 Web UI 直接使用原图。
 
 ## 2. MCP 工具集（已确认，13 个）
 
 - 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用主服务端口（正式环境默认 8765，开发环境默认 8865）。
-- 鉴权：本机回环（`127.0.0.1`/`::1`）免令牌，自动主人权限；局域网 `/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie），按令牌权限与资产归属判定。
+- 鉴权：不再按来源 IP 免令牌；`/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie）。本机 MCP/CLI 使用内置「本机」主人令牌获得主人权限（`desktop`/`serve` 启动时自动注入桌面窗口；令牌管理页「本机主人」卡片可复制本机 MCP 配置）；按令牌权限与资产归属判定。
 - 契约来源：`get_contract` 是 Agent 获取词表、JSON Schema 与执行指南的唯一来源；工具入参出参与 `contracts/schema/*.json` 一致；错误统一为 `{error:{code,message,hint,details}}`（03 §5）。
 
 | 工具 | 权限 | 作用与关键行为 |
 | --- | --- | --- |
 | `get_contract` | 只读 | 取契约：`section=vocabulary` / `schemas` / `guides` / `all`；Agent 入库前调用 |
 | `library_health` | 只读 | 只读健康度：资产统计、模型与向量状态、待补/失败数量、存储占用、是否配置词表（06 §5） |
-| `update_vocabulary` | **仅主机主人（本机回环）** | 整体写回词表（`version`/`groups`/`aliases`/`forbidden`，入参出参同 `vocabulary.json`）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，提交后以当前版本 +1 递增并写审计 `vocabulary.update`，返回保存后的完整词表；字段错误 `INVALID_ARGUMENT` + `details.errors`（`guide="vocabulary"`）；局域网令牌调用 `FORBIDDEN`（`details.reason="host_only"`）；与 Web UI 词表页、`PUT /api/vocabulary` 共用同一服务逻辑 |
+| `update_vocabulary` | **仅主机主人（持主人令牌）** | 整体写回词表（`version`/`groups`/`aliases`/`forbidden`，入参出参同 `vocabulary.json`）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，提交后以当前版本 +1 递增并写审计 `vocabulary.update`，返回保存后的完整词表；字段错误 `INVALID_ARGUMENT` + `details.errors`（`guide="vocabulary"`）；其他令牌调用 `FORBIDDEN`（`details.reason="host_only"`）；与 Web UI 词表页、`PUT /api/vocabulary` 共用同一服务逻辑 |
 | `find_duplicate` | 只读 | 按 `file_hash` / `asset_key` 查重，返回命中资产（含 `status` 与 `asset_id`），不写库 |
 | `get_upload_url` | 读写 | 申请 `purpose=asset\|preview\|proxy` 的限时上传 URL 与对象 key；需写权限 |
 | `get_download_url` | 只读 | 按 `variant=original\|preview\|proxy` 申请限时下载 URL；需读权限 |
@@ -62,11 +62,11 @@
 | `search_assets` | 只读 | 四路召回 + RRF + 重排（05 §3）；**空查询 + 过滤/分页即资产列表**；返回 `items`、`total`、`match_reason`、`notes`、`zero_hit`、`hint` |
 | `archive_asset` | 读写（仅自己创建的资产） | 归档（软删除）：`status=archived`，对象与向量保留；主机可归档任意资产 |
 | `restore_asset` | 读写（仅自己创建的资产） | 恢复归档资产为 `active`；主机可恢复任意资产 |
-| `delete_asset` | **仅主机主人（本机回环）** | 彻底删除：资产必须已归档且提交 `confirm_asset_id=asset_id`；删除记录、标签、向量、FTS 与对象文件，不可恢复；局域网令牌调用返回 `FORBIDDEN`；Web UI 彻底删除走同一逻辑 |
+| `delete_asset` | **仅主机主人（持主人令牌）** | 彻底删除：资产必须已归档且提交 `confirm_asset_id=asset_id`；删除记录、标签、向量、FTS 与对象文件，不可恢复；其他令牌调用返回 `FORBIDDEN`；Web UI 彻底删除走同一逻辑 |
 
 - 已移除 / 不提供：`list_assets`（空查询 `search_assets` 代替）、`check_retrievable`（由 `get_asset` 的 `vector_status` 与 `search_assets` 验证代替）、建议/复核类工具、`record_usage` / `usage_stats` / `list_audit`（库端自动记使用；统计与审计仅在主机 Web UI）、批量更新工具（巡检由主机 Agent 逐条调用 `update_asset`）。
-- 巡检：主机主人使用 Agent 通过本机回环 MCP 调 `search_assets`（空查询 + 过滤与分页）列出资产 → `get_asset` 检查字段 → 人确认后 `update_asset` 直接修改。
-- 归属限制：写权限令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；只读工具对所有有效令牌开放；`delete_asset` 与 `update_vocabulary` 仅本机回环主人可调用。
+- 巡检：主机主人使用 Agent（通过内置「本机」主人令牌连接本机 MCP）调 `search_assets`（空查询 + 过滤与分页）列出资产 → `get_asset` 检查字段 → 人确认后 `update_asset` 直接修改。
+- 归属限制：写权限令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；只读工具对所有有效令牌开放；`delete_asset` 与 `update_vocabulary` 仅主机主人（持内置主人令牌）可调用。
 
 ### 2.1 面向 Agent 的自描述与指南（不依赖 Skill，已确认）
 
@@ -78,7 +78,7 @@
   3. 硬规则：`caption/description/tags` 必填与长度限制；视频必传 `preview_key` 与 `technical(duration,width,height)`；音频必传 `duration` 且 `voice` 必传 `transcript`；图片 `preview_key` 与 `transcript` 必须为空；禁止伪造 `asset_key`/哈希；
   4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。`caption` 具体一句话；`tags` 3–8 个短分类词；`extra_keywords` 放同义词/品牌/细节；`attributes` 用稳定键值；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；
   5. 校验失败按 `details.errors[]` 逐字段修正后重试，不重复提交同一非法 payload；命中归档资产返回 `duplicate_archived` 时不自动复活（按 03 §7.1 处理）。
-  6. 词表维护（仅主机主人本机回环）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，修改后调用 `update_vocabulary` 完整提交 `version`/`groups`/`aliases`/`forbidden`（整体替换，未提交条目会被移除），服务端递增版本并写审计 `vocabulary.update`；规则与流程见 `vocabulary` 指南。
+  6. 词表维护（仅主机主人）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，修改后调用 `update_vocabulary` 完整提交 `version`/`groups`/`aliases`/`forbidden`（整体替换，未提交条目会被移除），服务端递增版本并写审计 `vocabulary.update`；规则与流程见 `vocabulary` 指南。
 - **工具自描述（`tools/list`）**：每个工具写清用途、权限、关键参数含义与约束、副作用（是否写库/申请上传/删除）、典型错误；参数 description 与 JSON Schema 均带约束和示例；只读/读写/仅主机在描述中写明。
 - **`get_contract` 指南（单一真源 `contracts/guides/*.md`）**：
   - `ingest`（必读）：完整入库流程逐步说明；逐字段用途、必填、上下限、填写标准与正反例；按图片、视频、音频（bgm/voice/sfx）分别给出推荐字段组合与示例；**`description` 两层写法（首段检索摘要 + 后续剪辑可用性细节）与“检索后无需抽帧/重新检测即可判断素材内容与用法”的填写目标**；视频封面帧选择（最有代表性一帧，音频可选展示封面）；词表参考用法（分组、规范标签、别名、禁用词仅供自查）；`technical` 来源；错误码与修正闭环；重复与归档重复处理；入库后用 `get_asset` / `search_assets` 验证的方法。
@@ -91,14 +91,14 @@
 
 ## 3. CLI `cubby`
 
-安装后命令入口为 `cubby`（`python -m cubby_library` 等价）；正式环境由 pipx/独立 venv 提供，开发环境在仓库 `.venv` 中 editable 安装，具体解析到哪套由当前终端 `PATH` 决定。`CUBBY_ENV`（`prod|dev`，未设置默认 `prod`）选择当前环境：决定数据目录指针（`home.json` 或 `home-dev.json`）、默认端口与默认配置，不写入 `config/cubby.json`，非法值报 `CONFIG_ERROR`。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用当前环境通过 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录，也不回退到其他环境的指针。开发终端由 `scripts/dev-shell.*` 激活 `.venv` 并设置 `CUBBY_ENV=dev`。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌，回环可免）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
+安装后命令入口为 `cubby`（`python -m cubby_library` 等价）；正式环境由 pipx/独立 venv 提供，开发环境在仓库 `.venv` 中 editable 安装，具体解析到哪套由当前终端 `PATH` 决定。`CUBBY_ENV`（`prod|dev`，未设置默认 `prod`）选择当前环境：决定数据目录指针（`home.json` 或 `home-dev.json`）、默认端口与默认配置，不写入 `config/cubby.json`，非法值报 `CONFIG_ERROR`。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用当前环境通过 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录，也不回退到其他环境的指针。开发终端由 `scripts/dev-shell.*` 激活 `.venv` 并设置 `CUBBY_ENV=dev`。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌；未显式指定 `--server` 且未给 `--token` 时，自动读取本地数据目录中内置「本机」主人令牌作为凭证）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
 
 | 命令 | 作用与行为 |
 | --- | --- |
 | `cubby home set <目录>` | 校验并创建数据目录及 `data/ config/ logs/ models/`，按当前环境原子写入目录指针（正式 `home.json`、开发 `home-dev.json`，仅路径字符串）；用户未指定前不设默认目录 |
 | `cubby home show [--home <目录>] [--json]` | 显示当前环境（`environment`）、生效数据目录、来源（`--home` 或已保存）与配置文件位置；未设置时退出码非 0 并提示先执行 `cubby home set <目录>`；已保存目录损坏/不存在/不可写时明确报错不 fallback |
 | `cubby serve` | 启动服务：参数 `--home/--host/--port/--file-port/--no-browser`；未指定时读当前环境数据目录下 `config/cubby.json` 与 `CUBBY_*` 环境变量，优先级 CLI > `CUBBY_*` > 文件 > 当前环境默认值；启动后打印本机/局域网地址与文件通道状态 |
-| `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/`（主人免登录），是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
+| `cubby desktop` | 桌面应用模式：后台启动主服务与文件通道，用本机 Edge/Chrome 的应用窗口（`--app` 模式、独立 profile）打开 Web UI；窗口关闭即优雅停止服务，最小化到任务栏则服务继续运行。参数 `--home/--host/--port/--file-port`，沿用配置与优先级，不自动打开外部浏览器；窗口固定访问本机回环 `http://127.0.0.1:<port>/#host-token=<主人令牌>`，`--app` 窗口启动时读取 URL fragment 中的主人令牌换取会话 Cookie 自动登录主人身份并清除地址栏 hash（fragment 不进入请求日志与 Referer）；手动在普通浏览器打开 `http://127.0.0.1:<port>/` 未登录时显示登录页，粘贴令牌页「本机主人」卡片中的令牌即可登录。是否对局域网开放仍由 `server.host` 决定，局域网访问方式与 `serve` 相同（`http://<主机IP>:<port>/`、`/mcp`）。检测到同端口已有 Cubby 在运行时提示不重复启动；无可用浏览器时中文报错 |
 | `cubby models pull [text\|image\|all] [--from <本地目录>]` | 拉取文本/图像 ONNX 模型：在线下载或从本地齐备目录拷贝；先落临时目录、校验必需文件与 ONNX 可加载后再原子移入 `models/<name>/`；失败不改动已有模型 |
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |
 | `cubby upload <file>` | 上传并入库：自动识别/指定 `--media-type`，计算 sha256 先查重；无重复则申请 URL 上传原文件（及视频必传 `--preview <file>`、可选 `--proxy <file>`），最后提交 `create_asset`。元数据参数：`--caption`（必填）、`--description`（必填）、`--tags a,b`（必填）、`--extra-keywords a,b`、`--attributes k=v`（可重复）、`--category`、`--transcript-file <file>`、`--duration`/`--width`/`--height`（视频必传全部、音频必传 duration）、`--batch-id`（`owner` 由令牌名称自动写入，不接受手工指定）；输出入库结果摘要或 `--json` 原始响应 |
@@ -110,12 +110,13 @@
 ## 4. REST `/api/*`（已确认）
 
 - 用途：内置 Web UI 与浏览器访问；字段与校验复用 `contracts/schema` 与服务层，不写第二套逻辑；不提供上传、建议/复核与账号体系。
-- 鉴权：本机回环免令牌（主人）；局域网 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；公开端点仅 `/`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
+- 鉴权：不按来源 IP 免令牌（回环访问同样需要凭证）；除公开端点外 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；主人身份由内置「本机」主人令牌判定。公开端点仅 `/`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
+- 来源防护：主服务挂载请求防护中间件——Host 白名单（IP 字面量、`localhost`、`server.public_host`，否则 403 `host_not_allowed`）与写请求同源校验（`Origin` 与 Host 同源，或无 `Origin` 时 `Sec-Fetch-Site` 为 `same-origin`/`none`，否则 403 `cross_site`）；主服务与文件通道 uvicorn 均设 `proxy_headers=False`，不信任代理头。
 
 | 组 | 端点 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | 公开 | `GET /`（静态 Web UI）、`GET /api/config` | 公开 | `config` 只返回库名、版本等基础信息，不泄漏真实路径与密钥 |
-| 会话 | `POST /api/login`、`POST /api/logout` | 公开 | 用令牌换取或清除 `cubby_session` Cookie（局域网需要；回环免登录）；登录失败限流 |
+| 会话 | `POST /api/login`、`POST /api/logout` | 公开 | 用令牌换取或清除 `cubby_session` Cookie（`HttpOnly; SameSite=Strict`；载荷 `{token_id, exp, fp}` 携带与令牌 secret 绑定的指纹，重置令牌后旧 Cookie 立即失效；响应含 `is_host`；桌面/自动打开浏览器通过 `#host-token=` fragment 自动登录）；登录失败限流 |
 | 浏览 | `GET /api/assets` | 读 | 资产列表 + 搜索：支持 `q`、`media_type`、`category`、`tags`、`exclude_tags`、`status`、`owner`、`batch_id`、`duration_min/max`、分页与排序；返回结构同 MCP `search_assets`；空 `q` 即列表 |
 | 详情 | `GET /api/assets/{asset_id}` | 读 | 单条完整字段 + `vector_status` |
 | 媒体 | `GET /api/assets/{asset_id}/media?variant=original\|preview\|proxy` | 读 | 流式返回，支持 Range；`original` 为默认；按资产实际存在的对象返回 |
@@ -126,30 +127,30 @@
 | 标签统计 | `GET /api/tags` | 读 | 筛选栏与标签统计（标签、数量） |
 | 词表 | `GET /api/vocabulary`（读）、`PUT /api/vocabulary`（仅主机） | 读 / 仅主机 | 读词表供界面展示；写词表校验后写回、递增版本并写审计 `vocabulary.update`（与 MCP `update_vocabulary` 共用同一服务逻辑） |
 | 审计 / 用量 | `GET /api/audit`、`GET /api/usage` | 仅主机 | 治理页查看；用量默认近 90 天 |
-| 令牌管理 | `GET/POST /api/tokens`、`PATCH/DELETE /api/tokens/{token_id}`、`POST /api/tokens/{token_id}/reset` | 仅主机 | 本机令牌管理页；令牌明文仅在此组接口返回，不写日志 |
+| 令牌管理 | `GET/POST /api/tokens`、`PATCH/DELETE /api/tokens/{token_id}`、`POST /api/tokens/{token_id}/reset` | 仅主机 | 本机令牌管理页；内置「本机」主人令牌不可改名、停用、降权或删除，仅可重置；令牌明文仅在此组接口返回，不写日志 |
 | 向量 | `POST /api/vector/reindex` | 仅主机 | 触发缺失/失败向量重算；不接受指定模型之外的参数；模型缺失返回 503 `MODEL_UNAVAILABLE` |
 
 - 浏览器媒体预览直接走 `/api/assets/{id}/media`，不经过 8766 签名通道；8766 仅用于 MCP/CLI 的上传与下载。
-- 权限与界面联动：只读令牌登录时所有写按钮禁用；读写令牌只能编辑/归档/恢复自己创建的素材；本机主人全部可用（见 06 §3）。
+- 权限与界面联动：只读令牌登录时所有写按钮禁用；读写令牌只能编辑/归档/恢复自己创建的素材；本机主人（持内置主人令牌）全部可用（见 06 §3）。
 
 ## 5. Web UI 页面规格（已确认）
 
 - **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；采用「暖纸画廊 · 收纳格秩序」设计 token（暖纸画布、白卡片、墨色正文、陶土橙主强调、统一圆角与轻阴影，`prefers-reduced-motion` 降级）；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。
-- **身份**：回环自动主人模式免登录；局域网未登录先显示登录页，输入令牌换 `cubby_session` Cookie；左侧固定侧边栏（窄屏折叠为顶部导航条）按「浏览 / 治理」分组，底部显示当前身份（`主人` / `只读：令牌名` / `读写：令牌名`）、访问地址与退出登录（回环主人模式隐藏退出按钮）。
+- **身份**：未登录访问（含手动打开 `127.0.0.1`）先显示登录页，输入令牌换 `cubby_session` Cookie；`desktop` 与 `serve` 自动打开的浏览器地址带 `#host-token=<主人令牌>`，前端启动时自动换取主人 Cookie 并清除 hash，无需手动登录。左侧固定侧边栏（窄屏折叠为顶部导航条）按「浏览 / 治理」分组，底部显示当前身份（`主人` / `只读：令牌名` / `读写：令牌名`）、访问地址与退出登录（主人身份隐藏退出按钮）。
 - **页面骨架**：每页统一为「页标题 + 说明副标题」，主体内容由统计卡（`.stat-card`）、分布条（`.bar-list`）、面板（`.panel-head`）、折叠详情与空状态组成；进度条宽度经 CSSOM 设置，不写内联 `style=`。
 - **不做**：上传入口、建议/复核、非主机的彻底删除、多账号注册。
 
 | 页面 / 区域 | 可见范围 | 内容与交互 |
 | --- | --- | --- |
-| 登录页 | 局域网未登录时 | 双栏品牌卡片：左栏品牌标、标题「把好素材，收进格子里。」说明与四色收纳格装饰（窄屏隐藏），右栏令牌输入与登录按钮（`POST /api/login`），附本机回环免登录提示；失败显示统一错误与限流提示；回环主人跳过 |
+| 登录页 | 未登录时（含手动打开的 127.0.0.1） | 双栏品牌卡片：左栏品牌标、标题「把好素材，收进格子里。」说明与四色收纳格装饰（窄屏隐藏），右栏令牌输入与登录按钮（`POST /api/login`），文案说明「输入访问令牌登录；桌面应用窗口启动时会自动登录主人身份」；失败显示统一错误与限流提示；桌面/自动打开浏览器带 `#host-token=` fragment 时跳过登录页自动登录，失败提示重新启动桌面窗口 |
 | 素材库（主页） | 所有登录用户 | 搜索条（自然语言/关键词 + 重置）；媒体类型与状态（活跃/已归档）分段按钮；排序、每页条数（20/50/100）与可折叠「更多筛选」（`category`、`tags`、`exclude_tags`、`owner`、`batch_id`、`duration_min`、`duration_max`）；「常用标签」chips 取 `GET /api/tags` Top 12，点击即切换 `tags`；已选条件 chips 支持单项移除与清除全部；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标、命中原因（`match_reason` 摘要）与向量状态；结果展示 `notes` 降级提示，零命中显示 `hint` 与带「重置筛选」的空状态；条件全部映射 `GET /api/assets` |
 | 素材详情 | 所有登录用户 | 顶部返回链接与操作按钮（编辑 / 收起编辑、归档、恢复）；左栏媒体舞台与播放器（`/api/assets/{id}/media`，支持 Range；有 `proxy` 时可切换原文件/代理）、提示文案，已归档且主机身份时显示「彻底删除」危险区（需二次确认 `asset_id`）；右栏卡片堆叠：标签与基础信息（所属、批次、时间、revision）、描述、属性（非空才显示）、技术信息（可读的尺寸/时长/大小/格式/原文件名）、逐字稿（非空，折叠）、原始数据（`asset_id`、`file_hash`、对象 key 等，折叠）；`vector_status` 显示为状态标签 |
 | 归档视图 | 所有登录用户 | 不单独建页，素材库状态筛选切到“已归档”即可；写令牌可恢复自己创建的资产，主机可恢复/彻底删除任意归档资产 |
 | 健康度 / 总览 | 只读/读写令牌可见健康度；重算按钮仅主机 | 页头「刷新」与主机可见的「重算向量」（`POST /api/vector/reindex`）；四张统计卡（资产总数及媒体类型构成、活跃/已归档、对象存储占用与生成时间、词表状态）；分类分布面板（媒体类型与分类条形分布）；标签统计（总标签数、无标签资产、Top 标签 chips）；模型与向量面板（文本/图像模型卡：模型名、可用状态、失败原因与补齐命令；文本/图像向量覆盖进度条与待补/失败计数；向量模式）；完整性检查（数据库状态、缺失封面的视频、词表提示、问题列表） |
-| 词表 | 仅主机（本机回环） | 顶部版本摘要条（版本号、说明「保存将递增版本并写入审计」）；分区面板编辑分组与标签（分组名 + 逗号分隔标签，可加/移除分组）、别名映射（别名 → 规范词，可加/移除）、禁用词（逗号分隔）；底部固定保存栏（提示下一版本号与 `vocabulary.update` 审计），保存走同一校验并递增版本；改动未保存前为本地草稿 |
+| 词表 | 仅主机（持主人令牌） | 顶部版本摘要条（版本号、说明「保存将递增版本并写入审计」）；分区面板编辑分组与标签（分组名 + 逗号分隔标签，可加/移除分组）、别名映射（别名 → 规范词，可加/移除）、禁用词（逗号分隔）；底部固定保存栏（提示下一版本号与 `vocabulary.update` 审计），保存走同一校验并递增版本；改动未保存前为本地草稿 |
 | 审计日志 | 仅主机 | 筛选/工具栏：动作、起始与结束时间（UTC）筛选 +「筛选」与「清空条件」；结果元信息（共 N 条）与分页（上一页 / 页码 / 下一页）；表格列：时间、操作者、动作（按类别着色的徽章）、资产（等宽短码）、字段摘要（摘要文字 + 可展开的 JSON 折叠块，长内容等宽滚动），空结果显示空状态 |
 | 用量统计 | 仅主机 | 页头「刷新」；近 90 天四张统计卡（搜索、入库、下载及各自占总事件比、总事件数）；统计范围条（窗口天数与起始时间 UTC）；三张等高分布卡：入库媒体分布（图片/视频/音频）、下载变体分布（原文件/预览/代理）、操作者分布（按操作者累计） |
-| 令牌管理 | 仅主机（本机回环） | 顶部创建表单（名称 1–64 字 + 权限只读/读写 +「创建令牌」）；令牌卡片列表：可编辑名称、启用/停用状态徽章、创建与最近使用时间、明文密文行（「令牌明文」+ 等宽密文 + 主按钮「复制 MCP 配置」）、底行权限选择与「保存修改 / 停用|启用 / 重置」及右侧幽灵危险按钮「删除」，停用卡片整体降暗；每个令牌可一键“复制 MCP 配置”（含局域网地址、`/mcp` 与 Bearer 令牌）发给同事或 Agent；令牌明文仅本机此页可见、不写日志 |
+| 令牌管理 | 仅主机（持主人令牌） | 顶部为「本机主人」内置令牌卡片（`本机主人` 徽章、令牌明文、「复制 MCP 配置」、重置按钮与确认提示；无停用/删除/改名/权限控件，重置后前端用新明文重新登录当前窗口）；下方为创建表单（名称 1–64 字 + 权限只读/读写 +「创建令牌」）与普通令牌卡片列表：可编辑名称、启用/停用状态徽章、创建与最近使用时间、明文密文行（「令牌明文」+ 等宽密文 + 主按钮「复制 MCP 配置」）、底行权限选择与「保存修改 / 停用|启用 / 重置」及右侧幽灵危险按钮「删除」，停用卡片整体降暗；每个令牌可一键“复制 MCP 配置”（含地址、`/mcp` 与 Bearer 令牌）发给同事或 Agent（主人卡片给本机 MCP 配置，不带局域网替换提示）；令牌明文仅本机此页可见、不写日志 |
 
 - **编辑体验**：编辑态在素材详情右栏内切换为表单，字段与校验错误（`details.errors[]`）逐字段展示，错误提示来自服务端单一校验实现；提交保存时带 `if_revision` 防止并发覆盖；`vector_status` 为 `pending` 显示“向量计算中”，`failed` 显示“向量计算失败”，不阻断素材浏览与全文检索。
 - **媒体播放**：图片/音频/视频均经 `/api/assets/{id}/media`；原文件浏览器无法播放时，若存在 `proxy_key` 自动提供代理切换；不存在则显示“无浏览器可播代理”提示，不自动转码。

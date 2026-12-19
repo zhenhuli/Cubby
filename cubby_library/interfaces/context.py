@@ -45,13 +45,15 @@ def build_context(
     migrate(db_path)
     session_key = load_or_create_secret(home)
     objects_root = home / "data" / "objects"
+    token_service = TokenService(db_path)
+    token_service.ensure_host_token()
     return AppContext(
         home=home,
         config=effective,
         db_path=db_path,
         objects_root=objects_root,
         session_key=session_key,
-        token_service=TokenService(db_path),
+        token_service=token_service,
         services=build_services(
             home=home,
             config=effective,

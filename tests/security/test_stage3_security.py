@@ -20,7 +20,7 @@ from tests.helpers import (
 
 
 def _lan(main: Any) -> Any:
-    return main.__class__(main.app, client=("192.168.1.20", 50000))
+    return main.__class__(main.app, base_url="http://127.0.0.1", client=("192.168.1.20", 50000))
 
 
 def _mcp_ping(client: Any, headers: dict[str, str] | None = None) -> Any:

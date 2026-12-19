@@ -17,15 +17,17 @@ from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.rest.app import create_app
 from cubby_library.storage.db import connect
 from tests.fake_encoders import FakeImageEncoder, FakeTextEncoder
-from tests.helpers import auth_headers, create_image, create_token, harness, make_home, tool_err
+from tests.helpers import auth_headers, create_image, create_token, harness, host_headers, make_home, tool_err
 
 
 def test_reindex_requires_host_and_rejects_lan_tokens(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     context = build_context(home)
     app = create_app(context=context)
-    host_client = TestClient(app, client=("127.0.0.1", 50000))
-    lan = TestClient(app, client=("192.168.1.50", 50000))
+    host_client = TestClient(
+        app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), headers=host_headers(context)
+    )
+    lan = TestClient(app, base_url="http://127.0.0.1", client=("192.168.1.50", 50000))
     try:
         read_token = create_token(host_client, "只读", "read")
         write_token = create_token(host_client, "读写", "write")

@@ -77,7 +77,7 @@ def install_error_handlers(app: Starlette) -> None:
 
 
 def client_ip(request: Request) -> str:
-    """来源 IP（仅用于限流与回环判定，不信任代理头）。"""
+    """来源 IP（仅用于登录限流；uvicorn 已关闭 proxy_headers，不信任代理头；不参与授权判定）。"""
     client = request.client
     if client is None or not client.host:
         return "unknown"

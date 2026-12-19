@@ -1,4 +1,4 @@
-"""多令牌管理服务：创建、改名、改权限、启停、重置与删除（docs/03 §6.2、docs/06 §3）。"""
+"""多令牌管理服务：创建、改名、改权限、启停、重置与删除，含内置「本机」主人令牌（docs/03 §6.2）。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from cubby_library.storage.tokens import (
     TokenRecord,
     delete_token,
     find_token_by_secret,
+    get_host_token,
     get_token_by_id,
     get_token_by_name,
     insert_token,
@@ -138,6 +139,17 @@ def _update_changes(current: TokenRecord, patch: TokenPatch) -> dict[str, dict[s
     return changes
 
 
+def _reject_host_mutation(current: TokenRecord) -> None:
+    """内置主人令牌不可被普通管理操作修改、停用或删除（仅可重置 secret）。"""
+    if current.is_host:
+        raise CubbyError(
+            "FORBIDDEN",
+            "本机主人令牌不可修改或删除",
+            hint="本机主人令牌仅支持查看、复制 MCP 配置或重置",
+            details={"reason": "host_token"},
+        )
+
+
 class TokenService:
     """令牌管理与令牌认证服务；数据库操作使用短连接，便于多线程请求并发。"""
 
@@ -156,6 +168,43 @@ class TokenService:
     def list_tokens(self) -> list[TokenRecord]:
         with self._connection() as conn:
             return list_tokens(conn)
+
+    def get_host_token(self) -> TokenRecord | None:
+        """读取内置「本机」主人令牌；不存在时返回 None。"""
+        with self._connection() as conn:
+            return get_host_token(conn)
+
+    def ensure_host_token(self) -> TokenRecord:
+        """确保内置「本机」主人令牌存在：首次启动或升级后自动补建，已存在则原样返回。"""
+        existing = self.get_host_token()
+        if existing is not None:
+            return existing
+        stamp = self._now()
+        record = TokenRecord(
+            token_id=generate_token_id(),
+            name=RESERVED_TOKEN_NAME,
+            secret=generate_secret(),
+            permission="write",
+            enabled=True,
+            created_at=stamp,
+            updated_at=stamp,
+            last_used_at=None,
+            is_host=True,
+        )
+        with self._connection() as conn, transaction(conn):
+            existing = get_host_token(conn)
+            if existing is not None:
+                return existing
+            try:
+                insert_token(conn, record)
+            except CubbyError as exc:
+                if exc.code != "CONFLICT":
+                    raise
+                existing = get_host_token(conn)
+                if existing is None:
+                    raise CubbyError("STORAGE_ERROR", "本机主人令牌初始化失败", hint="检查数据库状态") from exc
+                return existing
+        return record
 
     def create(self, payload: Mapping[str, object]) -> TokenRecord:
         name, permission = parse_create_payload(payload)
@@ -198,6 +247,7 @@ class TokenService:
             current = get_token_by_id(conn, token_id)
             if current is None:
                 raise CubbyError("NOT_FOUND", "令牌不存在", details={"token_id": token_id})
+            _reject_host_mutation(current)
             new_name = patch.name if patch.name is not None else current.name
             if new_name != current.name:
                 existing = get_token_by_name(conn, new_name)
@@ -246,6 +296,7 @@ class TokenService:
             current = get_token_by_id(conn, token_id)
             if current is None:
                 raise CubbyError("NOT_FOUND", "令牌不存在", details={"token_id": token_id})
+            _reject_host_mutation(current)
             delete_token(conn, token_id)
             record_audit(
                 conn,

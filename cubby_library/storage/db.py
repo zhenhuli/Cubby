@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _PRAGMAS = (
     "PRAGMA busy_timeout=5000",
     "PRAGMA journal_mode=WAL",
@@ -126,10 +126,16 @@ _TERM_SEARCH_STATEMENTS: tuple[str, ...] = (
     ),
 )
 
+_HOST_TOKEN_STATEMENTS: tuple[str, ...] = (
+    "ALTER TABLE api_tokens ADD COLUMN is_host INTEGER NOT NULL DEFAULT 0",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_api_tokens_host ON api_tokens(is_host) WHERE is_host = 1",
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, _SCHEMA_STATEMENTS),
     Migration(2, _VECTOR_FAILURES_STATEMENTS),
     Migration(3, _TERM_SEARCH_STATEMENTS),
+    Migration(4, _HOST_TOKEN_STATEMENTS),
 )
 
 

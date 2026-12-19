@@ -65,8 +65,14 @@ def test_session_endpoint_host_lan_login_and_logout(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     context = build_context(home)
     app = create_app(context=context)
-    host_client = TestClient(app, client=("127.0.0.1", 50000))
-    lan_client = TestClient(app, client=("192.168.1.50", 51000))
+    host_secret = context.token_service.ensure_host_token().secret
+    host_client = TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        client=("127.0.0.1", 50000),
+        headers={"Authorization": f"Bearer {host_secret}"},
+    )
+    lan_client = TestClient(app, base_url="http://127.0.0.1", client=("192.168.1.50", 51000))
     try:
         host_session = host_client.get("/api/session")
         assert host_session.status_code == 200
@@ -115,7 +121,7 @@ def test_ui_permission_matrix_for_read_and_write_tokens(tmp_path: Path) -> None:
         owner_write = create_token(host_client, "读写乙", "write")
         asset = create_image(host_client, files, caption="权限测试素材", tags=["测试", "权限", "素材"])["asset"]
         asset_id = asset["asset_id"]
-        lan_client = TestClient(create_app(context=ctx), client=("192.168.1.50", 51000))
+        lan_client = TestClient(create_app(context=ctx), base_url="http://127.0.0.1", client=("192.168.1.50", 51000))
         try:
             for path in ("/api/tokens", "/api/audit", "/api/usage"):
                 assert host_client.get(path).status_code == 200

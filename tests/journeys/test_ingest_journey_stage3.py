@@ -134,7 +134,7 @@ def test_restart_recovery_assets_tokens_vocab_and_file_url(tmp_path: Path) -> No
         restored = tool_ok(main2, "restore_asset", {"asset_id": asset["asset_id"]})
         assert restored["status"] == "active" and restored["revision"] == 3
         assert files2.get(download_path).status_code == 200
-        lan = main2.__class__(main2.app, client=("192.168.1.20", 50000))
+        lan = main2.__class__(main2.app, base_url="http://127.0.0.1", client=("192.168.1.20", 50000))
         try:
             health = lan.get("/api/health", headers=auth_headers(token))
             assert health.status_code == 200 and health.json()["overall"]["total_assets"] == 1

@@ -10,6 +10,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Sequence
+from urllib.parse import quote
 
 import uvicorn
 from starlette.applications import Starlette
@@ -138,7 +139,7 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
 
 def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
     """在后台线程启动文件通道（关闭访问日志，避免签名令牌进入日志）。"""
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False))
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False, proxy_headers=False))
     thread = threading.Thread(target=server.run, name="cubby-file-channel", daemon=True)
     thread.start()
     deadline = time.monotonic() + 5.0
@@ -152,8 +153,8 @@ def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
 
 
 def run_main_server(app: Starlette, host: str, port: int) -> None:
-    """在主线程运行主服务（便于接收 Ctrl+C 并优雅退出）。"""
-    uvicorn.run(app, host=host, port=port)
+    """在主线程运行主服务（便于接收 Ctrl+C 并优雅退出）；不采信代理头改写来源地址。"""
+    uvicorn.run(app, host=host, port=port, proxy_headers=False)
 
 
 def _browser_url(host: str, port: int) -> str:
@@ -161,6 +162,11 @@ def _browser_url(host: str, port: int) -> str:
     if ":" in target and not target.startswith("["):
         target = f"[{target}]"
     return f"http://{target}:{port}/"
+
+
+def host_login_url(url: str, host_secret: str) -> str:
+    """生成带主人令牌 fragment 的自动登录地址：fragment 不进服务端日志与 Referer。"""
+    return f"{url}#host-token={quote(host_secret, safe='')}"
 
 
 def _lan_addresses() -> list[str]:
@@ -184,10 +190,12 @@ def _schedule_browser(url: str, delay: float = 0.8) -> threading.Timer:
     return timer
 
 
-def _maybe_open_browser(effective: Config) -> threading.Timer | None:
+def _maybe_open_browser(effective: Config, host_secret: str) -> threading.Timer | None:
+    """自动打开的浏览器带上主人令牌 fragment，主人机无需手动登录。"""
     if not effective.server.open_browser or not sys.stdout.isatty():
         return None
-    return _schedule_browser(_browser_url(effective.server.host, effective.server.port))
+    url = host_login_url(_browser_url(effective.server.host, effective.server.port), host_secret)
+    return _schedule_browser(url)
 
 
 def _print_startup(host: str, port: int, file_port: int, public_host: str | None = None) -> None:
@@ -226,7 +234,7 @@ def run_serve(args: argparse.Namespace) -> int:
             effective.server.file_port,
             effective.server.public_host,
         )
-        _maybe_open_browser(effective)
+        _maybe_open_browser(effective, context.token_service.ensure_host_token().secret)
         run_main_server(main_app, effective.server.host, effective.server.port)
     finally:
         if handle is not None:
