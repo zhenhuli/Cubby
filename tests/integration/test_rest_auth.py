@@ -85,25 +85,43 @@ def test_host_token_management_flow(tmp_path: Path) -> None:
     assert listed.status_code == 200
     host_item = listed.json()["items"][0]
     assert host_item["name"] == "本机" and host_item["is_host"] is True
+    assert "secret" not in host_item and host_item["secret_masked"] == "cb_••••••••"
     assert listed.json()["total"] == 2
-    assert listed.json()["items"][1] == created
+    listed_item = listed.json()["items"][1]
+    assert "secret" not in listed_item and listed_item["secret_masked"] == "cb_••••••••"
+    assert listed_item["token_id"] == token_id and listed_item["name"] == created["name"]
 
     updated = client.patch(f"/api/tokens/{token_id}", json={"name": "编辑 乙", "permission": "read", "enabled": False})
     assert updated.status_code == 200
     assert updated.json()["name"] == "编辑 乙"
     assert updated.json()["permission"] == "read"
     assert updated.json()["enabled"] is False
-    assert updated.json()["secret"] == created["secret"]
+    assert "secret" not in updated.json()
 
     reset = client.post(f"/api/tokens/{token_id}/reset")
     assert reset.status_code == 200
     assert reset.json()["secret"] != created["secret"]
     assert reset.json()["secret"].startswith("cb_")
+    assert reset.json()["secret_masked"] == "cb_••••••••"
+
+    cfg = client.get(f"/api/tokens/{token_id}/mcp-config")
+    assert cfg.status_code == 200
+    assert cfg.headers["cache-control"] == "no-store"
+    cfg_body = cfg.json()
+    assert cfg_body["name"] == "编辑 乙" and cfg_body["is_local"] is True
+    block = cfg_body["config"]["mcpServers"]["cubby"]
+    assert block["type"] == "http" and block["url"] == "http://127.0.0.1/mcp"
+    assert block["headers"] == {"Authorization": f"Bearer {reset.json()['secret']}"}
+    assert json.loads(cfg_body["text"]) == cfg_body["config"]
+    assert "Authorization" in cfg_body["text"] and "Bearer " + reset.json()["secret"] in cfg_body["text"]
+    host_cfg = client.get(f"/api/tokens/{host_item['token_id']}/mcp-config")
+    assert host_cfg.status_code == 200 and host_cfg.json()["name"] == "本机"
 
     deleted = client.delete(f"/api/tokens/{token_id}")
     assert deleted.status_code == 200
     assert deleted.json() == {"ok": True}
     assert client.get("/api/tokens").json() == {"items": [host_item], "total": 1}
+    assert client.get(f"/api/tokens/{token_id}/mcp-config").status_code == 404
     missing = client.delete(f"/api/tokens/{token_id}")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "NOT_FOUND"
@@ -123,6 +141,7 @@ def test_loopback_requires_valid_credentials(tmp_path: Path) -> None:
     missing = anonymous.get("/api/tokens")
     assert missing.status_code == 401
     assert missing.json()["error"]["code"] == "UNAUTHORIZED"
+    assert anonymous.get("/api/tokens/tok_missing/mcp-config").status_code == 401
     assert anonymous.get("/api/session").status_code == 401
     bad = anonymous.get("/api/tokens", headers={"Authorization": "Bearer bogus"})
     assert bad.status_code == 401
@@ -208,6 +227,7 @@ def test_lan_bearer_and_cookie_permission_matrix(tmp_path: Path) -> None:
             ("PATCH", f"/api/tokens/{read_token['token_id']}", {"enabled": False}),
             ("DELETE", f"/api/tokens/{read_token['token_id']}", None),
             ("POST", f"/api/tokens/{read_token['token_id']}/reset", None),
+            ("GET", f"/api/tokens/{read_token['token_id']}/mcp-config", None),
         ):
             response = lan.request(method, path, headers=headers, json=payload)
             assert response.status_code == 403, (method, path, response.text)

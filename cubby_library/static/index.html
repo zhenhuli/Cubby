@@ -176,7 +176,17 @@
   .filter-chip button:hover { background: var(--surface-2); color: var(--ink); }
   .filter-clear { border: 0; background: transparent; color: var(--accent); font-size: 12px; padding: 2px 6px; }
   .filter-clear:hover { text-decoration: underline; }
-  .filters-panel { padding: 14px; margin-bottom: 12px; }
+  .filters-panel { padding: 14px 16px; margin-bottom: 12px; }
+  .filter-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 18px; }
+  .filter-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; min-width: 0; }
+  .filter-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink); }
+  .filter-inline { display: flex; gap: 10px; flex-wrap: wrap; }
+  .filter-inline .field { flex: 1; min-width: 110px; }
+  .filter-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px dashed var(--line); padding-top: 12px; }
+  .tag-query { max-width: 280px; padding: 6px 9px; font-size: 12.5px; }
+  .tag-picker { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tag-picker-empty { color: var(--ink-3); font-size: 12px; }
+  .filter-toggle.has-active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow); cursor: pointer; display: flex; flex-direction: column; transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease; }
   .card:hover, .card:focus-visible { border-color: var(--line-strong); box-shadow: var(--shadow-hover); transform: translateY(-1px); outline: none; }
@@ -297,8 +307,6 @@
   .model-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .model-role { color: var(--ink-3); font-size: 11.5px; }
   .model-name { font-weight: 650; font-size: 13.5px; overflow-wrap: anywhere; }
-  .model-reason { margin-top: 2px; padding: 7px 9px; background: var(--danger-soft); color: #7F1D1D; border-radius: 8px; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
-  .model-hint { color: var(--ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
   .model-foot { margin-top: 11px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
   .check-list { display: flex; flex-direction: column; }
   .check-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
@@ -306,6 +314,35 @@
   .check-label { color: var(--ink-2); flex: none; }
   .check-value { text-align: right; overflow-wrap: anywhere; min-width: 0; }
   .check-value.error { color: var(--danger); }
+  .status-banner { display: flex; align-items: flex-start; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 14px 16px; box-shadow: var(--shadow); margin-bottom: 14px; }
+  .status-banner.status-ok { background: var(--success-soft); border-color: #BFDCC9; }
+  .status-banner.status-warn { background: var(--warning-soft); border-color: #EBD2A6; }
+  .status-banner.status-bad { background: var(--danger-soft); border-color: #EDB5AE; }
+  .status-dot-lg { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); flex: none; margin-top: 5px; }
+  .status-ok .status-dot-lg { background: var(--success); }
+  .status-warn .status-dot-lg { background: var(--warning); }
+  .status-bad .status-dot-lg { background: var(--danger); }
+  .status-title { font-weight: 700; font-size: 15px; }
+  .status-sub { color: var(--ink-2); font-size: 12.5px; line-height: 1.55; margin-top: 2px; }
+  .suggestion-list { display: flex; flex-direction: column; }
+  .suggestion-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+  .suggestion-row:first-child { padding-top: 0; }
+  .suggestion-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .suggestion-main { flex: 1; min-width: 220px; }
+  .suggestion-title { font-weight: 600; font-size: 13.5px; }
+  .suggestion-desc { color: var(--ink-2); font-size: 12.5px; line-height: 1.55; margin-top: 2px; }
+  .suggestion-actions { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .suggestion-details summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
+  .suggestion-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; color: var(--ink-2); font-size: 12.5px; }
+  .tech-details { margin-bottom: 0; }
+  .tech-details summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 6px; }
+  .tech-details summary::-webkit-details-marker { display: none; }
+  .tech-details summary::before { content: "▸"; color: var(--ink-3); }
+  .tech-details[open] summary::before { content: "▾"; }
+  .tech-details-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .tech-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--ink-2); font-size: 12.5px; }
+  .inline-link { border: 0; background: transparent; color: var(--accent); padding: 0 0 0 6px; font-size: 12.5px; }
+  .inline-link:hover { text-decoration: underline; }
   .scope-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--ink-2); font-size: 12.5px; margin-bottom: 14px; }
   .scope-bar strong { color: var(--ink); font-weight: 600; }
   .scope-sep { color: var(--ink-3); }
@@ -344,22 +381,47 @@
   .vocab-add-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
   .save-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .save-bar .muted { font-size: 12.5px; line-height: 1.6; }
-  /* 令牌 */
+  /* 令牌与弹窗 */
   .token-card { display: flex; flex-direction: column; gap: 12px; }
   .token-card.token-disabled { background: #FBF9F4; }
+  .token-card.token-host-card { background: #FDFBF6; border-color: #D9CFB9; }
+  .modal-body .notes { margin-bottom: 0; }
+  .modal-body .field { min-width: 0; }
+  .token-card.token-disabled .token-name,
+  .token-card.token-disabled .token-desc { opacity: 0.65; }
   .token-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .token-head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 220px; }
-  .token-name-input { font-weight: 650; font-size: 14.5px; padding: 6px 9px; border-radius: 7px; flex: 1; min-width: 160px; max-width: 340px; }
+  .token-head-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 200px; }
+  .token-name { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+  .token-desc { color: var(--ink-2); font-size: 12.5px; line-height: 1.6; margin: 0; }
   .token-dates { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+  .token-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--ink-3); font-size: 12px; }
+  .token-secret-masked { color: var(--ink-3); font-family: var(--mono); font-size: 12px; background: var(--surface-2); border-radius: 6px; padding: 2px 7px; }
   .token-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .secret-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
-  .secret-label { color: var(--ink-3); font-size: 12px; flex: none; }
-  .secret-code { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; font-size: 12px; color: var(--ink-2); flex: 1; min-width: 180px; word-break: break-all; }
   .token-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0; }
-  .token-actions .push-right { margin-left: auto; }
+  .token-more { position: relative; }
+  .token-more summary { list-style: none; cursor: pointer; }
+  .token-more summary::-webkit-details-marker { display: none; }
+  .token-more-body { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
   .btn-ghost-danger { background: transparent; border-color: #E7C7C2; color: var(--danger); }
   .btn-ghost-danger:hover { background: var(--danger-soft); border-color: #DCAAA3; color: var(--danger); }
-  .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: #FFFFFF; padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 50; max-width: 420px; font-size: 13px; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(33, 30, 25, 0.42); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 60; }
+  .modal-card { width: 100%; max-width: 520px; max-height: calc(100vh - 40px); overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-pop); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .modal-head h3 { font-size: 17px; }
+  .modal-body { display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+  .modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .perm-options { display: grid; gap: 8px; }
+  .perm-option { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; cursor: pointer; background: #FCFBF8; }
+  .perm-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .perm-option input { margin-top: 3px; }
+  .perm-title { font-weight: 600; display: block; }
+  .perm-desc { color: var(--ink-2); font-size: 12px; display: block; line-height: 1.5; }
+  .one-time-secret { display: block; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 8px; font-family: var(--mono); font-size: 12.5px; word-break: break-all; user-select: all; }
+  .one-time-config summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
+  .manual-copy-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .manual-copy-area { width: 100%; min-height: 120px; font-family: var(--mono); font-size: 12px; }
+  .copy-buffer { position: fixed; left: -9999px; top: 0; opacity: 0; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: #FFFFFF; padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 70; max-width: 420px; font-size: 13px; }
   .toast.error { background: var(--danger); }
 
   @media (max-width: 900px) {
@@ -385,7 +447,6 @@
     .login-panel { padding: 22px 22px 24px; }
     .vocab-row, .vocab-row.alias-row { grid-template-columns: 1fr; align-items: stretch; }
     .stat-value { font-size: 24px; }
-    .token-actions .push-right { margin-left: 0; }
   }
 </style>
 </head>
@@ -508,6 +569,7 @@
           <button type="button" class="seg-btn" data-status="archived">已归档</button>
         </div>
         <div class="control-right">
+          <button type="button" id="toggle-more-filters" class="btn btn-small filter-toggle" aria-expanded="false" aria-controls="more-filters">筛选</button>
           <label class="inline-field" for="filter-sort">排序
             <select id="filter-sort">
               <option value="relevance">相关度</option>
@@ -515,51 +577,57 @@
               <option value="created_at_asc">最早创建</option>
             </select>
           </label>
-          <button type="button" id="toggle-more-filters" class="btn btn-small" aria-expanded="false" aria-controls="more-filters">更多筛选</button>
         </div>
       </div>
       <div id="tag-suggest" class="tag-suggest" hidden></div>
       <div id="active-filters" class="active-filters" hidden></div>
-      <form id="more-filters" class="panel filters-panel" hidden>
-        <div class="filter-row">
-          <div class="field">
-            <label for="filter-category">分类</label>
-            <select id="filter-category">
-              <option value="">全部</option>
-              <option value="clip">视频片段 clip</option>
-              <option value="raw">原始素材 raw</option>
-              <option value="bgm">背景音乐 bgm</option>
-              <option value="voice">语音 voice</option>
-              <option value="sfx">音效 sfx</option>
-            </select>
+      <div id="more-filters" class="panel filters-panel" hidden>
+        <div class="filter-groups">
+          <div class="filter-group" id="category-field">
+            <div class="filter-group-head"><strong>内容分类</strong><span class="muted small">按媒体类型变化</span></div>
+            <select id="filter-category" aria-label="内容分类"></select>
           </div>
-          <div class="field">
-            <label for="filter-tags">标签（逗号分隔，全部命中）</label>
-            <input id="filter-tags" placeholder="海边, 日落">
+          <div class="filter-group">
+            <div class="filter-group-head"><strong>范围</strong><span class="muted small">归属与批次</span></div>
+            <div class="filter-inline">
+              <div class="field">
+                <label for="filter-owner">归属</label>
+                <input id="filter-owner" maxlength="64">
+              </div>
+              <div class="field">
+                <label for="filter-batch">批次</label>
+                <input id="filter-batch" maxlength="64">
+              </div>
+            </div>
           </div>
-          <div class="field">
-            <label for="filter-exclude-tags">排除标签（逗号分隔）</label>
-            <input id="filter-exclude-tags" placeholder="不要出现的标签">
+          <div class="filter-group">
+            <div class="filter-group-head"><strong>时长</strong><span class="muted small">视频 / 音频（秒）</span></div>
+            <div class="filter-inline">
+              <div class="field">
+                <label for="filter-duration-min">最短</label>
+                <input id="filter-duration-min" type="number" min="0" step="0.1">
+              </div>
+              <div class="field">
+                <label for="filter-duration-max">最长</label>
+                <input id="filter-duration-max" type="number" min="0" step="0.1">
+              </div>
+            </div>
           </div>
-          <div class="field">
-            <label for="filter-owner">归属 owner</label>
-            <input id="filter-owner" maxlength="64">
-          </div>
-          <div class="field">
-            <label for="filter-batch">批次 batch_id</label>
-            <input id="filter-batch" maxlength="64">
-          </div>
-          <div class="field">
-            <label for="filter-duration-min">最短时长（秒）</label>
-            <input id="filter-duration-min" type="number" min="0" step="0.1">
-          </div>
-          <div class="field">
-            <label for="filter-duration-max">最长时长（秒）</label>
-            <input id="filter-duration-max" type="number" min="0" step="0.1">
-          </div>
-          <button type="submit" class="btn btn-primary">应用筛选</button>
         </div>
-      </form>
+        <div class="filter-group">
+          <div class="filter-group-head"><strong>包含标签</strong><span class="muted small">全部命中；点击切换</span></div>
+          <input id="filter-tag-query" class="tag-query" type="search" maxlength="60" placeholder="搜索标签…" aria-label="搜索标签">
+          <div id="filter-tags-picker" class="tag-picker" role="group" aria-label="包含标签"></div>
+        </div>
+        <div class="filter-group">
+          <div class="filter-group-head"><strong>排除标签</strong><span class="muted small">含这些标签的素材不显示</span></div>
+          <div id="filter-exclude-picker" class="tag-picker"></div>
+        </div>
+        <div class="filter-panel-foot">
+          <button type="button" id="filter-panel-clear" class="btn btn-ghost">清除全部条件</button>
+          <button type="button" id="filter-panel-done" class="btn">完成</button>
+        </div>
+      </div>
       <div id="library-meta" class="meta"></div>
       <div id="library-notes" class="notes" hidden></div>
       <div id="library-hint" class="hint" hidden></div>
@@ -593,11 +661,11 @@
       <div class="page-head">
         <div>
           <h2 class="page-title">健康度</h2>
-          <p class="page-sub">素材库运行状态、检索模型与完整性自检</p>
+          <p class="page-sub">素材库运行状态、检索情况与可选优化建议</p>
         </div>
         <div class="head-actions">
           <button id="health-refresh" type="button" class="btn">刷新</button>
-          <button id="health-reindex" type="button" class="btn btn-primary" hidden>重算向量</button>
+          <button id="health-reindex" type="button" class="btn" hidden>重算向量</button>
         </div>
       </div>
       <div id="health-error" class="error-box" hidden></div>
@@ -608,7 +676,7 @@
       <div class="page-head">
         <div>
           <h2 class="page-title">词表管理</h2>
-          <p class="page-sub">维护标签分组、别名与禁用词，作为 Agent 打标参考</p>
+          <p class="page-sub">维护常用标签分组、同义词和禁用词，让 AI 助手打标签时用词更统一</p>
         </div>
       </div>
       <div id="vocab-error" class="error-box" hidden></div>
@@ -682,31 +750,28 @@
       <div class="page-head">
         <div>
           <h2 class="page-title">令牌管理</h2>
-          <p class="page-sub">为局域网同事或 Agent 创建访问令牌，并一键复制 MCP 接入配置</p>
+          <p class="page-sub">创建访问令牌，把可直接粘贴的 MCP 配置一键复制给本机或局域网同事</p>
+        </div>
+        <div class="head-actions">
+          <button id="token-create-open" type="button" class="btn btn-primary">＋ 新建令牌</button>
         </div>
       </div>
-      <form id="token-create-form" class="panel">
-        <div class="filter-row">
-          <div class="field grow">
-            <label for="token-name">新令牌名称（1–64 字）</label>
-            <input id="token-name" maxlength="64" required>
-          </div>
-          <div class="field">
-            <label for="token-permission">权限</label>
-            <select id="token-permission">
-              <option value="read">只读 read</option>
-              <option value="write">读写 write</option>
-            </select>
-          </div>
-          <button type="submit" class="btn btn-primary">创建令牌</button>
-        </div>
-      </form>
       <div id="token-error" class="error-box" hidden></div>
       <div id="token-message" class="hint" hidden></div>
       <div id="token-list" class="dash-stack"></div>
     </section>
   </main>
   <div id="toast" class="toast" hidden></div>
+  <div id="modal-root" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" type="button" class="btn btn-ghost btn-small" aria-label="关闭">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-foot" class="modal-foot"></div>
+    </div>
+  </div>
 </div>
 <template id="tpl-empty-icon">
   <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13l2.5-8h11L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z"/><path d="M4 13h5l1 2.5h4L15 13h5"/></svg>
@@ -736,6 +801,8 @@ const state = {
   vocab: null,
   audit: { offset: 0, limit: 50, total: 0 },
   tokens: [],
+  modalOpen: false,
+  modalClosable: true,
 };
 
 function byId(id) { return document.getElementById(id); }
@@ -852,6 +919,7 @@ async function api(method, path, body) {
 }
 
 function showLogin() {
+  if (state.modalOpen) { closeModal(); }
   state.session = null;
   state.librarySeq += 1;
   state.detailSeq += 1;
@@ -887,6 +955,7 @@ function activatePage(page) {
   for (const button of document.querySelectorAll(".nav-btn")) {
     button.classList.toggle("active", button.dataset.page === page);
   }
+  if (page === "library") { syncLibraryControls(); }
   if (page === "health") { loadHealth(); }
   if (page === "vocabulary" && state.session.is_host) { loadVocabulary(); }
   if (page === "audit" && state.session.is_host) { loadAudit(); }
@@ -980,28 +1049,70 @@ async function handleLogout() {
 }
 
 // ---------- 素材库 ----------
-function syncStateFromInputs() {
-  const f = state.filters;
-  f.q = byId("filter-q").value.trim();
-  f.category = byId("filter-category").value;
-  f.tags = byId("filter-tags").value.trim();
-  f.exclude_tags = byId("filter-exclude-tags").value.trim();
-  f.owner = byId("filter-owner").value.trim();
-  f.batch_id = byId("filter-batch").value.trim();
-  f.duration_min = byId("filter-duration-min").value.trim();
-  f.duration_max = byId("filter-duration-max").value.trim();
+const CATEGORY_LABELS = { clip: "视频片段", raw: "原始素材", bgm: "背景音乐", voice: "语音", sfx: "音效" };
+const MEDIA_CATEGORY_GROUPS = {
+  "": [{ label: "视频", values: ["clip", "raw"] }, { label: "音频", values: ["bgm", "voice", "sfx"] }],
+  video: [{ label: "", values: ["clip", "raw"] }],
+  audio: [{ label: "", values: ["bgm", "voice", "sfx"] }],
+  image: [],
+};
+function categoryLabel(value) { return CATEGORY_LABELS[value] || value || ""; }
+function mediaCategoryValues(media) {
+  const groups = MEDIA_CATEGORY_GROUPS[media || ""] || [];
+  return groups.flatMap((group) => group.values);
+}
+function normalizeCategory() {
+  const allowed = mediaCategoryValues(state.filters.media_type);
+  if (!allowed.includes(state.filters.category)) { state.filters.category = ""; }
 }
 function hasActiveFilters() {
   const f = state.filters;
   return Boolean(f.q || f.media_type || f.category || f.tags || f.exclude_tags || f.owner || f.batch_id || f.status !== "active" || f.duration_min !== "" || f.duration_max !== "");
 }
+function activeAdvancedCount() {
+  const f = state.filters;
+  let count = 0;
+  if (f.category) { count += 1; }
+  count += splitList(f.tags).length;
+  count += splitList(f.exclude_tags).length;
+  if (f.owner) { count += 1; }
+  if (f.batch_id) { count += 1; }
+  if (f.duration_min !== "" || f.duration_max !== "") { count += 1; }
+  return count;
+}
+function updateFilterToggle() {
+  const button = byId("toggle-more-filters");
+  const count = activeAdvancedCount();
+  const label = state.moreFiltersOpen ? "收起筛选" : "筛选";
+  button.textContent = count ? label + " · " + count : label;
+  button.classList.toggle("has-active", count > 0);
+  button.setAttribute("aria-expanded", state.moreFiltersOpen ? "true" : "false");
+}
+function renderCategoryOptions() {
+  const media = state.filters.media_type;
+  const field = byId("category-field");
+  const select = byId("filter-category");
+  const groups = MEDIA_CATEGORY_GROUPS[media || ""] || [];
+  clearNode(select);
+  select.appendChild(el("option", { value: "", text: media === "image" ? "图片无内容分类" : "不限" }));
+  for (const group of groups) {
+    if (!group.label) {
+      for (const value of group.values) { select.appendChild(el("option", { value: value, text: categoryLabel(value) })); }
+      continue;
+    }
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group.label;
+    for (const value of group.values) { optgroup.appendChild(el("option", { value: value, text: categoryLabel(value) })); }
+    select.appendChild(optgroup);
+  }
+  select.value = state.filters.category || "";
+  select.disabled = media === "image";
+  setHidden(field, media === "image");
+}
 function syncLibraryControls() {
   const f = state.filters;
   byId("filter-q").value = f.q;
   byId("filter-sort").value = f.sort;
-  byId("filter-category").value = f.category;
-  byId("filter-tags").value = f.tags;
-  byId("filter-exclude-tags").value = f.exclude_tags;
   byId("filter-owner").value = f.owner;
   byId("filter-batch").value = f.batch_id;
   byId("filter-duration-min").value = f.duration_min;
@@ -1013,43 +1124,71 @@ function syncLibraryControls() {
   for (const button of document.querySelectorAll("#status-tabs .seg-btn")) {
     button.classList.toggle("active", (button.dataset.status || "") === f.status);
   }
+  renderCategoryOptions();
   renderTagSuggestions();
+  renderIncludeTagPicker();
+  renderExcludeTagPicker();
   renderActiveFilters();
+  updateFilterToggle();
 }
 function applyLibraryFilters() {
-  syncStateFromInputs();
   state.filters.offset = 0;
   syncLibraryControls();
   loadLibrary();
 }
 function resetFilters() {
   state.filters = defaultFilters();
+  byId("filter-tag-query").value = "";
   syncLibraryControls();
   loadLibrary();
 }
-function toggleTag(tag) {
-  syncStateFromInputs();
-  const list = splitList(state.filters.tags);
+function setMediaType(value) {
+  state.filters.media_type = value || "";
+  normalizeCategory();
+  applyLibraryFilters();
+}
+function setFiltersOpen(open) {
+  state.moreFiltersOpen = Boolean(open);
+  setHidden(byId("more-filters"), !state.moreFiltersOpen);
+  if (state.moreFiltersOpen) {
+    renderCategoryOptions();
+    renderIncludeTagPicker();
+    renderExcludeTagPicker();
+  }
+  updateFilterToggle();
+}
+function setTagList(key, list) {
+  state.filters[key] = list.join(", ");
+  applyLibraryFilters();
+}
+function toggleTag(tag, exclude) {
+  const key = exclude ? "exclude_tags" : "tags";
+  const list = splitList(state.filters[key]);
   const index = list.indexOf(tag);
   if (index >= 0) { list.splice(index, 1); } else { list.push(tag); }
-  state.filters.tags = list.join(", ");
-  state.filters.offset = 0;
-  syncLibraryControls();
-  loadLibrary();
+  setTagList(key, list);
+}
+function addExcludeTag(tag) {
+  if (!tag) { return; }
+  const list = splitList(state.filters.exclude_tags);
+  if (!list.includes(tag)) { list.push(tag); }
+  setTagList("exclude_tags", list);
 }
 async function loadTagSuggestions() {
   try {
     const data = await api("GET", "/api/tags");
-    state.libraryTags = ((data && data.items) || []).slice(0, 12);
+    state.libraryTags = (data && data.items) || [];
   } catch (_err) {
     state.libraryTags = [];
   }
   renderTagSuggestions();
+  renderIncludeTagPicker();
+  renderExcludeTagPicker();
 }
 function renderTagSuggestions() {
   const box = byId("tag-suggest");
   clearNode(box);
-  const items = state.libraryTags || [];
+  const items = (state.libraryTags || []).slice(0, 8);
   if (!items.length) { setHidden(box, true); return; }
   const active = splitList(state.filters.tags);
   box.appendChild(el("span", { class: "tag-suggest-label", text: "常用标签" }));
@@ -1058,9 +1197,12 @@ function renderTagSuggestions() {
       el("span", { text: item.tag }),
       el("span", { class: "count", text: String(item.count) })
     ]);
-    button.addEventListener("click", () => toggleTag(item.tag));
+    button.addEventListener("click", () => toggleTag(item.tag, false));
     box.appendChild(button);
   }
+  const more = el("button", { type: "button", class: "tag-chip", text: "更多标签…" });
+  more.addEventListener("click", () => setFiltersOpen(true));
+  box.appendChild(more);
   setHidden(box, false);
 }
 function filterChip(label, onRemove) {
@@ -1075,14 +1217,12 @@ function renderActiveFilters() {
   const chips = [];
   const applyChange = (mutator) => {
     mutator();
-    state.filters.offset = 0;
-    syncLibraryControls();
-    loadLibrary();
+    applyLibraryFilters();
   };
   if (f.q) { chips.push(filterChip("搜索：" + f.q, () => applyChange(() => { state.filters.q = ""; }))); }
-  if (f.media_type) { chips.push(filterChip("类型：" + mediaTypeLabel(f.media_type), () => applyChange(() => { state.filters.media_type = ""; }))); }
+  if (f.media_type) { chips.push(filterChip("类型：" + mediaTypeLabel(f.media_type), () => applyChange(() => { state.filters.media_type = ""; normalizeCategory(); }))); }
   if (f.status === "archived") { chips.push(filterChip("状态：已归档", () => applyChange(() => { state.filters.status = "active"; }))); }
-  if (f.category) { chips.push(filterChip("分类：" + f.category, () => applyChange(() => { state.filters.category = ""; }))); }
+  if (f.category) { chips.push(filterChip("分类：" + categoryLabel(f.category), () => applyChange(() => { state.filters.category = ""; }))); }
   for (const tag of splitList(f.tags)) {
     chips.push(filterChip("标签：" + tag, () => applyChange(() => {
       state.filters.tags = splitList(state.filters.tags).filter((item) => item !== tag).join(", ");
@@ -1097,8 +1237,8 @@ function renderActiveFilters() {
   if (f.batch_id) { chips.push(filterChip("批次：" + f.batch_id, () => applyChange(() => { state.filters.batch_id = ""; }))); }
   if (f.duration_min !== "" || f.duration_max !== "") {
     const parts = [];
-    if (f.duration_min !== "") { parts.push("≥ " + f.duration_min + "s"); }
-    if (f.duration_max !== "") { parts.push("≤ " + f.duration_max + "s"); }
+    if (f.duration_min !== "") { parts.push("≥ " + f.duration_min + " 秒"); }
+    if (f.duration_max !== "") { parts.push("≤ " + f.duration_max + " 秒"); }
     chips.push(filterChip("时长：" + parts.join(" 且 "), () => applyChange(() => {
       state.filters.duration_min = "";
       state.filters.duration_max = "";
@@ -1110,6 +1250,44 @@ function renderActiveFilters() {
   clearBtn.addEventListener("click", resetFilters);
   box.appendChild(clearBtn);
   setHidden(box, false);
+}
+function renderIncludeTagPicker() {
+  const box = byId("filter-tags-picker");
+  if (!box) { return; }
+  clearNode(box);
+  const queryInput = byId("filter-tag-query");
+  const query = (queryInput ? queryInput.value : "").trim().toLowerCase();
+  const active = splitList(state.filters.tags);
+  const all = state.libraryTags || [];
+  const visible = query ? all.filter((item) => item.tag.toLowerCase().includes(query)) : all;
+  if (!visible.length) {
+    box.appendChild(el("span", { class: "tag-picker-empty", text: all.length ? "没有匹配的标签" : "暂无可用标签" }));
+    return;
+  }
+  for (const item of visible) {
+    const button = el("button", { type: "button", class: "tag-chip" + (active.includes(item.tag) ? " active" : "") }, [
+      el("span", { text: item.tag }),
+      el("span", { class: "count", text: String(item.count) })
+    ]);
+    button.addEventListener("click", () => toggleTag(item.tag, false));
+    box.appendChild(button);
+  }
+}
+function renderExcludeTagPicker() {
+  const box = byId("filter-exclude-picker");
+  if (!box) { return; }
+  clearNode(box);
+  const active = splitList(state.filters.exclude_tags);
+  for (const tag of active) {
+    box.appendChild(filterChip("排除：" + tag, () => toggleTag(tag, true)));
+  }
+  const select = el("select", { "aria-label": "添加排除标签" });
+  select.appendChild(el("option", { value: "", text: active.length ? "继续添加排除标签…" : "添加排除标签…" }));
+  for (const item of (state.libraryTags || [])) {
+    if (!active.includes(item.tag)) { select.appendChild(el("option", { value: item.tag, text: item.tag + " (" + item.count + ")" })); }
+  }
+  select.addEventListener("change", () => { if (select.value) { addExcludeTag(select.value); } });
+  box.appendChild(select);
 }
 async function loadLibrary() {
   const errorBox = byId("library-error");
@@ -1200,7 +1378,7 @@ function buildEmptyState(hintText) {
 }
 function assetSubText(asset) {
   const parts = [mediaTypeLabel(asset.media_type)];
-  if (asset.category) { parts.push(asset.category); }
+  if (asset.category) { parts.push(categoryLabel(asset.category)); }
   parts.push(asset.owner);
   return parts.join(" · ");
 }
@@ -1350,21 +1528,23 @@ function buildEditForm(asset) {
   const transcriptInput = el("textarea", { id: "edit-transcript" });
   transcriptInput.value = asset.transcript || "";
   const batchInput = el("input", { id: "edit-batch", value: asset.batch_id || "", maxlength: "64" });
-  addField("caption", "标题 caption", captionInput);
-  addField("description", "描述 description", descriptionInput);
-  addField("tags", "标签 tags（逗号分隔）", tagsInput);
-  addField("extra_keywords", "补充关键词 extra_keywords（逗号分隔）", keywordsInput);
-  addField("attributes", "属性 attributes（JSON 对象）", attributesInput);
-  addField("transcript", "逐字稿 transcript", transcriptInput);
-  addField("batch_id", "批次 batch_id", batchInput);
+  addField("caption", "标题", captionInput);
+  addField("description", "描述", descriptionInput);
+  addField("tags", "标签（逗号分隔）", tagsInput);
+  addField("extra_keywords", "补充关键词（逗号分隔）", keywordsInput);
+  addField("attributes", "属性（JSON 对象）", attributesInput);
+  addField("transcript", "逐字稿", transcriptInput);
+  addField("batch_id", "批次", batchInput);
   let categorySelect = null;
   if (asset.media_type !== "image") {
     categorySelect = el("select", { id: "edit-category" });
-    const options = asset.media_type === "video" ? [["clip", "clip"], ["raw", "raw"]] : [["bgm", "bgm"], ["voice", "voice"], ["sfx", "sfx"]];
+    const options = asset.media_type === "video"
+      ? [["clip", "视频片段"], ["raw", "原始素材"]]
+      : [["bgm", "背景音乐"], ["voice", "语音"], ["sfx", "音效"]];
     for (const [value, label] of options) {
       categorySelect.appendChild(el("option", { value: value, text: label, selected: asset.category === value }));
     }
-    addField("category", "分类 category", categorySelect);
+    addField("category", "内容分类", categorySelect);
   }
   const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "保存修改" });
   const cancelBtn = el("button", { type: "button", class: "btn", text: "取消" });
@@ -1376,7 +1556,7 @@ function buildEditForm(asset) {
     fillErrorBox(errorBox, null);
     let attributes;
     try { attributes = JSON.parse(attributesInput.value.trim() || "{}"); }
-    catch (_err) { form.querySelector("[data-error-for='attributes']").textContent = "必须是合法 JSON 对象"; return; }
+    catch (_err) { form.querySelector("[data-error-for='attributes']").textContent = "必须是合法的 JSON 对象"; return; }
     if (attributes === null || typeof attributes !== "object" || Array.isArray(attributes)) {
       form.querySelector("[data-error-for='attributes']").textContent = "必须是 JSON 对象（键值对）"; return;
     }
@@ -1462,12 +1642,12 @@ function buildOverviewCard(asset) {
   }
   card.appendChild(tagRow);
   const dl = el("dl", { class: "meta-list" });
-  addMetaRow(dl, "归属 owner", asset.owner);
-  addMetaRow(dl, "批次 batch_id", asset.batch_id || "—");
+  addMetaRow(dl, "归属", asset.owner);
+  addMetaRow(dl, "批次", asset.batch_id || "—");
   addMetaRow(dl, "创建时间", fmtTime(asset.created_at));
   addMetaRow(dl, "更新时间", fmtTime(asset.updated_at));
   if (asset.status === "archived") { addMetaRow(dl, "归档时间", asset.archived_at ? fmtTime(asset.archived_at) : "—"); }
-  addMetaRow(dl, "修订 revision", String(asset.revision));
+  addMetaRow(dl, "修订", String(asset.revision));
   card.appendChild(dl);
   return card;
 }
@@ -1495,7 +1675,7 @@ function buildTechnicalCard(asset) {
   card.appendChild(el("h3", { text: "技术信息" }));
   const dl = el("dl", { class: "meta-list" });
   const technical = asset.technical || {};
-  addMetaRow(dl, "媒体类型", mediaTypeLabel(asset.media_type) + (asset.category ? " · " + asset.category : ""));
+  addMetaRow(dl, "媒体类型", mediaTypeLabel(asset.media_type) + (asset.category ? " · " + categoryLabel(asset.category) : ""));
   if (technical.mime) { addMetaRow(dl, "格式", technical.mime); }
   if (technical.size_bytes) { addMetaRow(dl, "文件大小", fmtBytes(technical.size_bytes)); }
   if (technical.width && technical.height) { addMetaRow(dl, "尺寸", technical.width + " × " + technical.height); }
@@ -1507,7 +1687,7 @@ function buildTechnicalCard(asset) {
 function buildTranscriptCard(asset) {
   const card = el("div", { class: "info-card" });
   const details = el("details", { class: "fold" });
-  details.appendChild(el("summary", { text: "逐字稿 transcript" }));
+  details.appendChild(el("summary", { text: "逐字稿" }));
   details.appendChild(el("div", { class: "fold-body prose", text: asset.transcript }));
   card.appendChild(details);
   return card;
@@ -1683,28 +1863,139 @@ function progressRow(label, coverage, fillClass) {
     el("div", { class: "bar-track" }, [fill]),
   ]);
 }
+function isHostUser() { return Boolean(state.session && state.session.is_host); }
+function vectorNote(pending, failed) {
+  const parts = [];
+  if (Number(pending || 0) > 0) { parts.push("待处理 " + pending); }
+  if (Number(failed || 0) > 0) { parts.push("失败 " + failed); }
+  return parts.length ? "（" + parts.join(" · ") + "）" : "";
+}
+function healthSuggestions(integrity, retrieval) {
+  const items = [];
+  const textInfo = retrieval.text_model || {};
+  const imageInfo = retrieval.image_model || {};
+  if (!textInfo.available) {
+    items.push({
+      title: "文本搜索尚未启用",
+      desc: "下载文本模型后，可以用自然语言搜索素材；当前仍可使用标签与关键词搜索。",
+      command: "cubby models pull text",
+    });
+  }
+  if (!imageInfo.available) {
+    items.push({
+      title: "用文字搜图尚未启用",
+      desc: "下载图像模型后，可以用文字或图片查找画面；不影响浏览与下载。",
+      command: "cubby models pull image",
+    });
+  }
+  if (!integrity.vocabulary_configured) {
+    const hint = String(integrity.vocabulary_hint || "");
+    const invalid = hint.indexOf("格式有误") >= 0;
+    items.push({
+      title: invalid ? "词表需要检查" : "常用词表（可选）",
+      desc: hint || "尚未设置词表（可选）；设置后，AI 助手给素材打标签时用词会更统一。",
+      action: "vocabulary",
+      actionLabel: invalid ? "去检查词表" : "去设置词表",
+      invalid: invalid,
+    });
+  }
+  return items;
+}
+function healthBanner(integrity, suggestions) {
+  const issues = integrity.issues || [];
+  const dbOk = integrity.database === "ok";
+  const hasProblems = !dbOk || issues.length > 0;
+  const cls = hasProblems ? "status-bad" : (suggestions.length ? "status-warn" : "status-ok");
+  let title = "运行正常";
+  let sub = "素材、索引与存储均正常。";
+  if (hasProblems) {
+    title = "有需要处理的问题";
+    sub = "部分功能可能受影响，请查看下方运行状态与技术详情。";
+  } else if (suggestions.length) {
+    title = "运行正常 · 有 " + suggestions.length + " 条建议";
+    sub = "以下建议可按需处理，不影响基本使用。";
+  }
+  return el("div", { class: "status-banner " + cls }, [
+    el("span", { class: "status-dot-lg", "aria-hidden": "true" }),
+    el("div", null, [
+      el("div", { class: "status-title", text: title }),
+      el("div", { class: "status-sub", text: sub }),
+    ]),
+  ]);
+}
+function healthSuggestionRow(item) {
+  const main = el("div", { class: "suggestion-main" }, [
+    el("div", { class: "suggestion-title", text: item.title }),
+    el("div", { class: "suggestion-desc", text: item.desc }),
+  ]);
+  const actions = el("div", { class: "suggestion-actions" });
+  const host = isHostUser();
+  if (item.action === "vocabulary") {
+    if (host) {
+      const button = el("button", { type: "button", class: "btn btn-small", text: item.actionLabel });
+      button.addEventListener("click", () => activatePage("vocabulary"));
+      actions.appendChild(button);
+    } else {
+      actions.appendChild(el("span", { class: "muted small", text: item.invalid ? "请让主人检查" : "请让主人设置" }));
+    }
+  }
+  if (item.command) {
+    if (host) {
+      const details = el("details", { class: "suggestion-details" });
+      details.appendChild(el("summary", { text: "查看补齐方法" }));
+      const row = el("div", { class: "suggestion-command" }, [
+        el("span", { text: "在主机终端运行：" }),
+        el("code", { text: item.command }),
+      ]);
+      const copyBtn = el("button", { type: "button", class: "btn btn-small", text: "复制命令" });
+      copyBtn.addEventListener("click", () => copyText(item.command, "命令已复制", "请手动复制命令"));
+      row.appendChild(copyBtn);
+      details.appendChild(row);
+      actions.appendChild(details);
+    } else {
+      actions.appendChild(el("span", { class: "muted small", text: "请联系主人补齐模型" }));
+    }
+  }
+  return el("div", { class: "suggestion-row" }, [main, actions]);
+}
 function renderHealth(health) {
   const box = byId("health-content");
   clearNode(box);
   const overall = health.overall || {};
   const integrity = health.integrity || {};
   const retrieval = health.retrieval || {};
+  const suggestions = healthSuggestions(integrity, retrieval);
+  box.appendChild(healthBanner(integrity, suggestions));
+  if (suggestions.length) {
+    box.appendChild(el("div", { class: "panel" }, [
+      el("div", { class: "panel-head" }, [el("h3", { text: "建议处理" }), el("span", { class: "panel-note", text: "可按需逐项处理" })]),
+      el("div", { class: "suggestion-list" }, suggestions.map(healthSuggestionRow)),
+    ]));
+  }
+
   const mediaEntries = Object.entries(overall.by_media_type || {}).map(([key, value]) => [mediaTypeLabel(key), value]);
-  const categoryEntries = Object.entries(overall.by_category || {}).map(([key, value]) => [key || "空分类", value]);
-  const vocabOk = Boolean(integrity.vocabulary_configured);
+  const categoryEntries = Object.entries(overall.by_category || {}).map(([key, value]) => [key ? categoryLabel(key) : "未分类", value]);
   const mediaBrief = mediaEntries.map((entry) => entry[0] + " " + entry[1]).join(" · ");
+  const coverage = retrieval.coverage || {};
+  const textCov = coverage.text || { ready: 0, total: 0 };
+  const imageCov = coverage.image || { ready: 0, total: 0 };
+  const totalIndexable = Number(textCov.total || 0) + Number(imageCov.total || 0);
+  const totalReady = Number(textCov.ready || 0) + Number(imageCov.ready || 0);
+  const coveragePct = totalIndexable > 0 ? Math.round((totalReady / totalIndexable) * 100) : 0;
+  const coverageSub = "文本 " + String(textCov.ready || 0) + "/" + String(textCov.total || 0)
+    + " · 图像 " + String(imageCov.ready || 0) + "/" + String(imageCov.total || 0);
   box.appendChild(el("div", { class: "stat-grid" }, [
     statCard("资产总数", overall.total_assets || 0, mediaBrief || "暂无素材", "accent"),
     statCard("活跃 / 已归档", String(overall.active || 0) + " / " + String(overall.archived || 0), "当前活跃素材 " + String(overall.active || 0) + " 条", "success"),
     statCard("对象存储占用", fmtBytes(overall.storage_bytes), "生成时间 " + fmtTime(health.generated_at), "info"),
-    statCard("词表状态", vocabOk ? "已配置" : "未配置", vocabOk ? "Agent 打标参考已就绪" : "可在「词表管理」中配置", vocabOk ? "success" : "warning"),
+    statCard("检索索引覆盖", totalIndexable > 0 ? coveragePct + "%" : "—", coverageSub, totalIndexable > 0 && coveragePct === 100 ? "success" : "warning"),
   ]));
 
   const distPanel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "分类分布" }), el("span", { class: "panel-note", text: "媒体类型 / 分类" })]),
+    el("div", { class: "panel-head" }, [el("h3", { text: "分类分布" }), el("span", { class: "panel-note", text: "媒体类型 / 内容分类" })]),
     el("div", { class: "mini-label", text: "媒体类型" }),
     barList(mediaEntries, ""),
-    el("div", { class: "mini-label", text: "分类" }),
+    el("div", { class: "mini-label", text: "内容分类" }),
     barList(categoryEntries, "bar-fill-info"),
   ]);
   const topTags = (health.tags && health.tags.top_tags) || [];
@@ -1721,51 +2012,94 @@ function renderHealth(health) {
 
   const modelCard = (role, info) => {
     const data = info || {};
-    const card = el("div", { class: "model-card" }, [
+    const available = Boolean(data.available);
+    return el("div", { class: "model-card" }, [
       el("div", { class: "model-top" }, [
         el("span", { class: "model-role", text: role }),
-        el("span", { class: "pill " + (data.available ? "pill-ready" : "pill-unavailable"), text: data.available ? "可用" : "不可用" }),
+        el("span", { class: "pill " + (available ? "pill-ready" : "pill-unavailable"), text: available ? "可用" : "暂不可用" }),
       ]),
-      el("div", { class: "model-name", text: data.name || "—" }),
+      el("div", { class: "model-name", text: available ? "已就绪" : "尚未下载或加载失败" }),
     ]);
-    if (!data.available) {
-      card.appendChild(el("div", { class: "model-reason", text: "原因：" + (data.reason || "未知") }));
-      card.appendChild(el("div", { class: "model-hint", text: "补齐：" + (data.hint || "cubby models pull") }));
-    }
-    return card;
   };
-  const coverage = retrieval.coverage || {};
-  const textCov = coverage.text || { ready: 0, total: 0 };
-  const imageCov = coverage.image || { ready: 0, total: 0 };
   const pendingVec = retrieval.pending_vectors || {};
   const failedVec = retrieval.failed_vectors || {};
+  const textModel = retrieval.text_model || {};
+  const imageModel = retrieval.image_model || {};
   const modelPanel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "模型与向量" }), el("span", { class: "panel-note", text: "向量模式：" + (retrieval.vector_mode || "—") })]),
-    el("div", { class: "model-grid" }, [modelCard("文本模型", retrieval.text_model), modelCard("图像模型", retrieval.image_model)]),
-    progressRow("文本向量覆盖（待补 " + String(pendingVec.text || 0) + " · 失败 " + String(failedVec.text || 0) + "）", textCov, ""),
-    progressRow("图像向量覆盖（待补 " + String(pendingVec.image || 0) + " · 失败 " + String(failedVec.image || 0) + "）", imageCov, "bar-fill-info"),
-    el("p", { class: "model-foot", text: "模型缺失时可在主机终端执行：cubby models pull all" }),
+    el("div", { class: "panel-head" }, [el("h3", { text: "检索能力" }), el("span", { class: "panel-note", text: "文本搜索与用文字搜图" })]),
+    el("div", { class: "model-grid" }, [modelCard("文本搜索", textModel), modelCard("用文字搜图", imageModel)]),
+    progressRow("文本索引" + vectorNote(pendingVec.text, failedVec.text), textCov, ""),
+    progressRow("图像索引" + vectorNote(pendingVec.image, failedVec.image), imageCov, "bar-fill-info"),
   ]);
+  if (!textModel.available || !imageModel.available) {
+    modelPanel.appendChild(el("p", {
+      class: "model-foot",
+      text: isHostUser() ? "补齐模型的方法见上方「建议处理」。" : "缺失的模型需要主机主人补齐。",
+    }));
+  }
 
   const issues = integrity.issues || [];
   const dbOk = integrity.database === "ok";
   const missingPreview = Number(integrity.videos_missing_preview || 0);
-  const dbPill = el("span", { class: "pill " + (dbOk ? "pill-ready" : "pill-failed"), text: dbOk ? "正常 ok" : "降级 " + String(integrity.database || "unknown") });
-  const vocabText = integrity.vocabulary_configured ? "已配置" : (integrity.vocabulary_hint || "未配置");
+  const dbPill = el("span", { class: "pill " + (dbOk ? "pill-ready" : "pill-failed"), text: dbOk ? "正常" : "部分异常" });
+  const vocabHint = String(integrity.vocabulary_hint || "");
+  const vocabInvalid = vocabHint.indexOf("格式有误") >= 0;
+  const vocabValue = el("span", { class: "check-value" });
+  vocabValue.appendChild(el("span", { text: integrity.vocabulary_configured ? "已设置" : (vocabInvalid ? "需要检查" : "未设置（可选）") }));
+  if (!integrity.vocabulary_configured && isHostUser()) {
+    const link = el("button", { type: "button", class: "inline-link", text: vocabInvalid ? "去检查" : "去设置" });
+    link.addEventListener("click", () => activatePage("vocabulary"));
+    vocabValue.appendChild(link);
+  }
   const checkRow = (label, valueNode, isError) => el("div", { class: "check-row" }, [
     el("span", { class: "check-label", text: label }),
     typeof valueNode === "string" ? el("span", { class: "check-value" + (isError ? " error" : ""), text: valueNode }) : valueNode,
   ]);
   const integrityPanel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "完整性检查" }), el("span", { class: "panel-note", text: "数据库、封面与词表" })]),
+    el("div", { class: "panel-head" }, [el("h3", { text: "运行状态" }), el("span", { class: "panel-note", text: "素材数据、封面与词表" })]),
     el("div", { class: "check-list" }, [
-      checkRow("数据库状态", dbPill, false),
-      checkRow("缺失封面的视频", String(missingPreview), missingPreview > 0),
-      checkRow("词表提示", vocabText, false),
-      checkRow("问题", issues.length ? issues.join("；") : "无", issues.length > 0),
+      checkRow("素材数据", dbPill, false),
+      checkRow("视频封面", missingPreview > 0 ? missingPreview + " 个视频缺少封面（不影响使用）" : "全部完整", false),
+      checkRow("常用词表", vocabValue, false),
+      checkRow("发现的问题", issues.length ? issues.join("；") : "未发现异常", issues.length > 0),
     ]),
   ]);
   box.appendChild(el("div", { class: "dash-grid" }, [modelPanel, integrityPanel]));
+
+  const techDl = el("dl", { class: "meta-list" });
+  addMetaRow(techDl, "检索模式", String(retrieval.vector_mode || "—"));
+  addMetaRow(techDl, "文本模型", (textModel.name || "—") + (textModel.available ? "（可用）" : "（不可用）"));
+  if (!textModel.available) {
+    if (textModel.reason) { addMetaRow(techDl, "文本模型原因", textModel.reason); }
+    if (textModel.hint) { addMetaRow(techDl, "文本模型补齐提示", textModel.hint); }
+  }
+  addMetaRow(techDl, "图像模型", (imageModel.name || "—") + (imageModel.available ? "（可用）" : "（不可用）"));
+  if (!imageModel.available) {
+    if (imageModel.reason) { addMetaRow(techDl, "图像模型原因", imageModel.reason); }
+    if (imageModel.hint) { addMetaRow(techDl, "图像模型补齐提示", imageModel.hint); }
+  }
+  addMetaRow(techDl, "数据状态", String(integrity.database || "—"));
+  addMetaRow(techDl, "发现的问题", issues.length ? issues.join("；") : "无");
+  addMetaRow(techDl, "生成时间", fmtTime(health.generated_at));
+  const techBody = el("div", { class: "tech-details-body" }, [techDl]);
+  if (!textModel.available || !imageModel.available) {
+    const commandText = "cubby models pull all";
+    const commandRow = el("div", { class: "tech-command" }, [
+      el("span", { text: "补齐模型命令（主机终端）：" }),
+      el("code", { text: commandText }),
+    ]);
+    if (isHostUser()) {
+      const copyBtn = el("button", { type: "button", class: "btn btn-small", text: "复制命令" });
+      copyBtn.addEventListener("click", () => copyText(commandText, "命令已复制", "请手动复制命令"));
+      commandRow.appendChild(copyBtn);
+    }
+    techBody.appendChild(commandRow);
+  }
+  const techDetails = el("details", { class: "panel tech-details" }, [
+    el("summary", { text: "技术详情（排查用）" }),
+    techBody,
+  ]);
+  box.appendChild(techDetails);
 }
 async function runReindex() {
   const button = byId("health-reindex");
@@ -2012,6 +2346,116 @@ async function loadUsage() {
   } catch (err) { fillErrorBox(errorBox, err); }
 }
 
+// ---------- 弹窗与复制 ----------
+function closeModal() {
+  const root = byId("modal-root");
+  if (!root) { return; }
+  setHidden(root, true);
+  clearNode(byId("modal-body"));
+  clearNode(byId("modal-foot"));
+  state.modalOpen = false;
+  state.modalClosable = true;
+}
+function openModal(options) {
+  const body = byId("modal-body");
+  const foot = byId("modal-foot");
+  byId("modal-title").textContent = options.title || "";
+  clearNode(body);
+  clearNode(foot);
+  for (const node of (options.body || [])) { if (node) { body.appendChild(node); } }
+  for (const node of (options.footer || [])) { if (node) { foot.appendChild(node); } }
+  state.modalOpen = true;
+  state.modalClosable = options.closable !== false;
+  setHidden(byId("modal-close"), !state.modalClosable);
+  setHidden(byId("modal-root"), false);
+  const focusTarget = body.querySelector("input, select, textarea, button") || foot.querySelector("button");
+  if (focusTarget) { window.setTimeout(() => focusTarget.focus(), 20); }
+}
+function legacyCopy(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.className = "copy-buffer";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch (_err) { copied = false; }
+  document.body.removeChild(area);
+  return copied;
+}
+function showManualCopy(text, failTitle) {
+  const wrap = el("div", { class: "manual-copy-wrap" });
+  wrap.appendChild(el("span", { class: "small muted", text: "自动复制失败，请按 Ctrl+C 手动复制：" }));
+  const area = el("textarea", { class: "manual-copy-area", readonly: true, "aria-label": "手动复制内容" });
+  area.value = text;
+  wrap.appendChild(area);
+  if (state.modalOpen) {
+    byId("modal-body").appendChild(wrap);
+  } else {
+    const done = el("button", { type: "button", class: "btn", text: "关闭" });
+    done.addEventListener("click", closeModal);
+    openModal({ title: failTitle || "请手动复制", body: [wrap], footer: [done], closable: true });
+  }
+  area.focus();
+  area.select();
+  window.setTimeout(() => { area.focus(); area.select(); }, 20);
+  showToast("自动复制失败，已选中内容，请按 Ctrl+C", true);
+}
+async function copyText(text, okMessage, failTitle) {
+  if (legacyCopy(text)) {
+    showToast(okMessage || "已复制");
+    return true;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(okMessage || "已复制");
+      return true;
+    } catch (_err) { /* 继续手动复制兜底 */ }
+  }
+  showManualCopy(text, failTitle);
+  return false;
+}
+const MCP_AUTH_PREFIX = "Authorization: Bearer ";
+function mcpAuthValue(secret) { return MCP_AUTH_PREFIX.slice("Authorization: ".length) + secret; }
+function buildMcpConfig(secret) {
+  return {
+    mcpServers: {
+      cubby: {
+        type: "http",
+        url: window.location.origin + "/mcp",
+        headers: { Authorization: mcpAuthValue(secret) },
+      },
+    },
+  };
+}
+function mcpConfigText(secret) { return JSON.stringify(buildMcpConfig(secret), null, 2); }
+function isLocalOrigin() {
+  const host = window.location.hostname;
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+}
+function permissionOptions(selected) {
+  const wrap = el("div", { class: "perm-options", role: "radiogroup", "aria-label": "权限范围" });
+  const defs = [
+    { value: "read", title: "只读", desc: "可以搜索、查看和下载素材，不能上传或修改。" },
+    { value: "write", title: "读写", desc: "可以上传素材，并编辑、归档或恢复自己创建的素材。" },
+  ];
+  for (const def of defs) {
+    const input = el("input", { type: "radio", name: "token-permission", value: def.value, checked: selected === def.value });
+    const label = el("label", { class: "perm-option" }, [
+      input,
+      el("span", null, [
+        el("span", { class: "perm-title", text: def.title }),
+        el("span", { class: "perm-desc", text: def.desc }),
+      ]),
+    ]);
+    wrap.appendChild(label);
+  }
+  return wrap;
+}
+
 // ---------- 令牌管理 ----------
 async function loadTokens() {
   const errorBox = byId("token-error");
@@ -2022,75 +2466,176 @@ async function loadTokens() {
     renderTokens();
   } catch (err) { fillErrorBox(errorBox, err); }
 }
-function mcpConfigText(token) {
-  let origin = window.location.origin;
-  const localNote = (origin.indexOf("127.0.0.1") >= 0 || origin.indexOf("localhost") >= 0)
-    ? "\n局域网同事使用：请将地址中的 127.0.0.1 替换为本机局域网 IP。" : "";
-  return "MCP 服务地址：" + origin + "/mcp\n请求头：Authorization: Bearer " + token.secret + "\n使用提示：接入后先调用 get_contract 获取最新词表与指南。" + localNote;
-}
-async function copyText(text, okMessage) {
+async function copyTokenMcpConfig(token, button, okMessage) {
+  setHidden(byId("token-error"), true);
+  const originalLabel = button.textContent;
+  button.disabled = true;
   try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      throw new Error("clipboard unavailable");
+    const config = await api("GET", "/api/tokens/" + encodeURIComponent(token.token_id) + "/mcp-config");
+    const localWarning = config.is_local && !token.is_host;
+    const message = okMessage || (localWarning
+      ? "MCP 配置已复制（当前是本机地址，发给同事请改用局域网 IP 打开本页再复制）"
+      : "MCP 配置已复制");
+    const ok = await copyText(config.text, message, "请手动复制 MCP 配置");
+    if (ok) {
+      button.textContent = "已复制 ✓";
+      window.setTimeout(() => { if (button.isConnected) { button.textContent = originalLabel; } }, 1800);
     }
-    showToast(okMessage || "已复制");
-  } catch (_err) {
-    const area = document.createElement("textarea");
-    area.value = text;
-    document.body.appendChild(area);
-    area.select();
-    let done = false;
-    try { done = document.execCommand("copy"); } catch (_copyErr) { done = false; }
-    document.body.removeChild(area);
-    showToast(done ? (okMessage || "已复制") : "复制失败，请手动复制", !done);
+  } catch (err) {
+    fillErrorBox(byId("token-error"), err);
+  } finally {
+    button.disabled = false;
   }
 }
-function hostMcpConfigText(token) {
-  return "MCP 服务地址：" + window.location.origin + "/mcp\n请求头：Authorization: Bearer " + token.secret + "\n使用提示：接入后先调用 get_contract 获取最新词表与指南。";
+function openCreateTokenModal() {
+  const form = el("form", { id: "token-create-form", class: "stack" });
+  const errorBox = el("div", { class: "error-box", hidden: true });
+  const nameInput = el("input", { id: "token-name", maxlength: "64", required: true, placeholder: "例如：设计同事" });
+  form.appendChild(el("div", { class: "field" }, [
+    el("label", { for: "token-name", text: "令牌名称（1–64 字）" }),
+    nameInput,
+  ]));
+  form.appendChild(el("div", { class: "field" }, [el("label", { text: "权限范围" }), permissionOptions("read")]));
+  form.appendChild(errorBox);
+  const cancelBtn = el("button", { type: "button", class: "btn", text: "取消" });
+  cancelBtn.addEventListener("click", closeModal);
+  const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "创建令牌", form: "token-create-form" });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    fillErrorBox(errorBox, null);
+    const name = nameInput.value.trim();
+    if (!name) { errorBox.textContent = "请输入令牌名称"; setHidden(errorBox, false); return; }
+    const checked = form.querySelector('input[name="token-permission"]:checked');
+    submitBtn.disabled = true;
+    try {
+      const created = await api("POST", "/api/tokens", { name: name, permission: checked ? checked.value : "read" });
+      closeModal();
+      showOneTimeSecretModal(created, false);
+      await loadTokens();
+    } catch (err) {
+      fillErrorBox(errorBox, err);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+  openModal({ title: "新建令牌", body: [form], footer: [cancelBtn, submitBtn], closable: true });
+}
+function showOneTimeSecretModal(record, isReset) {
+  const displayName = record.is_host ? "本机主人" : record.name;
+  const title = (isReset ? "已重置令牌「" : "已创建令牌「") + displayName + "」";
+  const body = [el("div", { class: "notes", text: "请立即复制并保存。关闭后将无法再次查看令牌明文；如果丢失，只能重置令牌。" })];
+  if (record.is_host) {
+    body.push(el("div", { class: "hint", text: isReset ? "当前窗口已使用新令牌重新登录。" : "当前窗口正在使用该令牌。" }));
+  }
+  body.push(el("div", { class: "field" }, [
+    el("label", { text: "新令牌明文" }),
+    el("code", { class: "one-time-secret", text: record.secret || "" }),
+  ]));
+  const configText = mcpConfigText(record.secret || "");
+  const configDetails = el("details", { class: "one-time-config" });
+  configDetails.appendChild(el("summary", { text: "查看 MCP 配置（JSON）" }));
+  configDetails.appendChild(el("pre", { class: "json-block", text: configText }));
+  body.push(configDetails);
+  if (isLocalOrigin() && !record.is_host) {
+    body.push(el("p", { class: "small muted", text: "当前地址是本机地址；若要发给局域网同事，请用局域网 IP 打开本页后再复制。" }));
+  }
+  body.push(el("p", { class: "small muted", text: "接入后请先调用 get_contract 获取最新词表与指南。" }));
+  const copyConfigBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
+  copyConfigBtn.addEventListener("click", async () => {
+    const okMessage = isLocalOrigin() && !record.is_host
+      ? "MCP 配置已复制（当前为本机地址，发给同事请改用局域网 IP 打开本页再复制）"
+      : "MCP 配置已复制";
+    const ok = await copyText(configText, okMessage, "请手动复制 MCP 配置");
+    if (ok) {
+      copyConfigBtn.textContent = "已复制 ✓";
+      window.setTimeout(() => { if (copyConfigBtn.isConnected) { copyConfigBtn.textContent = "复制 MCP 配置"; } }, 1800);
+    }
+  });
+  const copyTokenBtn = el("button", { type: "button", class: "btn", text: "复制令牌" });
+  copyTokenBtn.addEventListener("click", () => copyText(record.secret || "", "令牌已复制", "请手动复制令牌"));
+  const closeBtn = el("button", { type: "button", class: "btn", text: "我已保存，关闭" });
+  closeBtn.addEventListener("click", closeModal);
+  openModal({ title: title, body: body, footer: [copyConfigBtn, copyTokenBtn, closeBtn], closable: false });
+}
+function openEditTokenModal(token) {
+  const form = el("form", { id: "token-edit-form", class: "stack" });
+  const errorBox = el("div", { class: "error-box", hidden: true });
+  const nameInput = el("input", { id: "token-edit-name", maxlength: "64", required: true, value: token.name });
+  form.appendChild(el("div", { class: "field" }, [
+    el("label", { for: "token-edit-name", text: "令牌名称" }),
+    nameInput,
+  ]));
+  form.appendChild(el("div", { class: "field" }, [el("label", { text: "权限范围（修改后立即生效）" }), permissionOptions(token.permission)]));
+  form.appendChild(errorBox);
+  const cancelBtn = el("button", { type: "button", class: "btn", text: "取消" });
+  cancelBtn.addEventListener("click", closeModal);
+  const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "保存修改", form: "token-edit-form" });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    fillErrorBox(errorBox, null);
+    const name = nameInput.value.trim();
+    if (!name) { errorBox.textContent = "请输入令牌名称"; setHidden(errorBox, false); return; }
+    const checked = form.querySelector('input[name="token-permission"]:checked');
+    saveBtn.disabled = true;
+    try {
+      await api("PATCH", "/api/tokens/" + encodeURIComponent(token.token_id), {
+        name: name,
+        permission: checked ? checked.value : token.permission,
+      });
+      closeModal();
+      showToast("令牌已更新");
+      await loadTokens();
+    } catch (err) {
+      fillErrorBox(errorBox, err);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+  openModal({ title: "编辑令牌「" + token.name + "」", body: [form], footer: [cancelBtn, saveBtn], closable: true });
 }
 function renderHostTokenCard(list, token) {
-  const copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary", text: "复制 MCP 配置" });
-  copyBtn.addEventListener("click", () => copyText(hostMcpConfigText(token), "本机主人 MCP 配置已复制"));
-  const resetBtn = el("button", { type: "button", class: "btn btn-small", text: "重置" });
+  const copyBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
+  copyBtn.addEventListener("click", () => copyTokenMcpConfig(token, copyBtn, "本机主人 MCP 配置已复制"));
+  const resetBtn = el("button", { type: "button", class: "btn", text: "重置本机令牌" });
   resetBtn.addEventListener("click", async () => {
-    const ok = window.confirm("确认重置本机主人令牌？重置后其他已登录的浏览器会话会立即失效，主人令牌明文也会更换。");
+    const ok = window.confirm("确认重置本机主人令牌？重置后其他已登录的浏览器会话会立即失效，主人令牌明文也会更换，新配置只显示一次。");
     if (!ok) { return; }
     try {
       const updated = await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
       await loginWithToken(updated.secret);
-      showToast("本机主人令牌已重置");
+      showOneTimeSecretModal(updated, true);
       await loadTokens();
     } catch (err) { fillErrorBox(byId("token-error"), err); }
   });
-  const panel = el("div", { class: "panel token-card" });
-  panel.appendChild(el("div", { class: "token-head" }, [
-    el("div", { class: "token-head-left" }, [
-      el("strong", { text: token.name }),
-      el("span", { class: "badge badge-ready", text: "本机主人" }),
+  const panel = el("div", { class: "panel token-card token-host-card" }, [
+    el("div", { class: "token-head" }, [
+      el("div", { class: "token-head-left" }, [
+        el("strong", { class: "token-name", text: "本机主人" }),
+        el("span", { class: "badge badge-ready", text: "内置" }),
+        el("span", { class: "badge badge-ready", text: "已启用" }),
+      ]),
+      el("span", { class: "token-dates", text: "最近使用 " + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }),
     ]),
-    el("span", { class: "token-dates", text: "创建 " + fmtTime(token.created_at) + " · 最近使用 " + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }),
-  ]));
-  panel.appendChild(el("div", { class: "secret-row" }, [
-    el("span", { class: "secret-label", text: "主人令牌明文" }),
-    el("code", { class: "secret-code", text: token.secret || "" }),
-    copyBtn,
-  ]));
-  panel.appendChild(el("div", { class: "token-foot" }, [
-    el("div", { class: "hint", text: "桌面窗口与令牌页自动使用；本机 Agent 接入 MCP 请复制上方配置。不可停用、删除、改名或降权。" }),
-    el("div", { class: "token-actions" }, [resetBtn]),
-  ]));
+    el("p", { class: "token-desc", text: "当前电脑的桌面窗口与本机 AI 助手使用，不建议复制给他人。" }),
+    el("div", { class: "token-meta" }, [
+      el("span", { class: "token-secret-masked", text: token.secret_masked || "cb_••••••••", title: "令牌明文已隐藏" }),
+      el("span", { text: "创建于 " + fmtTime(token.created_at) }),
+    ]),
+    el("div", { class: "token-foot" }, [
+      el("div", { class: "token-actions" }, [copyBtn]),
+      el("div", { class: "token-actions" }, [resetBtn]),
+    ]),
+  ]);
   list.appendChild(panel);
 }
 function renderTokens() {
   const list = byId("token-list");
   clearNode(list);
   const message = byId("token-message");
-  message.textContent = "令牌明文仅在本机页可见，不写日志；请妥善保存。";
+  message.textContent = "令牌明文默认隐藏；创建或重置时会一次性显示，请及时复制保存。复制内容为可直接粘贴到 MCP 客户端的 JSON 配置。";
   setHidden(message, false);
   if (!state.tokens.length) {
-    list.appendChild(emptyBox("还没有令牌", "在上方填写名称并选择权限，即可创建只读或读写令牌。"));
+    list.appendChild(emptyBox("还没有令牌", "点击右上角「新建令牌」，即可创建只读或读写令牌。"));
     return;
   }
   const hostTokens = state.tokens.filter((token) => token.is_host);
@@ -2100,77 +2645,65 @@ function renderTokens() {
   }
   for (const token of normalTokens) {
     const panel = el("div", { class: "panel token-card" + (token.enabled ? "" : " token-disabled") });
-    const nameInput = el("input", { value: token.name, maxlength: "64", class: "token-name-input", "aria-label": "令牌名称" });
-    const permissionSelect = el("select", { "aria-label": "权限" });
-    permissionSelect.appendChild(el("option", { value: "read", text: "只读 read", selected: token.permission === "read" }));
-    permissionSelect.appendChild(el("option", { value: "write", text: "读写 write", selected: token.permission === "write" }));
-    const saveBtn = el("button", { type: "button", class: "btn btn-small", text: "保存修改" });
-    saveBtn.addEventListener("click", async () => {
-      setHidden(byId("token-error"), true);
-      try {
-        await api("PATCH", "/api/tokens/" + encodeURIComponent(token.token_id), { name: nameInput.value.trim(), permission: permissionSelect.value });
-        showToast("令牌已更新");
-        await loadTokens();
-      } catch (err) { fillErrorBox(byId("token-error"), err); }
+    const permissionBadge = el("span", {
+      class: "badge " + (token.permission === "write" ? "badge-accent" : "badge-info"),
+      text: token.permission === "write" ? "读写" : "只读",
     });
-    const toggleBtn = el("button", { type: "button", class: "btn btn-small", text: token.enabled ? "停用" : "启用" });
+    const statusBadge = el("span", {
+      class: "badge " + (token.enabled ? "badge-ready" : "badge-unavailable"),
+      text: token.enabled ? "已启用" : "已停用",
+    });
+    const copyBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
+    copyBtn.disabled = !token.enabled;
+    if (!token.enabled) { copyBtn.title = "启用后可复制配置"; }
+    copyBtn.addEventListener("click", () => copyTokenMcpConfig(token, copyBtn, "MCP 配置已复制"));
+    const editBtn = el("button", { type: "button", class: "btn", text: "编辑" });
+    editBtn.addEventListener("click", () => openEditTokenModal(token));
+    const toggleBtn = el("button", { type: "button", class: "btn", text: token.enabled ? "停用" : "启用" });
     toggleBtn.addEventListener("click", async () => {
+      setHidden(byId("token-error"), true);
       try {
         await api("PATCH", "/api/tokens/" + encodeURIComponent(token.token_id), { enabled: !token.enabled });
         showToast(token.enabled ? "令牌已停用" : "令牌已启用");
         await loadTokens();
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     });
-    const resetBtn = el("button", { type: "button", class: "btn btn-small", text: "重置" });
+    const resetBtn = el("button", { type: "button", class: "btn btn-small", text: "重置令牌" });
     resetBtn.addEventListener("click", async () => {
-      if (!window.confirm("确认重置令牌「" + token.name + "」？旧明文将立即失效。")) { return; }
+      if (!window.confirm("确认重置令牌「" + token.name + "」？重置后旧令牌立即失效，使用它的设备或 AI 助手需要重新配置；新令牌明文只会显示一次。")) { return; }
       try {
-        await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
-        showToast("令牌已重置");
+        const updated = await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
+        showOneTimeSecretModal(updated, true);
         await loadTokens();
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     });
-    const deleteBtn = el("button", { type: "button", class: "btn btn-small btn-ghost-danger push-right", text: "删除" });
+    const deleteBtn = el("button", { type: "button", class: "btn btn-small btn-ghost-danger", text: "删除令牌" });
     deleteBtn.addEventListener("click", async () => {
-      if (!window.confirm("确认删除令牌「" + token.name + "」？此操作不可恢复。")) { return; }
+      if (!window.confirm("确认删除令牌「" + token.name + "」？删除后使用该令牌的设备或 AI 助手将立即失效，此操作不可恢复。")) { return; }
       try {
         await api("DELETE", "/api/tokens/" + encodeURIComponent(token.token_id));
         showToast("令牌已删除");
         await loadTokens();
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     });
-    const copyBtn = el("button", { type: "button", class: "btn btn-small btn-primary", text: "复制 MCP 配置" });
-    copyBtn.addEventListener("click", () => copyText(mcpConfigText(token), "MCP 配置已复制"));
-    const statusBadge = el("span", { class: token.enabled ? "badge badge-ready" : "badge badge-unavailable", text: token.enabled ? "已启用" : "已停用" });
+    const more = el("details", { class: "token-more" }, [
+      el("summary", { class: "btn btn-small btn-ghost", text: "更多" }),
+      el("div", { class: "token-more-body" }, [resetBtn, deleteBtn]),
+    ]);
     panel.appendChild(el("div", { class: "token-head" }, [
-      el("div", { class: "token-head-left" }, [nameInput, statusBadge]),
-      el("span", { class: "token-dates", text: "创建 " + fmtTime(token.created_at) + " · 最近使用 " + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }),
+      el("div", { class: "token-head-left" }, [el("strong", { class: "token-name", text: token.name }), permissionBadge, statusBadge]),
+      el("span", { class: "token-dates", text: "最近使用 " + (token.last_used_at ? fmtTime(token.last_used_at) : "从未使用") }),
     ]));
-    panel.appendChild(el("div", { class: "secret-row" }, [
-      el("span", { class: "secret-label", text: "令牌明文" }),
-      el("code", { class: "secret-code", text: token.secret || "" }),
-      copyBtn,
+    panel.appendChild(el("div", { class: "token-meta" }, [
+      el("span", { class: "token-secret-masked", text: token.secret_masked || "cb_••••••••", title: "令牌明文已隐藏" }),
+      el("span", { text: "创建于 " + fmtTime(token.created_at) }),
     ]));
     panel.appendChild(el("div", { class: "token-foot" }, [
-      el("div", { class: "field" }, [el("label", { text: "权限" }), permissionSelect]),
-      el("div", { class: "token-actions" }, [saveBtn, toggleBtn, resetBtn, deleteBtn]),
+      el("div", { class: "token-actions" }, [copyBtn, toggleBtn, editBtn]),
+      more,
     ]));
     list.appendChild(panel);
   }
-}
-async function handleCreateToken(event) {
-  event.preventDefault();
-  const errorBox = byId("token-error");
-  setHidden(errorBox, true);
-  const nameInput = byId("token-name");
-  const name = nameInput.value.trim();
-  if (!name) { errorBox.textContent = "请输入令牌名称"; setHidden(errorBox, false); return; }
-  try {
-    const created = await api("POST", "/api/tokens", { name: name, permission: byId("token-permission").value });
-    nameInput.value = "";
-    showToast("已创建令牌：" + created.name);
-    await loadTokens();
-  } catch (err) { fillErrorBox(errorBox, err); }
 }
 
 // ---------- 事件绑定 ----------
@@ -2186,50 +2719,46 @@ function bindEvents() {
   }
   byId("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    state.filters.q = byId("filter-q").value.trim();
     applyLibraryFilters();
   });
   byId("filter-reset").addEventListener("click", resetFilters);
   for (const button of document.querySelectorAll("#media-type-tabs .seg-btn")) {
-    button.addEventListener("click", () => {
-      syncStateFromInputs();
-      state.filters.media_type = button.dataset.media || "";
-      state.filters.offset = 0;
-      syncLibraryControls();
-      loadLibrary();
-    });
+    button.addEventListener("click", () => setMediaType(button.dataset.media || ""));
   }
   for (const button of document.querySelectorAll("#status-tabs .seg-btn")) {
     button.addEventListener("click", () => {
-      syncStateFromInputs();
       state.filters.status = button.dataset.status || "active";
-      state.filters.offset = 0;
-      syncLibraryControls();
-      loadLibrary();
+      applyLibraryFilters();
     });
   }
   byId("filter-sort").addEventListener("change", () => {
-    syncStateFromInputs();
     state.filters.sort = byId("filter-sort").value;
-    state.filters.offset = 0;
-    syncLibraryControls();
-    loadLibrary();
+    applyLibraryFilters();
   });
   byId("page-size").addEventListener("change", () => {
     state.filters.limit = Number(byId("page-size").value) || 20;
     state.filters.offset = 0;
     loadLibrary();
   });
-  byId("toggle-more-filters").addEventListener("click", () => {
-    state.moreFiltersOpen = !state.moreFiltersOpen;
-    setHidden(byId("more-filters"), !state.moreFiltersOpen);
-    const button = byId("toggle-more-filters");
-    button.textContent = state.moreFiltersOpen ? "收起筛选" : "更多筛选";
-    button.setAttribute("aria-expanded", state.moreFiltersOpen ? "true" : "false");
-  });
-  byId("more-filters").addEventListener("submit", (event) => {
-    event.preventDefault();
+  byId("toggle-more-filters").addEventListener("click", () => setFiltersOpen(!state.moreFiltersOpen));
+  byId("filter-panel-clear").addEventListener("click", resetFilters);
+  byId("filter-panel-done").addEventListener("click", () => setFiltersOpen(false));
+  byId("filter-category").addEventListener("change", () => {
+    const value = byId("filter-category").value;
+    if (state.filters.category === value) { return; }
+    state.filters.category = value;
     applyLibraryFilters();
   });
+  for (const [id, key] of [["filter-owner", "owner"], ["filter-batch", "batch_id"], ["filter-duration-min", "duration_min"], ["filter-duration-max", "duration_max"]]) {
+    byId(id).addEventListener("change", () => {
+      const value = byId(id).value.trim();
+      if (state.filters[key] === value) { return; }
+      state.filters[key] = value;
+      applyLibraryFilters();
+    });
+  }
+  byId("filter-tag-query").addEventListener("input", renderIncludeTagPicker);
   byId("view-grid").addEventListener("click", () => { setView("grid"); });
   byId("view-list").addEventListener("click", () => { setView("list"); });
   byId("prev-page").addEventListener("click", () => {
@@ -2254,7 +2783,14 @@ function bindEvents() {
   byId("audit-prev").addEventListener("click", () => { state.audit.offset = Math.max(0, state.audit.offset - state.audit.limit); loadAudit(); });
   byId("audit-next").addEventListener("click", () => { state.audit.offset += state.audit.limit; loadAudit(); });
   byId("usage-refresh").addEventListener("click", loadUsage);
-  byId("token-create-form").addEventListener("submit", handleCreateToken);
+  byId("token-create-open").addEventListener("click", openCreateTokenModal);
+  byId("modal-close").addEventListener("click", () => { if (state.modalClosable) { closeModal(); } });
+  byId("modal-root").addEventListener("click", (event) => {
+    if (event.target === byId("modal-root") && state.modalClosable) { closeModal(); }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.modalOpen && state.modalClosable) { closeModal(); }
+  });
 }
 
 bindEvents();

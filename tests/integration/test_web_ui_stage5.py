@@ -51,6 +51,12 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "网格视图",
             "列表视图",
             "复制 MCP 配置",
+            "复制令牌",
+            "新建令牌",
+            "筛选",
+            "建议处理",
+            "运行状态",
+            "技术详情（排查用）",
             "彻底删除",
             "无浏览器可播代理",
             "get_contract",
@@ -59,6 +65,27 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         ]
         for text in required_texts:
             assert text in html, text
+        # 新交互骨架：统一筛选面板、一次性令牌明文弹窗、按需复制配置
+        for element_id in (
+            "toggle-more-filters",
+            "filter-tags-picker",
+            "filter-exclude-picker",
+            "category-field",
+            "modal-root",
+            "token-create-open",
+            "token-list",
+        ):
+            assert f'id="{element_id}"' in html, element_id
+        for removed in (
+            'id="filter-tags"',
+            'id="filter-exclude-tags"',
+            "secret-row",
+            "secret-code",
+            "token-name-input",
+        ):
+            assert removed not in html, removed
+        assert "/mcp-config" in html and "mcpServers" in html
+        assert "令牌明文默认隐藏" in html and "仅在本机页可见" not in html
         # 详情/列表异步请求带序号防旧响应覆盖；字段错误定位不拼接 CSS 选择器
         assert "state.librarySeq" in html and "state.detailSeq" in html
         assert "node.dataset.errorFor === String(item.field)" in html

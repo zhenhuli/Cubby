@@ -2,27 +2,60 @@
 
 from __future__ import annotations
 
+import json
+from urllib.parse import urlparse
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from cubby_library.auth.principal import require_host
+from cubby_library.errors import CubbyError
 from cubby_library.interfaces.rest.common import read_json_object
 from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
 from cubby_library.storage.tokens import TokenRecord
 
+SECRET_MASK = "cb_••••••••"
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-def token_to_dict(record: TokenRecord) -> dict[str, object]:
-    """令牌管理响应字段；仅本机管理端点返回明文 secret。"""
-    return {
+
+def token_to_dict(record: TokenRecord, *, include_secret: bool = False) -> dict[str, object]:
+    """令牌管理响应字段；列表与更新不返回明文，仅创建与重置一次性返回 secret。"""
+    data: dict[str, object] = {
         "token_id": record.token_id,
         "name": record.name,
-        "secret": record.secret,
+        "secret_masked": SECRET_MASK,
         "permission": record.permission,
         "enabled": record.enabled,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "last_used_at": record.last_used_at,
         "is_host": record.is_host,
+    }
+    if include_secret:
+        data["secret"] = record.secret
+    return data
+
+
+def _mcp_config_payload(record: TokenRecord, base_url: str) -> dict[str, object]:
+    """生成可直接粘贴到 MCP 客户端的 mcpServers JSON 片段。"""
+    origin = base_url.rstrip("/")
+    url = f"{origin}/mcp"
+    config = {
+        "mcpServers": {
+            "cubby": {
+                "type": "http",
+                "url": url,
+                "headers": {"Authorization": f"Bearer {record.secret}"},
+            }
+        }
+    }
+    return {
+        "token_id": record.token_id,
+        "name": record.name,
+        "url": url,
+        "is_local": (urlparse(origin).hostname or "").lower() in _LOCAL_HOSTS,
+        "config": config,
+        "text": json.dumps(config, ensure_ascii=False, indent=2),
     }
 
 
@@ -45,7 +78,7 @@ async def create_token_endpoint(request: Request) -> JSONResponse:
     state = get_rest_state(request)
     payload = await read_json_object(request, json_body_limit(state))
     record = state.context.token_service.create(payload)
-    return JSONResponse(token_to_dict(record), status_code=201)
+    return JSONResponse(token_to_dict(record, include_secret=True), status_code=201)
 
 
 async def update_token_endpoint(request: Request) -> JSONResponse:
@@ -65,4 +98,16 @@ async def delete_token_endpoint(request: Request) -> JSONResponse:
 async def reset_token_endpoint(request: Request) -> JSONResponse:
     _require_host(request)
     record = get_rest_state(request).context.token_service.reset(_token_id(request))
-    return JSONResponse(token_to_dict(record))
+    return JSONResponse(token_to_dict(record, include_secret=True))
+
+
+async def token_mcp_config_endpoint(request: Request) -> JSONResponse:
+    """按需返回复制用的 MCP 配置；前端只写剪贴板，不渲染令牌明文。"""
+    _require_host(request)
+    token_id = _token_id(request)
+    record = get_rest_state(request).context.token_service.get_token(token_id)
+    if record is None:
+        raise CubbyError("NOT_FOUND", "令牌不存在", details={"token_id": token_id})
+    response = JSONResponse(_mcp_config_payload(record, str(request.base_url)))
+    response.headers["Cache-Control"] = "no-store"
+    return response

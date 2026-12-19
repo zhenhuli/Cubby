@@ -34,7 +34,9 @@ def test_health_tags_and_vocabulary(tmp_path: Path) -> None:
         assert data["retrieval"]["pending_vectors"] == {"text": 0, "image": 0}
         assert data["integrity"]["database"] == "ok"
         assert data["integrity"]["vocabulary_configured"] is False
-        assert data["integrity"]["vocabulary_hint"]
+        hint = data["integrity"]["vocabulary_hint"]
+        assert "可选" in hint and "词表" in hint
+        assert "MCP" not in hint and "PUT" not in hint and "令牌" not in hint
         assert data["tags"] == {"total_tags": 0, "top_tags": [], "untagged_assets": 0}
 
         create_image(main, files, tags=["猫", "室内"])

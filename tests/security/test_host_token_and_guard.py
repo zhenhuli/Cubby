@@ -65,6 +65,7 @@ def test_builtin_host_token_is_unique_and_protected(tmp_path: Path) -> None:
         assert len(host_items) == 1
         host = host_items[0]
         assert host["name"] == "本机" and host["permission"] == "write" and host["enabled"] is True
+        assert "secret" not in host and host["secret_masked"] == "cb_••••••••"
         host_id = host["token_id"]
         for payload in ({"name": "改名"}, {"enabled": False}, {"permission": "read"}):
             response = main.patch(f"/api/tokens/{host_id}", json=payload)

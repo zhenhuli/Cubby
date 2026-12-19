@@ -131,7 +131,8 @@ def test_invalid_vocabulary_file_and_part_file_ignored(tmp_path: Path) -> None:
         assert vocab.status_code == 500 and vocab.json()["error"]["code"] == "CONFIG_ERROR"
         health_bad = main.get("/api/health").json()
         assert health_bad["integrity"]["vocabulary_configured"] is False
-        assert "词表文件非法" in health_bad["integrity"]["vocabulary_hint"]
+        assert "词表格式有误" in health_bad["integrity"]["vocabulary_hint"]
+        assert "MCP" not in health_bad["integrity"]["vocabulary_hint"]
         put = main.put("/api/vocabulary", json={"version": 1, "groups": [], "aliases": {}, "forbidden": []})
         assert put.status_code == 500
         (home / "config" / "vocabulary.json").unlink()

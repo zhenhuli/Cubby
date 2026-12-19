@@ -266,14 +266,11 @@ class GovernanceService:
 
     def _vocabulary_status(self) -> tuple[bool, str]:
         if not vocabulary_path(self.home).is_file():
-            return False, (
-                "未配置词表（仅提示）：可由主机主人持内置「本机」主人令牌通过 MCP update_vocabulary、"
-                "Web UI 词表页或 PUT /api/vocabulary 配置"
-            )
+            return False, "尚未设置词表（可选）；设置后，AI 助手给素材打标签时用词会更统一"
         try:
             load_vocabulary(self.home)
         except CubbyError as exc:
-            return False, f"词表文件非法：{exc.message}"
+            return False, f"词表格式有误：{exc.message}"
         return True, ""
 
     def health(self) -> dict[str, Any]:

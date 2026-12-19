@@ -169,6 +169,11 @@ class TokenService:
         with self._connection() as conn:
             return list_tokens(conn)
 
+    def get_token(self, token_id: str) -> TokenRecord | None:
+        """按 token_id 读取令牌，供仅主机的按需 MCP 配置端点使用。"""
+        with self._connection() as conn:
+            return get_token_by_id(conn, token_id)
+
     def get_host_token(self) -> TokenRecord | None:
         """读取内置「本机」主人令牌；不存在时返回 None。"""
         with self._connection() as conn:

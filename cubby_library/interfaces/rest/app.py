@@ -44,6 +44,7 @@ from cubby_library.interfaces.rest.token_routes import (
     delete_token_endpoint,
     list_tokens_endpoint,
     reset_token_endpoint,
+    token_mcp_config_endpoint,
     update_token_endpoint,
 )
 from cubby_library.runtime import resolve_home
@@ -116,6 +117,7 @@ def _routes() -> list[Route]:
         Route("/api/tokens/{token_id}", update_token_endpoint, methods=["PATCH"]),
         Route("/api/tokens/{token_id}", delete_token_endpoint, methods=["DELETE"]),
         Route("/api/tokens/{token_id}/reset", reset_token_endpoint, methods=["POST"]),
+        Route("/api/tokens/{token_id}/mcp-config", token_mcp_config_endpoint, methods=["GET"]),
         Route("/api/assets", list_assets_endpoint, methods=["GET"]),
         Route("/api/assets/{asset_id}", get_asset_endpoint, methods=["GET"]),
         Route("/api/assets/{asset_id}", patch_asset_endpoint, methods=["PATCH"]),
