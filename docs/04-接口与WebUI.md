@@ -91,7 +91,7 @@
 
 ## 3. CLI `cubby`
 
-安装后命令入口为 `cubby`（`python -m cubby_library` 等价）；正式环境由 pipx/独立 venv 提供，开发环境在仓库 `.venv` 中 editable 安装，具体解析到哪套由当前终端 `PATH` 决定。`CUBBY_ENV`（`prod|dev`，未设置默认 `prod`）选择当前环境：决定数据目录指针（`home.json` 或 `home-dev.json`）、默认端口与默认配置，不写入 `config/cubby.json`，非法值报 `CONFIG_ERROR`。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用当前环境通过 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录，也不回退到其他环境的指针。开发终端由 `scripts/dev-shell.*` 激活 `.venv` 并设置 `CUBBY_ENV=dev`。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录；远程需提供令牌；未显式指定 `--server` 且未给 `--token` 时，自动读取本地数据目录中内置「本机」主人令牌作为凭证）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
+安装后命令入口为 `cubby`（`python -m cubby_library` 等价）；正式环境由 pipx/独立 venv 提供，开发环境在仓库 `.venv` 中 editable 安装，具体解析到哪套由当前终端 `PATH` 决定。`CUBBY_ENV`（`prod|dev`，未设置默认 `prod`）选择当前环境：决定数据目录指针（`home.json` 或 `home-dev.json`）、默认端口与默认配置，不写入 `config/cubby.json`，非法值报 `CONFIG_ERROR`。需要数据目录的命令均支持 `--home <path>` 单次覆盖（不修改已保存值）；未指定时使用当前环境通过 `cubby home set <目录>` 持久保存的数据目录，未设置则报错并引导先询问用户再执行 `cubby home set <目录>`，不设隐式默认目录，也不回退到其他环境的指针。开发终端由 `scripts/dev-shell.*` 激活 `.venv` 并设置 `CUBBY_ENV=dev`。除 `serve`、`desktop` 与 `doctor` 外，远程调用支持 `--server http://<host>:8765` 与 `--token <token>`（显式指定 `--server` 时不需要本地数据目录，只连接指定地址且不自动附带本机主人令牌；远程需提供令牌；未显式指定 `--server` 时连接本机配置的 `server.host`/`server.port`，`0.0.0.0`/`::` 通配监听回退 `127.0.0.1`、IPv6 加方括号，且未给 `--token` 时自动读取本地数据目录中内置「本机」主人令牌作为凭证）。令牌管理统一在本机 Web UI 的“令牌管理”页完成，CLI 不提供令牌管理命令。
 
 | 命令 | 作用与行为 |
 | --- | --- |

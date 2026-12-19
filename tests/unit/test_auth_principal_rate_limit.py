@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from cubby_library.auth.principal import (
@@ -105,45 +107,98 @@ def test_can_edit_and_require_asset_owner_matrix() -> None:
 
 def test_rate_limiter_blocks_after_five_failures_and_expires() -> None:
     limiter = LoginRateLimiter()
-    limiter.check_allowed("10.0.0.5", 1000)
     for offset in range(4):
-        limiter.record_failure("10.0.0.5", 1000 + offset)
-    limiter.check_allowed("10.0.0.5", 1004.5)
-    limiter.record_failure("10.0.0.5", 1004)
+        limiter.begin_attempt("10.0.0.5", 1000 + offset)
+    limiter.begin_attempt("10.0.0.5", 1004.5)
     with pytest.raises(CubbyError) as excinfo:
-        limiter.check_allowed("10.0.0.5", 1005)
+        limiter.begin_attempt("10.0.0.5", 1005)
     assert excinfo.value.code == "RATE_LIMITED"
     assert excinfo.value.status == 429
     assert excinfo.value.details["retry_after"] == 55
     assert "55" in excinfo.value.hint
     # 其他 IP 不受影响
-    limiter.check_allowed("10.0.0.6", 1005)
+    limiter.begin_attempt("10.0.0.6", 1005)
     # 时间窗口滑过后允许重试（最早失败在 1000，窗口 60 秒）
-    limiter.check_allowed("10.0.0.5", 1060)
-    limiter.check_allowed("10.0.0.5", 2000)
+    limiter.begin_attempt("10.0.0.5", 1060)
+    limiter.begin_attempt("10.0.0.5", 2000)
 
 
 def test_rate_limiter_success_resets_and_partial_window() -> None:
     limiter = LoginRateLimiter()
     for offset in range(4):
-        limiter.record_failure("ip", 100 + offset)
-    limiter.check_allowed("ip", 104)
+        limiter.begin_attempt("ip", 100 + offset)
     limiter.record_success("ip")
     for offset in range(4):
-        limiter.record_failure("ip", 105 + offset)
-    limiter.check_allowed("ip", 109)
-    limiter.record_failure("ip", 109)
+        limiter.begin_attempt("ip", 105 + offset)
+    limiter.begin_attempt("ip", 109)
     with pytest.raises(CubbyError) as excinfo:
-        limiter.check_allowed("ip", 109)
+        limiter.begin_attempt("ip", 109)
     assert excinfo.value.details["retry_after"] == 56
 
     # 窗口部分过期后剩余失败次数不足 5 次
     for minute in range(5):
-        limiter.record_failure("ip2", 1000 + minute)
+        limiter.begin_attempt("ip2", 1000 + minute)
     with pytest.raises(CubbyError) as excinfo:
-        limiter.check_allowed("ip2", 1059)
+        limiter.begin_attempt("ip2", 1059)
     assert excinfo.value.details["retry_after"] == 1
-    limiter.check_allowed("ip2", 1061)
+    limiter.begin_attempt("ip2", 1061)
+
+
+def test_rate_limiter_release_attempt_returns_slot_and_expires() -> None:
+    limiter = LoginRateLimiter(max_failures=2, window_seconds=60)
+    limiter.begin_attempt("ip", 10)
+    limiter.begin_attempt("ip", 11)
+    with pytest.raises(CubbyError):
+        limiter.begin_attempt("ip", 12)
+    limiter.release_attempt("ip", 11)
+    limiter.begin_attempt("ip", 13)
+    with pytest.raises(CubbyError):
+        limiter.begin_attempt("ip", 14)
+    # 成功清零后，迟到的异常释放与旧占位都不再生效
+    limiter.record_success("ip")
+    limiter.release_attempt("ip", 10)
+    limiter.begin_attempt("ip", 15)
+    limiter.begin_attempt("ip", 16)
+    with pytest.raises(CubbyError):
+        limiter.begin_attempt("ip", 17)
+    # 窗口滑过后旧占位自动过期
+    limiter.begin_attempt("ip", 76)
+    limiter.begin_attempt("ip", 77)
+
+
+def test_rate_limiter_concurrent_attempts_cannot_exceed_limit() -> None:
+    limiter = LoginRateLimiter(max_failures=5, window_seconds=60)
+    worker_count = 32
+    barrier = threading.Barrier(worker_count)
+    results: list[str] = []
+    results_lock = threading.Lock()
+
+    def attempt() -> None:
+        barrier.wait()
+        try:
+            limiter.begin_attempt("10.0.0.9", 1000)
+        except CubbyError as exc:
+            outcome = exc.code
+        else:
+            outcome = "allowed"
+        with results_lock:
+            results.append(outcome)
+
+    threads = [threading.Thread(target=attempt) for _ in range(worker_count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+    assert sorted(results) == ["RATE_LIMITED"] * (worker_count - 5) + ["allowed"] * 5
+
+
+def test_rate_limiter_non_monotonic_clock_uses_earliest_attempt() -> None:
+    limiter = LoginRateLimiter(max_failures=2, window_seconds=60)
+    limiter.begin_attempt("ip", 20)
+    limiter.begin_attempt("ip", 10)
+    with pytest.raises(CubbyError) as excinfo:
+        limiter.begin_attempt("ip", 21)
+    assert excinfo.value.details["retry_after"] == 49
 
 
 def test_rate_limiter_validates_params() -> None:

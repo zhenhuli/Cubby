@@ -6,6 +6,7 @@ import types
 from pathlib import Path
 from typing import Any
 
+import pytest
 from starlette.testclient import TestClient
 
 from cubby_library.auth.session import SESSION_COOKIE_NAME
@@ -237,3 +238,24 @@ def test_local_cli_resolves_host_token_automatically(tmp_path: Path) -> None:
     assert cli_remote._resolve_server(explicit_token) == ("http://127.0.0.1:8765", "cb_explicit")
     remote = types.SimpleNamespace(server="http://192.168.1.50:8765", token=None, home=str(home))
     assert cli_remote._resolve_server(remote) == ("http://192.168.1.50:8765", None)
+
+
+@pytest.mark.parametrize(
+    ("host", "expected_url"),
+    [
+        ("127.0.0.1", "http://127.0.0.1:8877"),
+        ("0.0.0.0", "http://127.0.0.1:8877"),
+        ("::", "http://127.0.0.1:8877"),
+        ("localhost", "http://localhost:8877"),
+        ("192.168.1.20", "http://192.168.1.20:8877"),
+        ("::1", "http://[::1]:8877"),
+        ("[::1]", "http://[::1]:8877"),
+    ],
+)
+def test_local_cli_follows_configured_server_host(tmp_path: Path, host: str, expected_url: str) -> None:
+    home = make_home(tmp_path, config={"server": {"host": host, "port": 8877}})
+    args = types.SimpleNamespace(server=None, token=None, home=str(home))
+    assert cli_remote._resolve_server(args) == (expected_url, None)
+    # 显式 --server 仍只连接指定地址，不自动附带本机主人令牌
+    explicit = types.SimpleNamespace(server="127.0.0.1:8877", token=None, home=str(home))
+    assert cli_remote._resolve_server(explicit) == ("http://127.0.0.1:8877", None)

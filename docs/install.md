@@ -79,8 +79,8 @@ macOS 示例：`cubby home set ~/CubbyData`。
 
 ### 2.5 远程 CLI 调用
 
-- `cubby upload` / `cubby download` 远程调用时追加 `--server http://<主机>:8765 --token <令牌>`；显式指定 `--server` 时不需要本地已设置数据目录。
-- 未显式指定 `--server` 且未给 `--token` 时，CLI 自动读取本地数据目录中的内置「本机」主人令牌作为凭证。
+- `cubby upload` / `cubby download` 远程调用时追加 `--server http://<主机>:8765 --token <令牌>`；显式指定 `--server` 时不需要本地已设置数据目录，只连接指定地址且不自动附带本机主人令牌。
+- 未显式指定 `--server` 时，CLI 按当前配置的 `server.host` 与 `server.port` 连接本机服务（`0.0.0.0`/`::` 回退 `127.0.0.1`，IPv6 加方括号）；未给 `--token` 时自动读取本地数据目录中的内置「本机」主人令牌作为凭证。
 - 令牌管理统一在本机 Web UI 的「令牌管理」页完成，CLI 不提供令牌管理命令。
 
 ## 3. 开发模式

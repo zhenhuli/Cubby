@@ -42,14 +42,17 @@ async def login(request: Request) -> JSONResponse:
     state = get_rest_state(request)
     ip = client_ip(request)
     now = state.now()
-    state.rate_limiter.check_allowed(ip, now)
-    payload = await read_json_object(request, json_body_limit(state))
-    raw_token = payload.get("token")
-    if not isinstance(raw_token, str) or not raw_token.strip():
-        raise_invalid([field_error("token", "required", "缺少令牌", "提供访问令牌字符串")], guide="")
-    record = state.context.token_service.authenticate_secret(raw_token.strip())
+    state.rate_limiter.begin_attempt(ip, now)
+    try:
+        payload = await read_json_object(request, json_body_limit(state))
+        raw_token = payload.get("token")
+        if not isinstance(raw_token, str) or not raw_token.strip():
+            raise_invalid([field_error("token", "required", "缺少令牌", "提供访问令牌字符串")], guide="")
+        record = state.context.token_service.authenticate_secret(raw_token.strip())
+    except BaseException:
+        state.rate_limiter.release_attempt(ip, now)
+        raise
     if record is None:
-        state.rate_limiter.record_failure(ip, now)
         raise _unauthorized_login()
     state.rate_limiter.record_success(ip)
     cookie_key = cookie_signing_key(state.context.session_key)

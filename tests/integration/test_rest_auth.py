@@ -8,6 +8,7 @@ from starlette.testclient import TestClient
 
 from cubby_library import APP_NAME, __version__
 from cubby_library.config import load_config
+from cubby_library.errors import CubbyError
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.rest.app import create_app
 from cubby_library.storage.audit import list_audit
@@ -326,6 +327,47 @@ def test_rate_limit_success_resets_counter(tmp_path: Path) -> None:
         clock.value = 2005.0 + index
         assert lan.post("/api/login", json=wrong).status_code == 401
     clock.value = 2009.0
+    assert lan.post("/api/login", json={"token": token["secret"]}).status_code == 200
+
+
+def test_login_invalid_request_and_internal_error_release_rate_limit_slot(tmp_path: Path, monkeypatch: Any) -> None:
+    clock = _MutableClock(3000.0)
+    app = _app(tmp_path, clock=clock)
+    host = _client(app)
+    token = _create(host, "同事", "read")
+    lan = _client(app, "192.168.1.61")
+    wrong = {"token": "cb_" + "d" * 43}
+    # 非法请求不占用失败名额：连续多次 400 后仍可正常登录
+    for _ in range(6):
+        assert lan.post("/api/login", json={"token": ""}).status_code == 400
+    # 4 次失败 + 1 次内部异常（占位释放）后，第 5 次失败仍被允许，之后才限流
+    for index in range(4):
+        clock.value = 3001.0 + index
+        assert lan.post("/api/login", json=wrong).status_code == 401
+    original_authenticate = app.state.cubby.context.token_service.authenticate_secret
+    calls = {"count": 0}
+
+    def flaky_authenticate(secret: str) -> Any:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise CubbyError("STORAGE_ERROR", "模拟数据库异常")
+        return original_authenticate(secret)
+
+    monkeypatch.setattr(app.state.cubby.context.token_service, "authenticate_secret", flaky_authenticate)
+    clock.value = 3005.0
+    boom = lan.post("/api/login", json={"token": token["secret"]})
+    assert boom.status_code == 500
+    assert boom.json()["error"]["code"] == "STORAGE_ERROR"
+    clock.value = 3006.0
+    assert lan.post("/api/login", json=wrong).status_code == 401
+    clock.value = 3007.0
+    blocked = lan.post("/api/login", json={"token": token["secret"]})
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "RATE_LIMITED"
+    # 窗口滑过后成功登录清零并撤销占位，立即恢复可用
+    clock.value = 3067.0
+    assert lan.post("/api/login", json={"token": token["secret"]}).status_code == 200
+    clock.value = 3067.5
     assert lan.post("/api/login", json={"token": token["secret"]}).status_code == 200
 
 

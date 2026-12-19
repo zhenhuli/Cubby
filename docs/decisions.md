@@ -575,3 +575,12 @@
   5. 新增文档站：`mkdocs.yml`（Material 主题、中文界面、导航按文档地图组织，`docs/README.md` 即站点首页——MkDocs 中它与 `index.md` 冲突，故不单设 index）与 `.github/workflows/docs.yml`（push main 时用 `mkdocs-material` 以 `--strict` 构建并部署 GitHub Pages）；首次使用需在仓库 Settings → Pages 将 Source 设为 GitHub Actions。
 - 原因：原 `docs/` 内容质量足够，但按内部协作者语境组织（01 为 AI 开发治理、decisions 为长篇内部流水、缺贡献者入口与社区文件），外部贡献者找不到入口；仓库也缺 GitHub 社区健康度文件（CONTRIBUTING、CODE_OF_CONDUCT、Issue/PR 模板、CHANGELOG）。纯内部的“已确认 / 阶段”措辞增加外部读者的理解成本。
 - 影响：`CONTRIBUTING.md`、`CONTRIBUTING.en.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`、`docs/README.md`、`docs/architecture.md`、`mkdocs.yml`、`.github/workflows/docs.yml`、`.github/ISSUE_TEMPLATE/*`、`.github/PULL_REQUEST_TEMPLATE.md`、`README.md`、`README.en.md`、`docs/01`–`08`（抬头与 `docs/01 §5`、`docs/08 §1/§3`）、`docs/decisions.md`；删除 `docs/release-notes-v0.1.0.md`；不改代码、依赖与接口，`scripts/verify.py` 未改。
+
+## D-068 第五轮审查遗留修复（一）：登录限流原子占位与本机 CLI 按配置 host 寻址
+- 日期：2026-12-19
+- 决策：
+  1. 本机 CLI（未显式指定 `--server`）不再固定连接 `127.0.0.1`：从当前配置读取 `server.host` 与 `server.port` 推导地址，`0.0.0.0`/`::`（通配监听）回退 `127.0.0.1`，`localhost` 保留，具体 IP/主机名沿用配置，IPv6 加方括号；显式 `--server` 仍只连接指定地址且不自动附带内置「本机」主人令牌。
+  2. `LoginRateLimiter` 改为锁内原子占位：`begin_attempt` 在锁内检查并先计入本次尝试（达到阈值抛 `RATE_LIMITED`，`retry_after` 取窗口内最早占位），失败保留占位，`record_success` 清零该 IP 全部记录，`release_attempt` 撤销本次占位；仅状态变更在锁内，令牌校验不串行化。登录路由在请求体非法或认证内部异常时释放占位，仅在令牌不存在时保留为失败。
+  3. 测试：限流单测覆盖 32 线程并发请求最多放行 5 次、释放/清零/乱序时钟；集成测试覆盖非法请求与内部异常不占失败名额、窗口滑过后恢复；安全测试覆盖 7 种 `server.host` 变体下本机 CLI 寻址与显式 `--server` 行为；文档同步 docs/03 §6.6、docs/04 §3、docs/install.md、CHANGELOG。
+- 原因：D-066 遗留观察确认两处未覆盖边界——并发登录在“检查—记录失败”窗口内可超过每 60 秒 5 次阈值；`server.host` 配置为具体局域网 IP 时本机 CLI 固定连 `127.0.0.1` 导致连不上。
+- 影响：`cubby_library/auth/rate_limit.py`、`interfaces/rest/auth_routes.py`、`interfaces/cli_remote.py`、测试与上述文档；不改变 REST 路径、错误码结构、配置 Schema 或数据库结构。

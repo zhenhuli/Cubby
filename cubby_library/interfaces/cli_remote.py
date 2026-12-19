@@ -178,6 +178,16 @@ def _normalize_server_url(server: str) -> str:
     return text
 
 
+def _local_server_url(host: str, port: int) -> str:
+    """本机默认连接地址：通配监听回退 127.0.0.1，其余沿用配置监听地址，IPv6 加方括号。"""
+    target = host.strip()
+    if target in {"", "0.0.0.0", "::"}:
+        target = "127.0.0.1"
+    elif ":" in target and not target.startswith("["):
+        target = f"[{target}]"
+    return f"http://{target}:{port}"
+
+
 def _resolve_server(args: Any) -> tuple[str, str | None]:
     explicit = getattr(args, "server", None)
     token = getattr(args, "token", None)
@@ -188,10 +198,11 @@ def _resolve_server(args: Any) -> tuple[str, str | None]:
         config = load_config(home)
     except CubbyError:
         config = None
+    host = config.server.host if config is not None else "127.0.0.1"
     port = config.server.port if config is not None else 8765
     if token is None:
         token = _local_host_token(home)
-    return f"http://127.0.0.1:{port}", token
+    return _local_server_url(host, port), token
 
 
 def _mime_for_path(path: Path) -> str:
