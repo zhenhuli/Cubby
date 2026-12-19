@@ -290,7 +290,7 @@ def _check_download_size(response: http.client.HTTPResponse, written: int, expec
         if declared < 0 or written != declared:
             raise CubbyError("RUNTIME_UNAVAILABLE", "下载响应不完整", hint="检查网络后重试")
     if expected_size is not None and written != expected_size:
-        raise CubbyError("INTERNAL_ERROR", "下载文件大小与记录不一致", hint="重试下载；仍失败请联系主机主人")
+        raise CubbyError("INTERNAL_ERROR", "下载文件大小与记录不一致", hint="重试下载；仍失败请联系管理员")
 
 
 def _download_to(url: str, target: Path, force: bool, *, expected_size: int | None = None) -> int:

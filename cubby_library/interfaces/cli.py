@@ -24,6 +24,7 @@ from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
+from cubby_library.interfaces.server_runtime import ServerModeController, ServerRuntime
 from cubby_library.runtime import ensure_home, resolve_home
 
 _HOME_HELP = "数据目录（默认使用 cubby home set 保存的目录；未设置则报错）"
@@ -32,6 +33,18 @@ _LOCAL_HOME_HELP = "数据目录（默认使用 cubby home set 保存的目录�
 
 class FileServerHandle:
     """后台文件通道服务器句柄，支持优雅停止。"""
+
+    def __init__(self, server: uvicorn.Server, thread: threading.Thread) -> None:
+        self._server = server
+        self._thread = thread
+
+    def stop(self) -> None:
+        self._server.should_exit = True
+        self._thread.join(timeout=5)
+
+
+class MainServerHandle:
+    """后台运行的主服务句柄，支持优雅停止。"""
 
     def __init__(self, server: uvicorn.Server, thread: threading.Thread) -> None:
         self._server = server
@@ -140,10 +153,18 @@ def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
     return dataclasses.replace(config, server=server)
 
 
-def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
-    """在后台线程启动文件通道（关闭访问日志，避免签名令牌进入日志）。"""
+def _start_background_server(
+    app: Starlette,
+    host: str,
+    port: int,
+    *,
+    name: str,
+    handle_cls: type[FileServerHandle] | type[MainServerHandle],
+    failure: CubbyError,
+) -> FileServerHandle | MainServerHandle:
+    """在后台线程启动 uvicorn 服务并等待就绪；不采信代理头改写来源地址。"""
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False, proxy_headers=False))
-    thread = threading.Thread(target=server.run, name="cubby-file-channel", daemon=True)
+    thread = threading.Thread(target=server.run, name=name, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline and not server.started and thread.is_alive():
@@ -151,13 +172,45 @@ def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
     if not server.started:
         server.should_exit = True
         thread.join(timeout=1)
-        raise CubbyError("RUNTIME_UNAVAILABLE", "文件通道启动失败", hint="检查文件端口是否被占用")
-    return FileServerHandle(server, thread)
+        raise failure
+    return handle_cls(server, thread)
 
 
-def run_main_server(app: Starlette, host: str, port: int) -> None:
-    """在主线程运行主服务（便于接收 Ctrl+C 并优雅退出）；不采信代理头改写来源地址。"""
-    uvicorn.run(app, host=host, port=port, proxy_headers=False)
+def start_file_server(app: Starlette, host: str, port: int) -> FileServerHandle:
+    """在后台线程启动文件通道（关闭访问日志，避免签名令牌进入日志）。"""
+    handle = _start_background_server(
+        app,
+        host,
+        port,
+        name="cubby-file-channel",
+        handle_cls=FileServerHandle,
+        failure=CubbyError("RUNTIME_UNAVAILABLE", "文件通道启动失败", hint="检查文件端口是否被占用"),
+    )
+    assert isinstance(handle, FileServerHandle)
+    return handle
+
+
+def start_main_server(app: Starlette, host: str, port: int) -> MainServerHandle:
+    """在后台线程启动主服务：Ctrl+C 由主线程等待循环处理，模式切换时可重建监听。"""
+    handle = _start_background_server(
+        app,
+        host,
+        port,
+        name="cubby-main-server",
+        handle_cls=MainServerHandle,
+        failure=CubbyError("RUNTIME_UNAVAILABLE", "主服务启动失败", hint="检查主服务端口是否被占用"),
+    )
+    assert isinstance(handle, MainServerHandle)
+    return handle
+
+
+def _wait_until_interrupted() -> None:
+    """阻塞主线程直到 Ctrl+C；服务与切换线程在后台运行。"""
+    try:
+        while True:
+            time.sleep(0.25)
+    except KeyboardInterrupt:
+        return
 
 
 def _browser_url(host: str, port: int) -> str:
@@ -232,11 +285,27 @@ def run_serve(args: argparse.Namespace) -> int:
     config = load_config(home)
     effective = apply_cli_overrides(config, args)
     context = build_context(home, effective)
-    main_app = create_app(context=context)
+    controller = ServerModeController(
+        home=home,
+        host=effective.server.host,
+        port=effective.server.port,
+        file_port=effective.server.file_port,
+        public_host=effective.server.public_host,
+    )
+    main_app = create_app(context=context, mode_controller=controller)
     file_app = create_file_app(context=context)
-    handle: FileServerHandle | None = None
+    runtime = ServerRuntime(
+        main_app=main_app,
+        file_app=file_app,
+        host=effective.server.host,
+        port=effective.server.port,
+        file_port=effective.server.file_port,
+        start_main=start_main_server,
+        start_file=start_file_server,
+    )
+    controller.attach(runtime.rebind)
     try:
-        handle = start_file_server(file_app, effective.server.host, effective.server.file_port)
+        runtime.start()
         _print_startup(
             effective.server.host,
             effective.server.port,
@@ -244,10 +313,9 @@ def run_serve(args: argparse.Namespace) -> int:
             effective.server.public_host,
         )
         _maybe_open_browser(effective, context.token_service.ensure_host_token().secret)
-        run_main_server(main_app, effective.server.host, effective.server.port)
+        _wait_until_interrupted()
     finally:
-        if handle is not None:
-            handle.stop()
+        runtime.stop()
         context.close()
     return 0
 

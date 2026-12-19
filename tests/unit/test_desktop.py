@@ -190,7 +190,7 @@ def test_start_main_server_success_and_failure(monkeypatch: pytest.MonkeyPatch, 
         created.append(server)
         return server
 
-    monkeypatch.setattr(desktop.uvicorn, "Server", _fake_server)
+    monkeypatch.setattr(cli.uvicorn, "Server", _fake_server)
     app = cli.create_app(tmp_path / "home")
     handle = desktop.start_main_server(app, "127.0.0.1", 9995)
     assert created[0].config.port == 9995
@@ -200,7 +200,7 @@ def test_start_main_server_success_and_failure(monkeypatch: pytest.MonkeyPatch, 
     handle.stop()
     assert created[0].should_exit is True
 
-    monkeypatch.setattr(desktop.uvicorn, "Server", lambda config: _FakeUvicornServer(config, started=False))
+    monkeypatch.setattr(cli.uvicorn, "Server", lambda config: _FakeUvicornServer(config, started=False))
     with pytest.raises(CubbyError) as excinfo:
         desktop.start_main_server(app, "127.0.0.1", 9995)
     assert excinfo.value.code == "RUNTIME_UNAVAILABLE"
@@ -235,7 +235,11 @@ def _patch_session(
     monkeypatch.setattr(desktop, "snapshot_windows", lambda: {7, 8})
     monkeypatch.setattr(desktop, "build_context", lambda h, c: context)
     monkeypatch.setattr(desktop, "create_file_app", lambda context: (log.append("file_app"), object())[1])
-    monkeypatch.setattr(desktop, "create_app", lambda context: (log.append("main_app"), object())[1])
+    monkeypatch.setattr(
+        desktop,
+        "create_app",
+        lambda context=None, mode_controller=None: (log.append("main_app"), object())[1],
+    )
     monkeypatch.setattr(
         desktop,
         "show_message",

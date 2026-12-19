@@ -8,53 +8,24 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-import uvicorn
-from starlette.applications import Starlette
-
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces import cli
+from cubby_library.interfaces.cli import start_main_server
 from cubby_library.interfaces.context import AppContext, build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
+from cubby_library.interfaces.server_runtime import ServerModeController, ServerRuntime
 from cubby_library.runtime import ensure_home, resolve_home
 
 APP_TITLE = "Cubby"
 WINDOW_OPEN_TIMEOUT = 20.0
-
-
-class MainServerHandle:
-    """后台运行的主服务句柄，支持优雅停止。"""
-
-    def __init__(self, server: uvicorn.Server, thread: threading.Thread) -> None:
-        self._server = server
-        self._thread = thread
-
-    def stop(self) -> None:
-        self._server.should_exit = True
-        self._thread.join(timeout=5)
-
-
-def start_main_server(app: Starlette, host: str, port: int) -> MainServerHandle:
-    """在后台线程启动主服务：桌面窗口与主服务同进程，关闭窗口即可一并停止。"""
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, access_log=False, proxy_headers=False))
-    thread = threading.Thread(target=server.run, name="cubby-desktop-main", daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and not server.started and thread.is_alive():
-        time.sleep(0.02)
-    if not server.started:
-        server.should_exit = True
-        thread.join(timeout=1)
-        raise CubbyError("RUNTIME_UNAVAILABLE", "主服务启动失败", hint="检查主服务端口是否被占用")
-    return MainServerHandle(server, thread)
 
 
 def is_cubby_running(port: int, timeout: float = 0.6) -> bool:
@@ -287,14 +258,29 @@ def _serve_args(args: argparse.Namespace) -> argparse.Namespace:
 
 
 def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
-    file_handle: cli.FileServerHandle | None = None
-    main_handle: MainServerHandle | None = None
     proc: subprocess.Popen[bytes] | None = None
+    controller = ServerModeController(
+        home=context.home,
+        host=effective.server.host,
+        port=effective.server.port,
+        file_port=effective.server.file_port,
+        public_host=effective.server.public_host,
+    )
+    runtime: ServerRuntime | None = None
     try:
         file_app = create_file_app(context=context)
-        main_app = create_app(context=context)
-        file_handle = cli.start_file_server(file_app, effective.server.host, effective.server.file_port)
-        main_handle = start_main_server(main_app, effective.server.host, effective.server.port)
+        main_app = create_app(context=context, mode_controller=controller)
+        runtime = ServerRuntime(
+            main_app=main_app,
+            file_app=file_app,
+            host=effective.server.host,
+            port=effective.server.port,
+            file_port=effective.server.file_port,
+            start_main=start_main_server,
+            start_file=cli.start_file_server,
+        )
+        controller.attach(runtime.rebind)
+        runtime.start()
         host_secret = context.token_service.ensure_host_token().secret
         url = cli.host_login_url(cli._browser_url(effective.server.host, effective.server.port), host_secret)
         existing_windows = snapshot_windows()
@@ -315,10 +301,8 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
         show_message(APP_TITLE, f"启动失败：{exc}", error=True)
         return 1
     finally:
-        if main_handle is not None:
-            main_handle.stop()
-        if file_handle is not None:
-            file_handle.stop()
+        if runtime is not None:
+            runtime.stop()
 
 
 def run_desktop(args: argparse.Namespace) -> int:

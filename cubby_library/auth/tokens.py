@@ -144,8 +144,8 @@ def _reject_host_mutation(current: TokenRecord) -> None:
     if current.is_host:
         raise CubbyError(
             "FORBIDDEN",
-            "本机主人令牌不可修改或删除",
-            hint="本机主人令牌仅支持查看、复制 MCP 配置或重置",
+            "本机内置令牌不可修改或删除",
+            hint="本机内置令牌仅支持查看、复制 MCP 配置或重置",
             details={"reason": "host_token"},
         )
 
@@ -207,7 +207,7 @@ class TokenService:
                     raise
                 existing = get_host_token(conn)
                 if existing is None:
-                    raise CubbyError("STORAGE_ERROR", "本机主人令牌初始化失败", hint="检查数据库状态") from exc
+                    raise CubbyError("STORAGE_ERROR", "本机内置令牌初始化失败", hint="检查数据库状态") from exc
                 return existing
         return record
 

@@ -59,6 +59,7 @@ def test_public_config_hides_paths_and_secrets(tmp_path: Path) -> None:
         "title": "Cubby",
         "version": __version__,
         "is_host": True,
+        "mode": "local",
     }
     assert str(tmp_path) not in response.text
     assert "session-secret" not in response.text

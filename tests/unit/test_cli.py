@@ -43,19 +43,21 @@ class _FakeServer:
 def test_serve_starts_main_and_file_servers(monkeypatch, tmp_path: Path) -> None:
     main_calls: list[tuple[object, str, int]] = []
     file_calls: list[tuple[object, str, int]] = []
-    handle = _FakeHandle()
+    handles = {"main": _FakeHandle(), "file": _FakeHandle()}
 
-    def fake_main(app: Any, host: str, port: int) -> None:
+    def fake_main(app: Any, host: str, port: int) -> _FakeHandle:
         main_calls.append((app, host, port))
         assert isinstance(app.state.cubby, RestState)
+        return handles["main"]
 
     def fake_start(app: Any, host: str, port: int) -> _FakeHandle:
         file_calls.append((app, host, port))
         assert isinstance(app.state.cubby, FileChannelState)
-        return handle
+        return handles["file"]
 
-    monkeypatch.setattr(cli, "run_main_server", fake_main)
+    monkeypatch.setattr(cli, "start_main_server", fake_main)
     monkeypatch.setattr(cli, "start_file_server", fake_start)
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: None)
     code = cli.main(
         [
             "serve",
@@ -79,7 +81,7 @@ def test_serve_starts_main_and_file_servers(monkeypatch, tmp_path: Path) -> None
     file_app, file_host, file_port = file_calls[0]
     assert file_app is not None
     assert (file_host, file_port) == ("0.0.0.0", 9998)
-    assert handle.stopped is True
+    assert handles["main"].stopped is True and handles["file"].stopped is True
     home = tmp_path / "home"
     for name in ("data", "config", "logs", "models"):
         assert (home / name).is_dir()
@@ -95,11 +97,13 @@ def test_serve_reads_config_and_env(monkeypatch, tmp_path: Path) -> None:
     )
     captured: list[tuple[str, int]] = []
 
-    def fake_main(app: Any, host: str, port: int) -> None:
+    def fake_main(app: Any, host: str, port: int) -> _FakeHandle:
         captured.append((host, port))
+        return _FakeHandle()
 
-    monkeypatch.setattr(cli, "run_main_server", fake_main)
+    monkeypatch.setattr(cli, "start_main_server", fake_main)
     monkeypatch.setattr(cli, "start_file_server", lambda app, host, port: _FakeHandle())
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: None)
     monkeypatch.setattr(cli, "resolve_home", lambda _explicit: home)
     monkeypatch.setenv("CUBBY_PORT", "9200")
     code = cli.main(["serve"])
@@ -110,7 +114,12 @@ def test_serve_reads_config_and_env(monkeypatch, tmp_path: Path) -> None:
 def test_serve_dev_environment_uses_dev_default_ports(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     captured: dict[str, tuple[str, int]] = {}
     monkeypatch.setattr(cli, "resolve_home", lambda _explicit: tmp_path / "home")
-    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: captured.__setitem__("main", (host, port)))
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: None)
+    monkeypatch.setattr(
+        cli,
+        "start_main_server",
+        lambda app, host, port: (captured.__setitem__("main", (host, port)), _FakeHandle())[1],
+    )
     monkeypatch.setattr(
         cli,
         "start_file_server",
@@ -124,7 +133,12 @@ def test_serve_dev_environment_uses_dev_default_ports(monkeypatch: pytest.Monkey
 def test_serve_cli_overrides_config_and_env(monkeypatch, tmp_path: Path) -> None:
     main_calls: list[tuple[str, int]] = []
     file_calls: list[tuple[str, int]] = []
-    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: main_calls.append((host, port)))
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: None)
+    monkeypatch.setattr(
+        cli,
+        "start_main_server",
+        lambda app, host, port: (main_calls.append((host, port)), _FakeHandle())[1],
+    )
     monkeypatch.setattr(
         cli,
         "start_file_server",
@@ -155,7 +169,7 @@ def test_no_browser_flag_disables_open_browser(tmp_path: Path) -> None:
 
 
 def test_serve_rejects_invalid_ports(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: None)
+    monkeypatch.setattr(cli, "start_main_server", lambda app, host, port: _FakeHandle())
     monkeypatch.setattr(cli, "start_file_server", lambda app, host, port: _FakeHandle())
     assert cli.main(["serve", "--home", str(tmp_path / "home"), "--port", "9300", "--file-port", "9300"]) == 1
     assert "不能相同" in capsys.readouterr().err
@@ -213,11 +227,16 @@ def test_print_startup_variants(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_serve_entry_flow(monkeypatch, tmp_path: Path) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: calls.append("main"))
+    monkeypatch.setattr(
+        cli,
+        "start_main_server",
+        lambda app, host, port: (calls.append("main"), _FakeHandle())[1],
+    )
     monkeypatch.setattr(cli, "start_file_server", lambda app, host, port: (calls.append("file"), _FakeHandle())[1])
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: calls.append("wait"))
     args = cli.build_parser().parse_args(["serve", "--home", str(tmp_path / "entry")])
     assert cli.run_serve(args) == 0
-    assert calls == ["file", "main"]
+    assert calls == ["file", "main", "wait"]
 
 
 def test_missing_command_exits() -> None:
@@ -227,8 +246,13 @@ def test_missing_command_exits() -> None:
 
 def test_module_entrypoint(monkeypatch, tmp_path: Path) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(cli, "run_main_server", lambda app, host, port: calls.append("main"))
+    monkeypatch.setattr(
+        cli,
+        "start_main_server",
+        lambda app, host, port: (calls.append("main"), _FakeHandle())[1],
+    )
     monkeypatch.setattr(cli, "start_file_server", lambda app, host, port: (calls.append("file"), _FakeHandle())[1])
+    monkeypatch.setattr(cli, "_wait_until_interrupted", lambda: None)
     monkeypatch.setattr(sys, "argv", ["cubby", "serve", "--home", str(tmp_path / "entry-home")])
     with pytest.raises(SystemExit) as exc:
         runpy.run_module("cubby_library", run_name="__main__")

@@ -15,14 +15,22 @@ from cubby_library.auth.session import (
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.rest.common import client_ip, read_json_object
 from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
+from cubby_library.interfaces.server_runtime import mode_for_host
 from cubby_library.validation.common import field_error, raise_invalid
 
 APP_TITLE = "Cubby"
 
 
-def config_payload(*, is_host: bool) -> dict[str, object]:
+def config_payload(*, is_host: bool, mode: str = "local") -> dict[str, object]:
     """公开配置只返回基础信息，不泄漏真实路径、密钥或令牌；is_host 按所带凭证判定。"""
-    return {"name": APP_NAME, "title": APP_TITLE, "version": __version__, "is_host": is_host}
+    return {"name": APP_NAME, "title": APP_TITLE, "version": __version__, "is_host": is_host, "mode": mode}
+
+
+def _request_mode(request: Request) -> str:
+    state = get_rest_state(request)
+    if state.mode_controller is not None:
+        return state.mode_controller.current_mode()
+    return mode_for_host(state.context.config.server.host)
 
 
 async def config_info(request: Request) -> JSONResponse:
@@ -31,11 +39,11 @@ async def config_info(request: Request) -> JSONResponse:
         is_host = current_principal(request).is_host
     except CubbyError:
         is_host = False
-    return JSONResponse(config_payload(is_host=is_host))
+    return JSONResponse(config_payload(is_host=is_host, mode=_request_mode(request)))
 
 
 def _unauthorized_login() -> CubbyError:
-    return CubbyError("UNAUTHORIZED", "令牌无效或已停用", hint="检查令牌是否正确或联系主机主人")
+    return CubbyError("UNAUTHORIZED", "令牌无效或已停用", hint="检查令牌是否正确或联系管理员")
 
 
 async def login(request: Request) -> JSONResponse:

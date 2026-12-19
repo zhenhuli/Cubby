@@ -65,7 +65,7 @@ def require_write(principal: Principal) -> None:
         raise CubbyError(
             "FORBIDDEN",
             "只读令牌不能执行写操作",
-            hint="使用读写令牌或由主机主人操作",
+            hint="使用读写令牌或由管理员操作",
             details={"reason": "read_only"},
         )
 
@@ -75,8 +75,8 @@ def require_host(principal: Principal) -> None:
     if not principal.is_host:
         raise CubbyError(
             "FORBIDDEN",
-            "仅主机主人可执行此操作",
-            hint="使用本机桌面窗口，或携带本机主人令牌访问",
+            "仅管理员可执行此操作",
+            hint="使用本机桌面窗口，或携带本机内置令牌访问",
             details={"reason": "host_only"},
         )
 
@@ -96,6 +96,6 @@ def require_asset_owner(principal: Principal, owner: str) -> None:
     raise CubbyError(
         "FORBIDDEN",
         "只能修改自己创建的资产",
-        hint="使用创建该资产的读写令牌或由主机主人操作",
+        hint="使用创建该资产的读写令牌或由管理员操作",
         details={"reason": "not_owner"},
     )

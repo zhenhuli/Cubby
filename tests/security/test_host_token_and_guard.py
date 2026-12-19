@@ -216,9 +216,10 @@ def test_host_token_page_and_launch_injection(tmp_path: Path) -> None:
         html = main.get("/")
         assert html.status_code == 200
         body = html.text
-        assert "本机主人" in body and "复制 MCP 配置" in body
+        assert "本机内置令牌" in body and "复制 MCP 配置" in body
         assert "host-token" in body and "replaceState" in body
-        assert "确认重置本机主人令牌" in body
+        assert "确认重置本机内置令牌" in body
+        assert "本机主人" not in body
         url = cli.host_login_url(cli._browser_url("127.0.0.1", 8765), ctx.token_service.ensure_host_token().secret)
         assert url.startswith("http://127.0.0.1:8765/#host-token=cb_")
         assert ctx.token_service.ensure_host_token().secret not in url.split("#", 1)[0]

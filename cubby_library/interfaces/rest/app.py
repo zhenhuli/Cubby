@@ -39,6 +39,7 @@ from cubby_library.interfaces.rest.governance_routes import (
 )
 from cubby_library.interfaces.rest.guard import RequestGuardMiddleware, allowed_hostnames_for
 from cubby_library.interfaces.rest.media_routes import media_endpoint
+from cubby_library.interfaces.rest.server_routes import server_mode_endpoint, switch_server_mode_endpoint
 from cubby_library.interfaces.rest.token_routes import (
     create_token_endpoint,
     delete_token_endpoint,
@@ -47,6 +48,7 @@ from cubby_library.interfaces.rest.token_routes import (
     token_mcp_config_endpoint,
     update_token_endpoint,
 )
+from cubby_library.interfaces.server_runtime import ServerModeController
 from cubby_library.runtime import resolve_home
 
 _INDEX_HTML = Path(__file__).resolve().parents[2] / "static" / "index.html"
@@ -111,6 +113,8 @@ def _routes() -> list[Route]:
         Route("/api/login", login, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session_info, methods=["GET"]),
+        Route("/api/server/mode", server_mode_endpoint, methods=["GET"]),
+        Route("/api/server/mode", switch_server_mode_endpoint, methods=["POST"]),
         Route("/mcp", mcp_endpoint, methods=["POST"]),
         Route("/api/tokens", list_tokens_endpoint, methods=["GET"]),
         Route("/api/tokens", create_token_endpoint, methods=["POST"]),
@@ -142,6 +146,7 @@ def create_app(
     context: AppContext | None = None,
     clock: Callable[[], float] | None = None,
     rate_limiter: LoginRateLimiter | None = None,
+    mode_controller: ServerModeController | None = None,
 ) -> Starlette:
     """创建主服务应用；可传入共享 context（CLI 与文件通道复用同一运行根）。"""
     ctx = context if context is not None else build_context(home if home is not None else resolve_home(), config)
@@ -149,6 +154,7 @@ def create_app(
         context=ctx,
         clock=clock if clock is not None else time.time,
         rate_limiter=rate_limiter if rate_limiter is not None else LoginRateLimiter(),
+        mode_controller=mode_controller,
     )
     app = Starlette(routes=_routes())
     app.state.cubby = state
