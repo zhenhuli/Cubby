@@ -203,6 +203,12 @@ def test_print_startup_variants(capsys: pytest.CaptureFixture[str]) -> None:
     cli._print_startup("0.0.0.0", 8765, 8766)
     out = capsys.readouterr().out
     assert "127.0.0.1" in out and "局域网" in out
+    cli._print_startup("0.0.0.0", 8765, 8766, public_host="https://cubby.example.com")
+    out = capsys.readouterr().out
+    assert "公开访问：https://cubby.example.com/" in out and "http://https" not in out
+    cli._print_startup("::1", 8765, 8766)
+    out = capsys.readouterr().out
+    assert "主服务：http://[::1]:8765/" in out and "文件通道：http://[::1]:8766" in out
 
 
 def test_serve_entry_flow(monkeypatch, tmp_path: Path) -> None:

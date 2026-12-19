@@ -46,7 +46,7 @@
 | `batch_id` | 可选，默认空串 | 同批入库分组标识，≤64 字。 |
 | `file_hash` | 可选预检 | 客户端计算的 SHA-256；库端复算不一致返回 `INVALID_ARGUMENT`（`details.reason="hash_mismatch"`）。 |
 | `source_filename` | 可选 | 原始文件名（去路径清洗后写入输出 `technical.source_filename`，建议保存名使用）。 |
-| `owner` | 系统写入 | 取认证令牌名称，本机回环主人模式为 `本机`；**不要手工传入**。 |
+| `owner` | 系统写入 | 取认证令牌名称；持内置「本机」主人令牌时为 `本机`；**不要手工传入**。 |
 | `status` / `revision` | 系统维护 | 初始 `active` / `1`；通过 `archive_asset`、`restore_asset`、`update_asset`（`if_revision`）变更。 |
 
 ## 4. `description` 两层写法与填写目标

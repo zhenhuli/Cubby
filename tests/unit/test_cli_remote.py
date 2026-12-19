@@ -190,3 +190,22 @@ def test_put_file_rejects_missing_file(tmp_path: Path) -> None:
     with pytest.raises(CubbyError) as excinfo:
         cli_remote._put_file("http://127.0.0.1:9/upload/tok", tmp_path / "missing.bin", "application/octet-stream")
     assert excinfo.value.code == "INVALID_ARGUMENT"
+
+
+def test_explicit_server_without_scheme_is_normalized(tmp_path: Path) -> None:
+    args = SimpleNamespace(server="192.168.1.50:8765", token="cb_explicit", home=str(tmp_path))
+    assert cli_remote._resolve_server(args) == ("http://192.168.1.50:8765", "cb_explicit")
+    assert cli_remote.McpClient("localhost:9999").url == "http://localhost:9999/mcp"
+    assert cli_remote.McpClient("https://cubby.example.com/").url == "https://cubby.example.com/mcp"
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "ftp://cubby.example", "http://[bad", "http://host:99999", "http://"])
+def test_invalid_server_url_raises_cubby_error(bad: str) -> None:
+    args = SimpleNamespace(server=bad, token=None, home=None)
+    if bad.strip():
+        with pytest.raises(CubbyError) as excinfo:
+            cli_remote._resolve_server(args)
+        assert excinfo.value.code == "INVALID_ARGUMENT"
+    with pytest.raises(CubbyError) as excinfo:
+        cli_remote.McpClient(bad)
+    assert excinfo.value.code == "INVALID_ARGUMENT"

@@ -267,7 +267,7 @@ class GovernanceService:
     def _vocabulary_status(self) -> tuple[bool, str]:
         if not vocabulary_path(self.home).is_file():
             return False, (
-                "未配置词表（仅提示）：可由主机主人通过本机回环 MCP update_vocabulary、"
+                "未配置词表（仅提示）：可由主机主人持内置「本机」主人令牌通过 MCP update_vocabulary、"
                 "Web UI 词表页或 PUT /api/vocabulary 配置"
             )
         try:

@@ -1,8 +1,8 @@
 # 词表维护指南（vocabulary）
 
-> 摘要：主机主人通过本机回环 MCP 维护词表：get_contract(section="vocabulary") 读取当前词表 → 修改 → update_vocabulary 整体写回，版本自动递增并写审计。
+> 摘要：主机主人持内置「本机」主人令牌，通过 MCP 维护词表：get_contract(section="vocabulary") 读取当前词表 → 修改 → update_vocabulary 整体写回，版本自动递增并写审计。
 
-词表是 Agent 打标与自查的参考，不是入库硬规则：不拦截词表外标签、不自动改写标签或折叠别名、不拦截 `forbidden`（见 02 §6）。词表内容由主机主人交给 Agent 维护，不靠人手填；只有主机主人（本机回环 `127.0.0.1` / `::1`）可以修改，局域网只读/读写令牌调用 `update_vocabulary` 均返回 `FORBIDDEN`（`details.reason="host_only"`）。
+词表是 Agent 打标与自查的参考，不是入库硬规则：不拦截词表外标签、不自动改写标签或折叠别名、不拦截 `forbidden`（见 02 §6）。词表内容由主机主人交给 Agent 维护，不靠人手填；只有持有内置「本机」主人令牌的调用方可以修改（令牌页「本机主人」卡片可复制带 Bearer 令牌的 MCP 配置），其他只读/读写令牌（含局域网令牌）调用 `update_vocabulary` 均返回 `FORBIDDEN`（`details.reason="host_only"`）。
 
 ## 1. 读取当前词表
 
@@ -56,6 +56,6 @@
 ## 5. 错误处理
 
 - `INVALID_ARGUMENT`：按 `details.errors[]` 逐条修正（每条含 `field`/`code`/`message`/`hint`，如 `groups.tags`/`duplicate`、`aliases`/`invalid`、`required`、`unknown_field`）；`details.guide="vocabulary"` 与 `details.contract_hint` 指向本指南。
-- `FORBIDDEN`：`details.reason="host_only"`，表示调用方不是本机回环主人；请改由主机本机回环 MCP 调用，局域网令牌不能修改词表。
+- `FORBIDDEN`：`details.reason="host_only"`，表示调用方使用的不是内置「本机」主人令牌；请让主机主人从令牌页「本机主人」卡片复制 MCP 配置后调用，普通只读/读写令牌不能修改词表。
 - `STORAGE_ERROR`：写入 `config/vocabulary.json` 失败（目录权限或磁盘问题），提示主人检查 `config/` 目录。
 - `CONFIG_ERROR`：现有 `config/vocabulary.json` 损坏或无法读取，先提示主人修复或删除该文件后重试。

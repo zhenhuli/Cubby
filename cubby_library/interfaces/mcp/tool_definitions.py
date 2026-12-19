@@ -76,7 +76,7 @@ def _get_contract_tool() -> dict[str, Any]:
                 "names": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "按名称限定 guides（ingest/search/inspect）或 schemas 文件名",
+                    "description": "按名称限定 guides（ingest/search/inspect/vocabulary）或 schemas 文件名",
                 },
             },
             "additionalProperties": False,
@@ -96,13 +96,13 @@ def _library_health_tool() -> dict[str, Any]:
 def _update_vocabulary_tool() -> dict[str, Any]:
     return _tool(
         "update_vocabulary",
-        "【权限：仅主机主人（本机回环）】整体写回词表（入参出参与 vocabulary.json 一致）：先用 "
+        "【权限：仅主机主人（持内置「本机」主人令牌）】整体写回词表（入参出参与 vocabulary.json 一致）：先用 "
         "get_contract(section=vocabulary) 读取当前词表与版本，在其基础上修改后完整提交 version/groups/aliases/forbidden"
         "（整体替换，未提交的条目会被移除）。规则：groups 最多 100 组，name 1–60 字、tags 最多 200 个且每个 1–40 字，"
         "同一标签只能属于一个分组；aliases 最多 500 条、键值 1–40 字且别名不得指向另一个别名；forbidden 最多 500 个、"
         "每个 1–40 字。写入成功返回保存后的完整词表，version 自动递增为当前版本+1 并写审计 vocabulary.update；"
-        "字段错误返回 INVALID_ARGUMENT 与 details.errors（guide=vocabulary）；局域网令牌调用返回 FORBIDDEN"
-        "（details.reason=host_only）。",
+        "字段错误返回 INVALID_ARGUMENT 与 details.errors（guide=vocabulary）；"
+        "未持内置「本机」主人令牌的调用返回 FORBIDDEN（details.reason=host_only）。",
         _contract_schema("vocabulary.json"),
     )
 
@@ -260,9 +260,11 @@ def _restore_asset_tool() -> dict[str, Any]:
 def _delete_asset_tool() -> dict[str, Any]:
     return _tool(
         "delete_asset",
-        "【权限：仅主机主人（本机回环）】彻底删除已归档资产：必须提交 confirm_asset_id=asset_id 二次确认，"
+        "【权限：仅主机主人（持内置「本机」主人令牌）】彻底删除已归档资产："
+        "必须提交 confirm_asset_id=asset_id 二次确认，"
         "事务删除记录、标签、向量、FTS，提交后清理未被其他资产引用的对象文件（删除失败不阻断并返回 warnings），"
-        "不可恢复；未归档返回 INVALID_ARGUMENT；局域网令牌调用返回 FORBIDDEN（details.reason=host_only）。",
+        "不可恢复；未归档返回 INVALID_ARGUMENT；"
+        "未持内置「本机」主人令牌的调用返回 FORBIDDEN（details.reason=host_only）。",
         _asset_id_schema(
             {
                 "confirm_asset_id": {

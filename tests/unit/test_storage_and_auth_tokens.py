@@ -105,6 +105,40 @@ def test_storage_token_crud(tmp_path: Path) -> None:
         conn.close()
 
 
+def test_list_tokens_puts_host_token_first_when_created_in_same_second(tmp_path: Path) -> None:
+    db_path = tmp_path / "library.db"
+    migrate(db_path)
+    conn = connect(db_path)
+    try:
+        stamp = "2026-12-19T00:00:00Z"
+        normal = TokenRecord(
+            token_id="tok_000000000000",
+            name="甲",
+            secret="cb_" + "a" * 43,
+            permission="write",
+            enabled=True,
+            created_at=stamp,
+            updated_at=stamp,
+            last_used_at=None,
+        )
+        host = TokenRecord(
+            token_id="tok_ffffffffffff",
+            name="本机",
+            secret="cb_" + "h" * 43,
+            permission="write",
+            enabled=True,
+            created_at=stamp,
+            updated_at=stamp,
+            last_used_at=None,
+            is_host=True,
+        )
+        insert_token(conn, normal)
+        insert_token(conn, host)
+        assert [item.token_id for item in list_tokens(conn)] == [host.token_id, normal.token_id]
+    finally:
+        conn.close()
+
+
 def test_storage_token_error_mapping(tmp_path: Path) -> None:
     class BrokenConn:
         def execute(self, *args: object, **kwargs: object) -> object:

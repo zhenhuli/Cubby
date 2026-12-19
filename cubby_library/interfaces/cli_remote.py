@@ -59,7 +59,7 @@ class McpClient:
     """最小 MCP streamable-http JSON-RPC 客户端（仅标准库）。"""
 
     def __init__(self, server: str, token: str | None = None, timeout: float = 120.0) -> None:
-        self.server = server.rstrip("/")
+        self.server = _normalize_server_url(server).rstrip("/")
         self.url = self.server if self.server.endswith("/mcp") else f"{self.server}/mcp"
         self.token = token
         self.timeout = timeout
@@ -162,11 +162,27 @@ def _local_host_token(home: Path) -> str | None:
     return record.secret if record is not None else None
 
 
+def _normalize_server_url(server: str) -> str:
+    text = str(server).strip()
+    if not text:
+        raise CubbyError("INVALID_ARGUMENT", "服务地址不能为空", hint="形如 http://192.168.1.50:8765")
+    if "://" not in text:
+        text = f"http://{text}"
+    try:
+        parts = urlsplit(text)
+        _ = parts.port
+    except ValueError as exc:
+        raise CubbyError("INVALID_ARGUMENT", "服务地址无效", hint="形如 http://192.168.1.50:8765") from exc
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise CubbyError("INVALID_ARGUMENT", "服务地址无效", hint="形如 http://192.168.1.50:8765")
+    return text
+
+
 def _resolve_server(args: Any) -> tuple[str, str | None]:
     explicit = getattr(args, "server", None)
     token = getattr(args, "token", None)
     if explicit:
-        return str(explicit), token
+        return _normalize_server_url(str(explicit)), token
     home = resolve_home(getattr(args, "home", None))
     try:
         config = load_config(home)

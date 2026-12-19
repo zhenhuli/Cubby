@@ -13,7 +13,7 @@
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "file_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "open_browser": { "type": "boolean" },
-        "public_host": { "type": ["string", "null"], "minLength": 1, "maxLength": 255 }
+        "public_host": { "type": ["string", "null"], "minLength": 1, "maxLength": 255, "description": "对外主机名或 URL（host[:port] 或 http(s)://host[:port]），用于 Host 白名单与文件通道 URL" }
       },
       "additionalProperties": false
     },

@@ -25,11 +25,11 @@ INSTRUCTIONS = "\n".join(
         "命中归档资产返回 notes 含 duplicate_archived 时不自动恢复，需主人 restore_asset 后再 update_asset，"
         "或由主人彻底删除。",
         "6. 权限：只读令牌可检索/查看/下载/取契约/健康度；读写令牌另可申请上传、创建资产，"
-        "并只能修改/归档/恢复 owner 为自身令牌名的资产；彻底删除仅主机主人本机回环可执行。",
+        "并只能修改/归档/恢复 owner 为自身令牌名的资产；彻底删除仅持内置「本机」主人令牌可执行。",
         "7. 下载先 get_download_url（variant=original|preview|proxy）再 GET download_url；"
         "search_assets 空查询 + 过滤/分页即资产列表，非空查询走标签/全文/文本语义/视觉语义四路融合排序；"
         "notes 出现 vector: unavailable 或 visual: unavailable 表示模型缺失降级，可提示主人运行 cubby models pull。",
-        "8. 词表维护仅主机主人本机回环可做：先 get_contract(section=vocabulary) 读取当前词表，修改后调用 "
+        "8. 词表维护仅持内置「本机」主人令牌可做：先 get_contract(section=vocabulary) 读取当前词表，修改后调用 "
         "update_vocabulary 完整提交 version/groups/aliases/forbidden（整体替换，未提交条目会被移除），"
         "版本自动递增并写审计 vocabulary.update；规则与流程见 vocabulary 指南。",
     ]

@@ -48,4 +48,4 @@
 
 - `INVALID_ARGUMENT`：过滤值或分页超出 Schema 约束，按 `details.errors[]` 修正；
 - `NOT_FOUND`：资产 ID 或该变体对象不存在；
-- `UNAUTHORIZED` / `FORBIDDEN`：令牌缺失、失效或权限不足（局域网需 `Authorization: Bearer` 令牌，Web 会话需登录 Cookie）。
+- `UNAUTHORIZED` / `FORBIDDEN`：令牌缺失、失效或权限不足（`/mcp` 一律需 `Authorization: Bearer <令牌>`；Web 会话需先登录换取 Cookie，同时带 Bearer 时以 Bearer 为准）。

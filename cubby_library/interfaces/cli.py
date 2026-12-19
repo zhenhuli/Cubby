@@ -198,6 +198,11 @@ def _maybe_open_browser(effective: Config, host_secret: str) -> threading.Timer 
     return _schedule_browser(url)
 
 
+def _public_url(public_host: str) -> str:
+    text = public_host.strip().rstrip("/")
+    return f"{text}/" if "://" in text else f"http://{text}/"
+
+
 def _print_startup(host: str, port: int, file_port: int, public_host: str | None = None) -> None:
     url = _browser_url(host, port)
     if host in {"0.0.0.0", "::"}:
@@ -206,14 +211,15 @@ def _print_startup(host: str, port: int, file_port: int, public_host: str | None
         for ip in addresses:
             print(f"局域网访问：http://{ip}:{port}/", flush=True)
         if public_host:
-            print(f"公开访问：http://{public_host.strip().rstrip('/')}/", flush=True)
+            print(f"公开访问：{_public_url(public_host)}", flush=True)
         if not addresses and not public_host:
             print("局域网访问：请使用本机局域网 IP 访问", flush=True)
         print(f"文件通道：本机 http://127.0.0.1:{file_port}（健康检查 /health）", flush=True)
         print(f"MCP 端点：{url}mcp", flush=True)
         return
+    display_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     print(f"主服务：{url}（Web UI / REST / MCP）", flush=True)
-    print(f"文件通道：http://{host}:{file_port}（健康检查 /health）", flush=True)
+    print(f"文件通道：http://{display_host}:{file_port}（健康检查 /health）", flush=True)
     print(f"MCP 端点：{url}mcp", flush=True)
 
 

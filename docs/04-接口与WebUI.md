@@ -13,7 +13,7 @@
 | 8766（`server.file_port`，开发环境默认 8866） | 文件通道 + 健康检查 | `PUT /upload/<token>`、`GET /download/<token>`、`GET /health` |
 
 - 两个端口监听地址与主服务配置一致（本机模式 `127.0.0.1`，局域网模式 `0.0.0.0`）。
-- 返回给调用方的文件通道 URL 主机：默认取请求中校验过的 `Host` 头；配置 `server.public_host` 存在时以配置为准（NAT/反向代理场景）。
+- 返回给调用方的文件通道 URL 主机：默认取请求中校验过的 `Host` 头；配置 `server.public_host` 存在时以配置为准（NAT/反向代理场景）。`public_host` 格式须为 `host[:port]` 或 `http(s)://host[:port]`（可带路径，不含用户名密码、查询串与片段），非法值在加载配置时返回 `CONFIG_ERROR`（`server.public_host` / `invalid`）。
 
 ### 1.1 文件通道（8766）
 

@@ -162,6 +162,45 @@ def test_load_config_schema_errors(tmp_path: Path, data: dict[str, object], fiel
 
 
 @pytest.mark.parametrize(
+    "public_host",
+    [
+        "192.168.1.5",
+        "cubby.example:8765",
+        "https://cubby.example.com",
+        "https://cubby.example.com:443/",
+        "[::1]:9000",
+        "::1",
+        "cubby.example/base",
+    ],
+)
+def test_load_config_valid_public_host(tmp_path: Path, public_host: str) -> None:
+    _write_config(tmp_path, {"server": {"public_host": public_host}})
+    assert load_config(tmp_path, env={}).server.public_host == public_host
+
+
+@pytest.mark.parametrize(
+    "public_host",
+    [
+        "http://[bad",
+        "https://",
+        "http://bad host",
+        "http://user:pw@host",
+        "cubby.example:",
+        "cubby.example:0",
+        "cubby.example:70000",
+        "ftp://cubby.example",
+        "http://cubby.example?x=1",
+        "https://例子.测试",
+    ],
+)
+def test_load_config_invalid_public_host(tmp_path: Path, public_host: str) -> None:
+    _write_config(tmp_path, {"server": {"public_host": public_host}})
+    error = _expect_config_error(tmp_path)
+    assert error.details["errors"][0]["field"] == "server.public_host"
+    assert error.details["errors"][0]["code"] == "invalid"
+
+
+@pytest.mark.parametrize(
     ("data", "field"),
     [
         ({"server": {"port": 9000, "file_port": 9000}}, "server.file_port"),

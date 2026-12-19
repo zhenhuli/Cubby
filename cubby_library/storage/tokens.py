@@ -49,9 +49,11 @@ def _row_to_token(row: sqlite3.Row) -> TokenRecord:
 
 
 def list_tokens(conn: sqlite3.Connection) -> list[TokenRecord]:
-    """按创建时间与 token_id 升序返回全部令牌（仅本机管理页使用）。"""
+    """返回全部令牌：内置「本机」主人令牌恒排首位，其余按创建时间与 token_id 升序（仅本机管理页使用）。"""
     try:
-        rows = conn.execute(f"SELECT {_COLUMNS} FROM api_tokens ORDER BY created_at ASC, token_id ASC").fetchall()
+        rows = conn.execute(
+            f"SELECT {_COLUMNS} FROM api_tokens ORDER BY is_host DESC, created_at ASC, token_id ASC"
+        ).fetchall()
     except sqlite3.Error as exc:
         raise _storage_error("读取令牌列表失败") from exc
     return [_row_to_token(row) for row in rows]

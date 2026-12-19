@@ -1,4 +1,4 @@
-"""认证主体、回环地址工具与权限矩阵（docs/03 §6、docs/06 §3）。"""
+"""认证主体、回环地址判定与权限矩阵（docs/03 §6、docs/06 §3）。"""
 
 from __future__ import annotations
 

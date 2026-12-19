@@ -159,7 +159,7 @@ def _respond(request: Request, payload: object) -> Response:
 
 
 async def mcp_endpoint(request: Request) -> Response:
-    """POST /mcp：本机回环免令牌；局域网仅认 Bearer，不接受 Cookie。"""
+    """POST /mcp：只认 Bearer 令牌，不接受 Cookie。"""
     principal = current_principal(request, allow_cookie=False)
     state = get_rest_state(request)
     services: LibraryServices = state.context.services

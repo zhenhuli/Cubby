@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from cubby_library.errors import CubbyError
 from cubby_library.runtime import current_environment
@@ -174,11 +176,51 @@ def _apply_env(data: dict[str, Any], env: Mapping[str, str]) -> dict[str, Any]:
     return data
 
 
+def _public_host_is_valid(value: str) -> bool:
+    """public_host 仅允许 host[:port] 或 http(s)://host[:port]（可带路径，不含用户名/查询/片段）。"""
+    text = value.strip()
+    if not text or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return False
+    if any(ch in text for ch in "?#@\\"):
+        return False
+    rest = text.split("://", 1)[1] if "://" in text else text
+    if "://" in text and text.split("://", 1)[0].lower() not in {"http", "https"}:
+        return False
+    authority = rest.split("/", 1)[0]
+    if not authority or authority.endswith(":"):
+        return False
+    if authority.count(":") > 1 and not authority.startswith("["):
+        try:
+            ipaddress.IPv6Address(authority)
+        except ValueError:
+            return False
+        return True
+    try:
+        parsed = urlsplit(f"//{authority}")
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return False
+    if not hostname or not hostname.isascii():
+        return False
+    return port != 0
+
+
 def _semantic_errors(data: dict[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
     server = data["server"]
     if server["port"] == server["file_port"]:
         errors.append(field_error("server.file_port", "invalid", "主端口与文件端口不能相同", "分别设置不同端口"))
+    public_host = server.get("public_host")
+    if isinstance(public_host, str) and not _public_host_is_valid(public_host):
+        errors.append(
+            field_error(
+                "server.public_host",
+                "invalid",
+                "server.public_host 不是合法的主机名或 URL",
+                "使用 host[:port] 或 http(s)://host[:port]，如 192.168.1.5:8765 或 https://cubby.example.com",
+            )
+        )
     validation = data["validation"]
     for low, high, name in (
         ("caption_min", "caption_max", "caption"),

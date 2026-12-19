@@ -548,3 +548,17 @@
   5. 本次不新增截图文件：README 不放图片（不放占位），待有真实界面截图后再按 `docs/assets/` 补充并改为绝对地址以免 PyPI 渲染失效。
 - 原因：原 README 是内部交付手册口吻（阶段状态、双环境安装矩阵、环境变量优先级、决策编号前置），开源访客难以在首屏理解定位与上手路径；仓库缺少 LICENSE 时默认保留所有权利，他人无法合法使用、修改或分发。
 - 影响：`README.md`、`README.en.md`、`LICENSE`、`docs/install.md`、`docs/01-AI开发治理.md`、`docs/08-重构计划与文档规范.md`、`docs/decisions.md`、`pyproject.toml`、`MANIFEST.in`；不改代码、接口与依赖。
+
+## D-066 第四轮审查（测试未覆盖路径）：D-064 契约真源补同步、public_host 校验与 CLI/Web UI 边界修复
+- 日期：2026-12-19
+- 决策：
+  1. 补齐 D-064 漏改的契约与自描述：`contracts/guides/` 的 `ingest`/`search`/`inspect`/`vocabulary`、MCP `initialize` instructions、`update_vocabulary`/`delete_asset` 工具描述、健康度词表提示与鉴权层 docstring 统一改为“所有访问需有效凭证，主人权限绑定内置「本机」主人令牌，而非回环地址”；`get_contract` 的 guides 名称补齐 `vocabulary`。
+  2. 纠正 `docs/03 §6.5` 与实现/测试的冲突：令牌停用、删除或重置后旧会话立即 401；降权或改名后会话仍有效，但自当次请求起按库内新权限与新名称判定（与 D-064 及 `test_cookie_session_and_immediate_status_changes` 一致）。
+  3. `config` 语义校验新增 `server.public_host` 合法性检查（`host[:port]` 或 `http(s)://host[:port]`，可带路径；拒绝非法 scheme、空主机、非法端口、空白/控制字符、用户名密码、查询串/片段与非 ASCII 主机名），非法值在加载配置时报 `CONFIG_ERROR`（`server.public_host`/`invalid`），不再等到生成文件 URL 时才抛 `ValueError` 或产出坏 URL；`cubby serve` 启动输出对带 scheme 的 `public_host` 不再重复拼 `http://`，IPv6 主机地址打印加方括号。
+  4. CLI 显式 `--server` 缺 scheme 时自动补 `http://`；空值、非 http(s) scheme、非法端口或非法 IPv6 统一抛 `INVALID_ARGUMENT`（不再泄漏 `ValueError` traceback）。
+  5. 修复令牌列表顺序竞态：`created_at` 为秒精度，内置「本机」主人令牌与紧随其后创建的普通令牌同秒创建时，`ORDER BY created_at, token_id` 会按随机 `token_id` 排序导致主人令牌不一定在首位（本次全量测试即复现 `test_host_token_management_flow` 失败）；改为 `ORDER BY is_host DESC, created_at ASC, token_id ASC`，内置主人令牌恒排首位。
+  6. Web UI 修复两处未覆盖边界：素材列表与详情异步请求带序号，丢弃过期响应；编辑表单字段错误改用 `dataset.errorFor` 精确匹配，避免属性键含引号时构造 CSS 选择器抛 `DOMException`。
+  7. 回归测试：`test_config.py` 覆盖合法/非法 `public_host`；`test_cli.py` 覆盖 `https://` 与 IPv6 启动输出；`test_cli_remote.py` 覆盖 scheme 补全与非法地址；`test_mcp_contract.py` 守卫指南/instructions/工具描述不再出现旧回环免令牌表述；`test_web_ui_stage5.py` 增加静态断言；`test_storage_and_auth_tokens.py` 覆盖同秒创建时主人令牌恒排首位，`test_rest_auth.py::test_host_token_management_flow` 稳定校验列表首位。
+- 原因：第四轮审查聚焦测试未覆盖路径，发现 D-064 后“契约真源”（`get_contract` 指南、MCP instructions、工具描述）仍写旧的回环免令牌模型；`public_host` 仅靠类型校验即可通过加载，但会在文件 URL 生成处抛 500 或生成 `http://https:` 等坏地址；`--server host:port` 触发未捕获 `ValueError`；令牌列表在秒级时间戳并列时顺序随机；Web UI 在快速切换素材/筛选时可能被旧响应覆盖，且属性键含单引号时逐字段错误展示会抛异常。
+- 遗留观察（本次不改，待确认）：`retention.audit_days` 未被执行（`usage_days` 仅作用于用量统计窗口），审计日志与用量表不会自动清理；`create_asset` 校验失败或中断上传留下的对象没有孤儿回收；登录限流在并发请求下可短暂超过每 60 秒 5 次；`server.host` 配置为具体局域网 IP 时本机 CLI 仍固定连 `127.0.0.1`。
+- 影响：`contracts/guides/*`、`contracts/schema/config.json`、`cubby_library/config.py`、`interfaces/cli.py`、`cli_remote.py`、`interfaces/mcp/{descriptions,server,tool_definitions}.py`、`services/governance.py`、`storage/tokens.py`、`auth/{__init__,principal}.py`、`static/index.html`、`docs/03`、`docs/04`、测试；无接口路径、数据库结构或依赖变更。

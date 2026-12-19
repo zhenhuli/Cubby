@@ -59,6 +59,10 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         ]
         for text in required_texts:
             assert text in html, text
+        # 详情/列表异步请求带序号防旧响应覆盖；字段错误定位不拼接 CSS 选择器
+        assert "state.librarySeq" in html and "state.detailSeq" in html
+        assert "node.dataset.errorFor === String(item.field)" in html
+        assert "[data-error-for='\" + String(item.field)" not in html
 
 
 def test_session_endpoint_host_lan_login_and_logout(tmp_path: Path) -> None:

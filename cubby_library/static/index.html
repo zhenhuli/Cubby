@@ -736,6 +736,8 @@ const state = {
   filters: defaultFilters(),
   moreFiltersOpen: false,
   libraryTags: [],
+  librarySeq: 0,
+  detailSeq: 0,
   result: null,
   detail: null,
   editOpen: false,
@@ -860,6 +862,8 @@ async function api(method, path, body) {
 
 function showLogin() {
   state.session = null;
+  state.librarySeq += 1;
+  state.detailSeq += 1;
   setHidden(byId("shell"), true);
   setHidden(byId("login-view"), false);
   const input = byId("login-token");
@@ -1134,10 +1138,14 @@ async function loadLibrary() {
   if (f.sort) { params.set("sort", f.sort); }
   params.set("limit", String(f.limit));
   params.set("offset", String(f.offset));
+  const seq = ++state.librarySeq;
   try {
-    state.result = await api("GET", "/api/assets?" + params.toString());
+    const data = await api("GET", "/api/assets?" + params.toString());
+    if (seq !== state.librarySeq || state.page !== "library") { return; }
+    state.result = data;
     renderLibrary();
   } catch (err) {
+    if (seq !== state.librarySeq) { return; }
     fillErrorBox(errorBox, err);
   }
 }
@@ -1300,16 +1308,20 @@ function canEditAsset(asset) {
 }
 async function openDetail(assetId) {
   activatePage("detail");
+  const seq = ++state.detailSeq;
   const content = byId("detail-content");
   clearNode(content);
   clearNode(byId("detail-actions"));
   content.appendChild(el("div", { class: "info-card muted", text: "加载中..." }));
   try {
-    state.detail = await api("GET", "/api/assets/" + encodeURIComponent(assetId));
+    const asset = await api("GET", "/api/assets/" + encodeURIComponent(assetId));
+    if (seq !== state.detailSeq || state.page !== "detail") { return; }
+    state.detail = asset;
     state.editOpen = false;
     state.detailVariant = "original";
     renderDetail();
   } catch (err) {
+    if (seq !== state.detailSeq || state.page !== "detail") { return; }
     clearNode(content);
     content.appendChild(el("div", { class: "error-box", text: errorText(err) }));
   }
@@ -1398,7 +1410,7 @@ function buildEditForm(asset) {
       errorBox.textContent = errorText(err);
       setHidden(errorBox, false);
       for (const item of ((err.details && err.details.errors) || [])) {
-        const target = form.querySelector("[data-error-for='" + String(item.field) + "']");
+        const target = Array.from(form.querySelectorAll("[data-error-for]")).find((node) => node.dataset.errorFor === String(item.field));
         if (target) { target.textContent = (item.message || "") + (item.hint ? "（" + item.hint + "）" : ""); }
       }
     } finally { saveBtn.disabled = false; }

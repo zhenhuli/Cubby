@@ -263,6 +263,24 @@ def test_get_contract_sections_and_versions(tmp_path: Path) -> None:
         assert json.dumps(full, ensure_ascii=False)
 
 
+def test_shipped_auth_guidance_matches_host_token_model() -> None:
+    from cubby_library.interfaces.mcp.tool_definitions import tool_definitions
+
+    root = Path(__file__).resolve().parents[2]
+    guides = "\n".join(
+        (root / "contracts" / "guides" / name).read_text(encoding="utf-8")
+        for name in ("ingest.md", "search.md", "inspect.md", "vocabulary.md")
+    )
+    tools_text = "\n".join(str(tool["description"]) + str(tool["inputSchema"]) for tool in tool_definitions())
+    combined = "\n".join([guides, INSTRUCTIONS, tools_text])
+    for stale in ("本机回环", "回环免令牌", "免令牌", "自动主人权限", "回环主人"):
+        assert stale not in combined, stale
+    assert "内置「本机」主人令牌" in INSTRUCTIONS
+    assert "内置「本机」主人令牌" in tools_text
+    assert "内置「本机」主人令牌" in guides
+    assert "ingest/search/inspect/vocabulary" in tools_text
+
+
 def test_guide_schema_examples_validate() -> None:
     import re
     from pathlib import Path as _Path
