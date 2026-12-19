@@ -537,3 +537,14 @@
   7. 测试与文档：更新既有鉴权/CLI/桌面/旅程测试以适配新模型；新增 `tests/security/test_host_token_and_guard.py` 覆盖回环匿名与伪造代理头 401、内置令牌保护、Cookie 指纹与重置失效、Host 白名单、跨站写请求拦截、启动注入与 CLI 自动带令牌；docs/02/03/04/06/07/08 同步取消“回环免令牌”表述并补充防护与令牌页规格。
 - 原因：用户担心主人机被反向代理或代理头伪造成局域网来源“被当成主人机”，以及网页 CSRF / DNS rebinding 风险；同时原设计“回环免凭证”让授权完全依赖来源 IP，且重置令牌无法让既有会话立即失效。采用不可变的内置本机主人令牌 + 启动 fragment 自动登录，在主人机日常使用几乎无感的前提下把主人身份收敛为持有随机密钥凭证。
 - 影响：`cubby_library/storage/db.py`、`storage/tokens.py`、`auth/session.py`、`auth/authenticator.py`、`auth/principal.py`、`auth/tokens.py`、`interfaces/context.py`、`interfaces/rest/guard.py`（新增）、`app.py`、`auth_routes.py`、`token_routes.py`、`deps.py`、`common.py`、`interfaces/cli.py`、`desktop.py`、`cli_remote.py`、`static/index.html`、`scripts/bench.py`、上述文档与测试。升级影响：旧版无鉴权的本机 MCP 配置访问将返回 401，需按令牌页「本机主人」卡片重新配置；旧格式 Cookie（无 `fp`）失效并需重新登录；Schema 迁移 4 只新增列、索引与内置主人令牌，既有资产/普通令牌数据保留。本记录取代此前各文档与决策中“回环 IP 即主人、免令牌”的约定。
+
+## D-065 开源 README 重构：首页结构、docs/install.md、英文简介与 MIT 许可证
+- 日期：2026-12-19
+- 决策：
+  1. `README.md` 重构为面向开源访客的中文入口：一句话定位 + 徽章、核心特性、工作方式简图、快速开始（最短主路径：pipx 安装 → `cubby home set` → `cubby models pull` → `cubby desktop` → 令牌页复制 MCP 配置）、接入 Agent（MCP 地址/鉴权/工具一览）、CLI 速查、适用规模与边界、架构与技术栈、开发与贡献、评测与性能、文档索引、许可证；保留 `01`–`08`、`decisions.md` 与 `release-notes-v0.1.0.md` 索引以满足 `verify.py` 文档检查。
+  2. 详细安装、启停、模型拉取、双环境隔离、远程 CLI、排障与评测脚本移到 `docs/install.md`（非编号用户文档，沿用 `release-notes-*.md` 先例）；README 只保留快速开始并链接到该文件。`docs/01 §5.1`、`docs/08 §1/§2.1/§4` 同步。
+  3. 新增 `README.en.md`（英文简介，顶部语言切换，详细文档指向中文 docs 与 README）；新增 `LICENSE`（MIT，Copyright (c) 2026 Cubby contributors）；`pyproject.toml` 补 `license`、`keywords`、`classifiers` 与 `[project.urls]`；`MANIFEST.in` 增加 `README.en.md` 与 `LICENSE`。
+  4. 按 D-064 修正 README 中的过期表述：取消“回环免登录 / 免令牌”，改为 `desktop` 与 `serve` 自动打开的浏览器通过 `#host-token=` fragment 自动登录主人、手动打开回环地址显示登录页、本机 MCP 使用令牌页「本机主人」卡片复制的 Bearer 配置；`docs/install.md` 同步按新模型书写。
+  5. 本次不新增截图文件：README 不放图片（不放占位），待有真实界面截图后再按 `docs/assets/` 补充并改为绝对地址以免 PyPI 渲染失效。
+- 原因：原 README 是内部交付手册口吻（阶段状态、双环境安装矩阵、环境变量优先级、决策编号前置），开源访客难以在首屏理解定位与上手路径；仓库缺少 LICENSE 时默认保留所有权利，他人无法合法使用、修改或分发。
+- 影响：`README.md`、`README.en.md`、`LICENSE`、`docs/install.md`、`docs/01-AI开发治理.md`、`docs/08-重构计划与文档规范.md`、`docs/decisions.md`、`pyproject.toml`、`MANIFEST.in`；不改代码、接口与依赖。

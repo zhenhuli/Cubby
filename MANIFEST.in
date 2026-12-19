@@ -1,4 +1,6 @@
 include README.md
+include README.en.md
+include LICENSE
 recursive-include contracts/schema *.json
 recursive-include contracts/guides *.md
 recursive-include cubby_library/static *.html
