@@ -1,0 +1,28 @@
+site_name: Cubby 文档
+site_description: 面向 Agent 的本机 / 局域网小型全能素材库
+site_url: https://zhenhuli.github.io/Cubby/
+repo_url: https://github.com/zhenhuli/Cubby
+repo_name: zhenhuli/Cubby
+docs_dir: docs
+
+theme:
+  name: material
+  language: zh
+  features:
+    - navigation.sections
+    - content.code.copy
+
+nav:
+  - 文档地图（首页）: README.md
+  - 架构概览: architecture.md
+  - 安装与运维: install.md
+  - 设计规格:
+      - 01 AI 开发治理: 01-AI开发治理.md
+      - 02 产品定位与范围: 02-产品定位与范围.md
+      - 03 资产模型与数据契约: 03-资产模型与数据契约.md
+      - 04 接口与 Web UI: 04-接口与WebUI.md
+      - 05 检索与向量: 05-检索与向量.md
+      - 06 AI 素材治理: 06-AI素材治理.md
+      - 07 工程质量与验收: 07-工程质量与验收.md
+      - 08 重构计划与文档规范: 08-重构计划与文档规范.md
+  - 决策记录: decisions.md

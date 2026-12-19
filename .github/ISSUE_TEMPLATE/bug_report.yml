@@ -1,0 +1,73 @@
+name: 问题反馈 / Bug report
+description: 报告可复现的错误或异常行为
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 Issue。**安全漏洞请勿在此公开**，请按 SECURITY.md 私下报告。
+  - type: input
+    id: version
+    attributes:
+      label: Cubby 版本
+      placeholder: 例如 v0.1.0（可在 `cubby home show`、Web UI 或 /health 查看）
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 启动方式
+      options:
+        - cubby desktop
+        - cubby serve
+        - 开发环境（dev-shell / python -m cubby_library）
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量给出最小复现步骤
+      placeholder: |
+        1. 执行 / 点击……
+        2. 看到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 如有报错请粘贴错误码与提示；粘贴日志前请移除令牌、Cookie 等敏感信息
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: cubby doctor 输出（可选）
+      description: 运行 `cubby doctor` 的完整输出（请先确认不含敏感信息）
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认事项
+      options:
+        - label: 我已搜索过已有 Issue，且内容不含令牌、Cookie、真实业务数据等敏感信息
+          required: true

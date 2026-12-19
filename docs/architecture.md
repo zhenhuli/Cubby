@@ -1,0 +1,82 @@
+# 架构概览
+
+> 给贡献者的单页架构说明。字段与接口细节在 `docs/02`–`05`；本文只回答「系统由什么组成、请求怎么流、改代码时边界在哪」。文档地图见 [README.md](README.md)。
+
+## 一句话
+
+Cubby 是运行在本机或局域网里的素材库服务：Agent 通过 MCP 工具入库和检索，CLI 复用同一套工具，浏览器通过 REST 与 Web UI 浏览和治理；库端只做严格校验、存储、向量计算与检索，不调用大模型、不做媒体处理。
+
+## 组件与端口
+
+| 组件 | 位置 | 说明 |
+| --- | --- | --- |
+| 主服务（默认 8765） | `cubby_library/interfaces/rest/app.py`、`cubby_library/interfaces/mcp/server.py` | MCP `POST /mcp`（streamable-http）、REST `/api/*`、内嵌单文件 Web UI `/` |
+| 文件通道（默认 8766） | `cubby_library/interfaces/file_channel.py` | `PUT /upload/<签名令牌>`、`GET /download/<签名令牌>`、`GET /health`；只认 HMAC 签名令牌，不认 Bearer 或 Cookie |
+| CLI | `cubby_library/interfaces/cli.py` 及 `cli_home.py`、`cli_models.py`、`cli_doctor.py`、`cli_remote.py` | `serve` / `desktop` / `home` / `models` / `doctor` / `upload` / `download`；`upload` / `download` 内部走 MCP 工具与签名文件通道，不另写业务逻辑 |
+| 桌面模式 | `cubby_library/interfaces/desktop.py` | 后台启动主服务与文件通道，用本机 Edge/Chrome 应用窗口打开 Web UI，关闭窗口即停止 |
+| 后台向量 worker | `cubby_library/embedding/worker.py` | 单线程后台任务：为入库或修改过的资产生成文本与图像向量，维护向量状态与缓存 |
+
+## 分层与模块
+
+```text
+interfaces/   MCP 工具、REST 路由、CLI、文件通道、桌面壳（协议转换与鉴权接入）
+   │
+services/     应用服务：资产、检索、治理、传输、向量状态（事务编排与业务规则）
+   │
+   ├─ storage/      SQLite（迁移、资产、FTS、向量、令牌、审计、用量）与对象存储
+   ├─ embedding/    文本拼装、ONNX 编码器、模型 manifest 与拉取、向量缓存与 worker
+   ├─ retrieval/    四路召回、RRF、重排特征（constants.py 为权重单一来源）
+   ├─ auth/         令牌、Cookie 会话与指纹、权限判定、签名文件令牌、登录限流
+   └─ validation/   字段契约校验与规范化（与接口层共用同一实现）
+```
+
+规则：只能上层调下层，禁止反向导入（`docs/01` §3、`docs/08` §1.2）；SQL 只出现在 `storage/`；Schema 与校验只有一份实现（`validation/`）。
+
+## 关键请求流
+
+### 入库（Agent 经 MCP）
+
+1. `get_contract`：从 `contracts/schema/*.json` 与 `contracts/guides/*.md` 取 Schema、指南与词表。
+2. `find_duplicate`（按 `file_hash` 查重）→ `get_upload_url`（`asset` / `preview` / `proxy`）→ 客户端 `PUT` 到 8766 签名地址 → `create_asset`。
+3. `create_asset` 在服务层校验（`validation/`）、落库（`storage/assets.py`）、写 FTS，并投递向量任务（`embedding/worker.py`）。
+4. `get_asset` 或 `search_assets` 检查 `vector_status` 与可检索性。
+
+### 检索（`search_assets` / `GET /api/assets`）
+
+- 硬过滤（`status`、`media_type`、`category`、标签、时长、归属等）先在 SQL 中限定候选集；
+- 四路召回：标签、FTS5 全文（trigram，短词降级 `LIKE`）、文本语义（`bge-small-zh-v1.5`）、图像语义（Chinese-CLIP，以文搜图 / 视频封面）；
+- `retrieval/rrf.py` 融合 → `retrieval/features.py` 加权重排 → 每条结果带 `match_reason`，降级写入 `notes`；空查询直接按过滤条件列表分页。
+- 细节与权重见 [05-检索与向量.md](05-检索与向量.md)。
+
+### 鉴权（当前模型）
+
+- 不按来源 IP 免令牌：主人身份 = 持有内置「本机」主人令牌（首次初始化自动创建，不可改名、停用、降权或删除）。
+- `/mcp` 只认 `Authorization: Bearer <令牌>`；`/api/*` 接受 Bearer 或 HttpOnly 会话 Cookie `cubby_session`（载荷含与令牌 secret 绑定的指纹 `fp`，令牌停用或重置后旧 Cookie 与旧 Bearer 立即失效）。
+- 写请求有同源校验；Host 白名单只允许 IP 字面量、`localhost` 与 `server.public_host`；主服务与文件通道均不信任代理头。
+- 权限：只读令牌可检索、查看、下载；读写令牌可上传、创建、修改 / 归档 / 恢复自己（`owner` 为令牌名）的资产；词表、令牌管理、审计、用量、向量重算、彻底删除仅主人可用。
+- 完整规则见 [04-接口与WebUI.md](04-接口与WebUI.md) 第 4 节与 [03-资产模型与数据契约.md](03-资产模型与数据契约.md) 第 6 节。
+
+### 存储与数据目录
+
+`cubby home set <目录>` 指定数据目录（无默认值）：`data/library.db`（SQLite WAL）、`data/objects/{images,videos,audios,previews,proxies}/...`、`data/backups/`、`config/cubby.json`、`config/vocabulary.json`、`config/session-secret.txt`、`logs/`、`models/<模型名>/`。表结构见 [03-资产模型与数据契约.md](03-资产模型与数据契约.md) 第 4 节。
+
+## 关键设计取舍
+
+| 取舍 | 结论 | 详见 |
+| --- | --- | --- |
+| 库端职责 | 只做校验 + 存储 + 向量 + 检索；不调用大模型、不做媒体处理（不转码、不抽帧、不生成缩略图 / 代理） | 02 §2、02 §5 |
+| 入库信息不完整 | 直接拒绝并逐字段说明如何修正，避免「存进去却搜不到」 | 02 §2、03 §7 |
+| 查重 | 强制去重：`file_hash` 全局唯一，重复入库返回既有资产 | 03 §7.1 |
+| 模型 | 不随仓库与发布包分发；`cubby models pull` 按源重试拉取或 `--from` 复制；缺失自动降级 | 05 §4 |
+| 词表 | 给 Agent 的业务参考与自查清单，不是入库硬规则 | 02 §6 |
+| 删除 | 默认归档可恢复；彻底删除仅主人、限已归档资产、需 `confirm_asset_id` 二次确认 | 03 §7.3、04 §2 |
+| 程序与数据 | 数据目录必须显式指定并持久化，正式 / 开发环境指针与端口隔离 | 08 §1.1 |
+| 运行边界 | 本机 / 局域网 10–20 人、单库 ≤5 万条资产；不做公网、云同步、多账号 RBAC | 02 §3、02 §5 |
+
+## 目录速查
+
+- `cubby_library/`：唯一 Python 包（分层见上）
+- `contracts/schema/`、`contracts/guides/`：契约与 Agent 指南单一真源
+- `docs/`：文档（见 [README.md](README.md)）
+- `scripts/`：`verify.py` 门禁；`bench.py`、`eval_retrieval.py` 独立评测
+- `tests/`：unit / integration / contract / security / journeys / concurrency / faults

@@ -2,7 +2,7 @@
 
 中文 | [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](docs/release-notes-v0.1.0.md)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -139,7 +139,7 @@ cubby home set <开发数据目录>                # 在开发终端中执行一
 python scripts/verify.py                    # 全量门禁；开发中可用 python scripts/verify.py --quick
 ```
 
-开发环境与正式环境完全隔离：独立数据目录指针（`home-dev.json`）与默认端口 `8865/8866`，由开发终端脚本设置 `CUBBY_ENV=dev` 选择，不改动正式环境的数据与令牌。提交前请让 `python scripts/verify.py` 全量通过；开发流程与约束见 [docs/01-AI开发治理.md](docs/01-AI开发治理.md)。欢迎提 Issue 和 PR。
+开发环境与正式环境完全隔离：独立数据目录指针（`home-dev.json`）与默认端口 `8865/8866`，由开发终端脚本设置 `CUBBY_ENV=dev` 选择，不改动正式环境的数据与令牌。提交前请让 `python scripts/verify.py` 全量通过。开发流程、代码与测试要求、PR 规范见[贡献指南](CONTRIBUTING.md)（[English](CONTRIBUTING.en.md)），文档地图见 [docs/README.md](docs/README.md)，架构概览见 [docs/architecture.md](docs/architecture.md)；参与即表示同意遵守[行为准则](CODE_OF_CONDUCT.md)。欢迎提 Issue 和 PR，安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 评测与性能
 
@@ -149,19 +149,31 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 
 ## 文档索引
 
+入口与贡献者文档：
+
 | 文档 | 内容 |
 | --- | --- |
+| [docs/README.md](docs/README.md) | 文档地图：按身份选择阅读路径（用户 / 贡献者 / 设计细节） |
+| [docs/architecture.md](docs/architecture.md) | 架构概览：组件、请求流、模块边界与关键设计取舍 |
 | [docs/install.md](docs/install.md) | 安装与运维详解：pipx / 源码安装、升级卸载、双环境隔离、启停、模型拉取、评测脚本与排障 |
-| [docs/01-AI开发治理.md](docs/01-AI开发治理.md) | 规则优先级与硬约束、改动流程、代码干净标准、门禁与自查、文档治理 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) / [English](CONTRIBUTING.en.md) | 贡献指南：开发环境、验证门禁、代码与测试要求、提交与 PR 流程 |
+| [SECURITY.md](SECURITY.md) | 安全策略与漏洞私下报告渠道 |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 行为准则 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更日志（Keep a Changelog） |
+
+设计规格与历史记录：
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/01-AI开发治理.md](docs/01-AI开发治理.md) | 工程规范与 AI 辅助开发治理：硬约束、改动流程、代码干净标准、门禁、文档治理 |
 | [docs/02-产品定位与范围.md](docs/02-产品定位与范围.md) | 产品定位、原则、目标用户与规模、核心场景、不做的事、词表规则、成功标准 |
 | [docs/03-资产模型与数据契约.md](docs/03-资产模型与数据契约.md) | 统一资产模型、字段契约与严格校验、数据目录、配置、SQLite 表结构、错误码、安全 |
 | [docs/04-接口与WebUI.md](docs/04-接口与WebUI.md) | 服务端口与文件通道、MCP 工具集（13 个）、REST 端点、CLI、Web UI 页面规格 |
 | [docs/05-检索与向量.md](docs/05-检索与向量.md) | 文本拼装、四路召回与融合重排、模型交付与降级、评测调优 |
 | [docs/06-AI素材治理.md](docs/06-AI素材治理.md) | 人驱动巡检、主机/令牌权限划分、审计与只读健康度/用量 |
 | [docs/07-工程质量与验收.md](docs/07-工程质量与验收.md) | 测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |
-| [docs/08-重构计划与文档规范.md](docs/08-重构计划与文档规范.md) | 仓库目录结构、数据目录、安装/启停/打包、重构阶段与回滚、AGENTS.md |
-| [docs/decisions.md](docs/decisions.md) | 决策记录（只追加不改写） |
-| [docs/release-notes-v0.1.0.md](docs/release-notes-v0.1.0.md) | v0.1.0 发布说明与双平台验收结果 |
+| [docs/08-重构计划与文档规范.md](docs/08-重构计划与文档规范.md) | 仓库目录结构、数据目录、安装/启停/打包、重构阶段（历史计划）、AGENTS.md |
+| [docs/decisions.md](docs/decisions.md) | 决策记录（ADR 式流水，只追加不改写） |
 
 ## 许可证
 

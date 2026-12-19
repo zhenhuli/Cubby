@@ -1,6 +1,6 @@
 # 04 接口与 Web UI
 
-> 确认进度：本章全部章节已确认（2026-12-17）：服务端口与文件通道、MCP 工具集、REST 端点、CLI、Web UI 页面规格均已定稿。
+> 本文是 Cubby 的设计规格：接口与 Web UI（v0.1.0）：服务端口与文件通道、MCP 工具集、REST 端点、CLI、Web UI 页面规格。变更时同步更新本文档并追加决策记录。
 > 字段级 schema 在 `contracts/schema/*.json`（见 03 §5）；本文定义接口语义、工具/端点清单与页面规格。
 
 ## 1. 服务与端口
@@ -42,7 +42,7 @@
 - **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。
 - **预览与代理全部由调用方提供**：调用方/CLI 用 `purpose=preview`（视频/音频封面图）与 `purpose=proxy`（浏览器可播视频/音频）上传；库端不生成缩略图、不抽帧、不转码；图片在 Web UI 直接使用原图。
 
-## 2. MCP 工具集（已确认，13 个）
+## 2. MCP 工具集（13 个）
 
 - 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用主服务端口（正式环境默认 8765，开发环境默认 8865）。
 - 鉴权：不再按来源 IP 免令牌；`/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie）。本机 MCP/CLI 使用内置「本机」主人令牌获得主人权限（`desktop`/`serve` 启动时自动注入桌面窗口；令牌管理页「本机主人」卡片可复制本机 MCP 配置）；按令牌权限与资产归属判定。
@@ -68,7 +68,7 @@
 - 巡检：主机主人使用 Agent（通过内置「本机」主人令牌连接本机 MCP）调 `search_assets`（空查询 + 过滤与分页）列出资产 → `get_asset` 检查字段 → 人确认后 `update_asset` 直接修改。
 - 归属限制：写权限令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；只读工具对所有有效令牌开放；`delete_asset` 与 `update_vocabulary` 仅主机主人（持内置主人令牌）可调用。
 
-### 2.1 面向 Agent 的自描述与指南（不依赖 Skill，已确认）
+### 2.1 面向 Agent 的自描述与指南（不依赖 Skill）
 
 目标：Agent 即使没有外部 Skill，仅凭 MCP 握手 `instructions`、工具描述、`get_contract` 指南和校验错误提示，也能完成高质量语义填写与入库。
 
@@ -107,7 +107,7 @@
 - CLI 不是第二套业务逻辑：`upload`/`download` 内部通过 MCP 工具（`find_duplicate`、`get_upload_url`、`create_asset`、`get_download_url`）与签名文件通道完成，校验与落库仍由服务端唯一实现。
 - 需要人工批量入库时使用 `cubby upload`；Agent 入库走 MCP 工具。Web UI 不提供上传入口（见 02 与 §5）。
 
-## 4. REST `/api/*`（已确认）
+## 4. REST `/api/*`
 
 - 用途：内置 Web UI 与浏览器访问；字段与校验复用 `contracts/schema` 与服务层，不写第二套逻辑；不提供上传、建议/复核与账号体系。
 - 鉴权：不按来源 IP 免令牌（回环访问同样需要凭证）；除公开端点外 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；主人身份由内置「本机」主人令牌判定。公开端点仅 `/`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
@@ -133,7 +133,7 @@
 - 浏览器媒体预览直接走 `/api/assets/{id}/media`，不经过 8766 签名通道；8766 仅用于 MCP/CLI 的上传与下载。
 - 权限与界面联动：只读令牌登录时所有写按钮禁用；读写令牌只能编辑/归档/恢复自己创建的素材；本机主人（持内置主人令牌）全部可用（见 06 §3）。
 
-## 5. Web UI 页面规格（已确认）
+## 5. Web UI 页面规格
 
 - **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；采用「暖纸画廊 · 收纳格秩序」设计 token（暖纸画布、白卡片、墨色正文、陶土橙主强调、统一圆角与轻阴影，`prefers-reduced-motion` 降级）；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。
 - **身份**：未登录访问（含手动打开 `127.0.0.1`）先显示登录页，输入令牌换 `cubby_session` Cookie；`desktop` 与 `serve` 自动打开的浏览器地址带 `#host-token=<主人令牌>`，前端启动时自动换取主人 Cookie 并清除 hash，无需手动登录。左侧固定侧边栏（窄屏折叠为顶部导航条）按「浏览 / 治理」分组，底部显示当前身份（`主人` / `只读：令牌名` / `读写：令牌名`）、访问地址与退出登录（主人身份隐藏退出按钮）。

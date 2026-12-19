@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞（私下报告）
+    url: https://github.com/zhenhuli/Cubby/security/advisories/new
+    about: 请不要在公开 Issue 中披露安全漏洞，通过 GitHub 私密漏洞报告提交。

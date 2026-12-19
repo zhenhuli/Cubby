@@ -1,6 +1,8 @@
 # Cubby 决策记录
 
 > 只追加不改写；推翻旧决策时新增条目并注明替代关系。
+>
+> 性质：维护者与 AI 协作者按时间顺序追加的内部决策档案（ADR 式流水，D-001 起连续编号），包含已被后续取代的旧决策与当时的验收记录。**新贡献者不必通读**：了解当前设计请先看 [architecture.md](architecture.md) 与 [README.md](README.md) 的阅读路径，查某个「为什么」时再搜本文。
 
 ## D-001 项目命名与根目录
 - 日期：2026-12-17
@@ -562,3 +564,14 @@
 - 原因：第四轮审查聚焦测试未覆盖路径，发现 D-064 后“契约真源”（`get_contract` 指南、MCP instructions、工具描述）仍写旧的回环免令牌模型；`public_host` 仅靠类型校验即可通过加载，但会在文件 URL 生成处抛 500 或生成 `http://https:` 等坏地址；`--server host:port` 触发未捕获 `ValueError`；令牌列表在秒级时间戳并列时顺序随机；Web UI 在快速切换素材/筛选时可能被旧响应覆盖，且属性键含单引号时逐字段错误展示会抛异常。
 - 遗留观察（本次不改，待确认）：`retention.audit_days` 未被执行（`usage_days` 仅作用于用量统计窗口），审计日志与用量表不会自动清理；`create_asset` 校验失败或中断上传留下的对象没有孤儿回收；登录限流在并发请求下可短暂超过每 60 秒 5 次；`server.host` 配置为具体局域网 IP 时本机 CLI 仍固定连 `127.0.0.1`。
 - 影响：`contracts/guides/*`、`contracts/schema/config.json`、`cubby_library/config.py`、`interfaces/cli.py`、`cli_remote.py`、`interfaces/mcp/{descriptions,server,tool_definitions}.py`、`services/governance.py`、`storage/tokens.py`、`auth/{__init__,principal}.py`、`static/index.html`、`docs/03`、`docs/04`、测试；无接口路径、数据库结构或依赖变更。
+
+## D-067 开源文档体系整理：贡献者入口、文档地图、架构概览与文档站
+- 日期：2026-12-19
+- 决策：
+  1. 新增面向贡献者的根目录文档：`CONTRIBUTING.md`（中文）与 `CONTRIBUTING.en.md`（英文）、`SECURITY.md`（支持版本、GitHub 私密漏洞报告、安全模型与范围）、`CODE_OF_CONDUCT.md`（改编自 Contributor Covenant 2.1）、`CHANGELOG.md`（Keep a Changelog；`[Unreleased]` 收录 v0.1.0 标签之后的变更）；新增 `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml` 与 `.github/PULL_REQUEST_TEMPLATE.md`。
+  2. 新增 `docs/README.md`（文档地图：用户 / 贡献者 / 维护者三条阅读路径、01–08 编号映射、文档约定）与 `docs/architecture.md`（架构概览：组件与端口、分层模块、入库 / 检索 / 鉴权请求流、存储、关键设计取舍）；`docs/decisions.md` 顶部注明其为按时间追加的历史档案，新贡献者不必通读。
+  3. 去掉设计规格 `01`–`08` 顶部的“确认进度 / 已确认”内部签署字样与标题后缀“（已确认）”，统一改为一句定位说明（适用版本 v0.1.0、变更同步规则、01 与 08 的读者定位）；`docs/08` 第 1 节目录树补齐新增文档，第 3 节重构阶段加历史说明；`docs/01 §5.1/§5.5` 同步新文档布局与编号规则（编号仅用于设计规格 01–08）。`docs/README.md`、`docs/install.md`、`docs/01`、`docs/08` 中指向仓库根文件的链接改为 GitHub 绝对地址，保证在文档站内也可用。
+  4. 删除 `docs/release-notes-v0.1.0.md`（内部验收报告体），对外发布说明改由 `CHANGELOG.md` 与 GitHub Release 承担；`README.md`、`README.en.md` 更新版本徽章与文档索引，移除 release-notes 引用，并在“开发与贡献”链接贡献指南、文档地图、架构概览、行为准则与安全策略。
+  5. 新增文档站：`mkdocs.yml`（Material 主题、中文界面、导航按文档地图组织，`docs/README.md` 即站点首页——MkDocs 中它与 `index.md` 冲突，故不单设 index）与 `.github/workflows/docs.yml`（push main 时用 `mkdocs-material` 以 `--strict` 构建并部署 GitHub Pages）；首次使用需在仓库 Settings → Pages 将 Source 设为 GitHub Actions。
+- 原因：原 `docs/` 内容质量足够，但按内部协作者语境组织（01 为 AI 开发治理、decisions 为长篇内部流水、缺贡献者入口与社区文件），外部贡献者找不到入口；仓库也缺 GitHub 社区健康度文件（CONTRIBUTING、CODE_OF_CONDUCT、Issue/PR 模板、CHANGELOG）。纯内部的“已确认 / 阶段”措辞增加外部读者的理解成本。
+- 影响：`CONTRIBUTING.md`、`CONTRIBUTING.en.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`、`docs/README.md`、`docs/architecture.md`、`mkdocs.yml`、`.github/workflows/docs.yml`、`.github/ISSUE_TEMPLATE/*`、`.github/PULL_REQUEST_TEMPLATE.md`、`README.md`、`README.en.md`、`docs/01`–`08`（抬头与 `docs/01 §5`、`docs/08 §1/§3`）、`docs/decisions.md`；删除 `docs/release-notes-v0.1.0.md`；不改代码、依赖与接口，`scripts/verify.py` 未改。

@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](docs/release-notes-v0.1.0.md)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -61,7 +61,7 @@ Example client config (adapt to your MCP client):
 
 ## Architecture
 
-Python 3.11+ · Starlette / Uvicorn · SQLite (FTS5 trigram) · ONNX Runtime (`bge-small-zh-v1.5` for text, `chinese-clip-vit-b16` for images) · single-file vanilla HTML/CSS/JS Web UI. Ports: `8765` for MCP + REST + Web UI and `8766` for the signed file channel. Design docs in [docs/](docs/) are written in Chinese; start from [README.md](README.md).
+Python 3.11+ · Starlette / Uvicorn · SQLite (FTS5 trigram) · ONNX Runtime (`bge-small-zh-v1.5` for text, `chinese-clip-vit-b16` for images) · single-file vanilla HTML/CSS/JS Web UI. Ports: `8765` for MCP + REST + Web UI and `8766` for the signed file channel. Design docs in [docs/](docs/) are written in Chinese; start from the [doc map](docs/README.md), the [architecture overview](docs/architecture.md) or [README.md](README.md).
 
 ## Development
 
@@ -70,6 +70,8 @@ git clone https://github.com/zhenhuli/Cubby.git
 .\scripts\setup-dev.ps1     # macOS / Linux: bash scripts/setup-dev.sh
 python scripts/verify.py
 ```
+
+See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for the full contributor guide (dev setup, gate, coding and testing standards, PR flow). Also relevant: [SECURITY.md](SECURITY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
