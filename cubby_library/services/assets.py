@@ -16,20 +16,25 @@ from cubby_library.embedding.compose import compose_text
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
+from cubby_library.services.asset_creation import new_asset_row
 from cubby_library.services.asset_helpers import (
     asset_to_dict,
     create_response,
     duplicate_response,
-    generate_asset_id,
     update_audit_detail,
 )
 from cubby_library.services.media import (
-    image_dimensions,
     probe_asset_object,
     validate_preview_object,
     validate_proxy_object,
 )
 from cubby_library.services.variants import ResolvedVariant, resolve_variant
+from cubby_library.services.visual_duplicates import (
+    find_asset_near_duplicates,
+    find_matches,
+    refresh_video_visual_hash,
+    save_visual_hash,
+)
 from cubby_library.storage.assets import (
     AssetRow,
     delete_asset_row,
@@ -80,6 +85,25 @@ def _revision_conflict(current_revision: int) -> CubbyError:
 
 def _inline_invalid(field: str, code: str, message: str, hint: str) -> CubbyError:
     raise_invalid([field_error(field, code, message, hint)], guide="ingest")
+
+
+def _record_create(conn: sqlite3.Connection, principal: Principal, row: AssetRow) -> None:
+    record_audit(
+        conn,
+        actor=principal.actor,
+        action="asset.create",
+        asset_id=row.asset_id,
+        detail={"media_type": row.media_type, "asset_key": row.asset_key, "owner": row.owner},
+        ts=row.created_at,
+    )
+    record_usage(
+        conn,
+        "ingest",
+        asset_id=row.asset_id,
+        actor=principal.actor,
+        meta={"media_type": row.media_type},
+        ts=row.created_at,
+    )
 
 
 class AssetService:
@@ -172,6 +196,13 @@ class AssetService:
         notes = ["duplicate_archived"] if row.status == "archived" else []
         return {"duplicate": True, "found": True, "asset": asset, "notes": notes}
 
+    def find_near_duplicates(self, asset_id: str) -> dict[str, Any]:
+        """只读返回某资产的感知哈希近重复列表；目标无哈希时按需现算但不写库。"""
+        with self._connection() as conn:
+            row = self._require_row(conn, asset_id)
+            items = find_asset_near_duplicates(conn, objects=self.objects, row=row)
+        return {"asset_id": asset_id, "items": items}
+
     def _prepare_create(self, normalized: Mapping[str, Any]) -> tuple[str, int, str]:
         media_type = str(normalized["media_type"])
         asset_key = str(normalized["asset_key"])
@@ -199,68 +230,6 @@ class AssetService:
             )
         return mime, size_bytes, file_hash
 
-    def _build_technical(
-        self, normalized: Mapping[str, Any], mime: str, size_bytes: int, asset_key: str, mime_source: str
-    ) -> dict[str, Any]:
-        media_type = str(normalized["media_type"])
-        source = normalized.get("source_filename") or Path(asset_key).name
-        technical: dict[str, Any] = {
-            "mime": mime,
-            "size_bytes": size_bytes,
-            "source_filename": str(source),
-        }
-        if media_type == "image":
-            data = self.objects.read_bytes(asset_key)
-            width, height = image_dimensions(data, mime_source)
-            technical["width"] = width
-            technical["height"] = height
-        elif media_type == "video":
-            supplied = dict(cast(Mapping[str, Any], normalized["technical"]))
-            technical.update(
-                {"duration": supplied["duration"], "width": supplied["width"], "height": supplied["height"]}
-            )
-        else:
-            supplied = dict(cast(Mapping[str, Any], normalized["technical"]))
-            technical["duration"] = supplied["duration"]
-        return technical
-
-    def _new_asset_row(
-        self,
-        conn: sqlite3.Connection,
-        principal: Principal,
-        normalized: Mapping[str, Any],
-        mime: str,
-        size_bytes: int,
-        file_hash: str,
-    ) -> AssetRow:
-        asset_id = generate_asset_id()
-        while get_asset_row(conn, asset_id) is not None:
-            asset_id = generate_asset_id()
-        stamp = utc_now_iso()
-        technical = self._build_technical(normalized, mime, size_bytes, str(normalized["asset_key"]), mime)
-        return AssetRow(
-            asset_id=asset_id,
-            asset_key=str(normalized["asset_key"]),
-            file_hash=file_hash,
-            media_type=str(normalized["media_type"]),
-            category=str(normalized["category"]),
-            caption=str(normalized["caption"]),
-            description=str(normalized["description"]),
-            extra_keywords=list(cast(list[str], normalized["extra_keywords"])),
-            attributes=dict(cast(dict[str, Any], normalized["attributes"])),
-            transcript=str(normalized["transcript"]),
-            technical=technical,
-            preview_key=cast(str | None, normalized["preview_key"]),
-            proxy_key=cast(str | None, normalized["proxy_key"]),
-            status="active",
-            revision=1,
-            owner=principal.actor,
-            batch_id=str(normalized["batch_id"]),
-            created_at=stamp,
-            updated_at=stamp,
-            archived_at=None,
-        )
-
     def _insert_new_asset(
         self,
         conn: sqlite3.Connection,
@@ -269,7 +238,7 @@ class AssetService:
         mime: str,
         size_bytes: int,
         file_hash: str,
-    ) -> AssetRow:
+    ) -> tuple[AssetRow, list[dict[str, Any]]]:
         if get_asset_by_key(conn, str(normalized["asset_key"])) is not None:
             raise CubbyError(
                 "CONFLICT",
@@ -277,28 +246,32 @@ class AssetService:
                 hint="该对象 key 已被其他资产使用",
                 details={"reason": "asset_key_exists"},
             )
-        row = self._new_asset_row(conn, principal, normalized, mime, size_bytes, file_hash)
+        row, visual_hash, visual_source = new_asset_row(
+            conn,
+            actor=principal.actor,
+            objects=self.objects,
+            normalized=normalized,
+            mime=mime,
+            size_bytes=size_bytes,
+            file_hash=file_hash,
+        )
         tags = list(cast(list[str], normalized["tags"]))
         insert_asset_row(conn, row)
+        if visual_source is not None:
+            save_visual_hash(
+                conn,
+                asset_id=row.asset_id,
+                hash_value=visual_hash,
+                source_key=visual_source,
+                updated_at=row.created_at,
+            )
+        near_duplicates = find_matches(
+            conn, media_type=row.media_type, hash_value=visual_hash, exclude_asset_id=row.asset_id
+        )
         replace_asset_tags(conn, row.asset_id, tags, created_at=row.created_at)
         insert_fts_row(conn, row, tags)
-        record_audit(
-            conn,
-            actor=principal.actor,
-            action="asset.create",
-            asset_id=row.asset_id,
-            detail={"media_type": row.media_type, "asset_key": row.asset_key, "owner": row.owner},
-            ts=row.created_at,
-        )
-        record_usage(
-            conn,
-            "ingest",
-            asset_id=row.asset_id,
-            actor=principal.actor,
-            meta={"media_type": row.media_type},
-            ts=row.created_at,
-        )
-        return row
+        _record_create(conn, principal, row)
+        return row, near_duplicates
 
     def _unreferenced_upload_keys(
         self, conn: sqlite3.Connection, existing: AssetRow, candidates: list[str | None]
@@ -337,6 +310,7 @@ class AssetService:
         cleanup_keys: list[str] = []
         duplicate_asset: dict[str, Any] | None = None
         created: AssetRow | None = None
+        near_duplicates: list[dict[str, Any]] = []
         with self._connection() as conn:
             with transaction(conn):
                 existing = get_asset_by_hash(conn, file_hash)
@@ -344,7 +318,9 @@ class AssetService:
                     cleanup_keys = self._unreferenced_upload_keys(conn, existing, keys)
                     duplicate_asset = self._asset_payload(conn, existing)
                 else:
-                    created = self._insert_new_asset(conn, principal, normalized, mime, size_bytes, file_hash)
+                    created, near_duplicates = self._insert_new_asset(
+                        conn, principal, normalized, mime, size_bytes, file_hash
+                    )
             if existing is not None:
                 notes = ["duplicate_archived"] if existing.status == "archived" else []
                 notes.extend(self._cleanup_objects(cleanup_keys))
@@ -353,7 +329,7 @@ class AssetService:
             assert created is not None
             created_asset = asset_to_dict(created, tags, self.vectors.status_for(created.media_type))
             self.runtime.enqueue(created.asset_id)
-            return create_response(created_asset)
+            return create_response(created_asset, near_duplicates=near_duplicates)
 
     def _validate_category_transcript(self, media_type: str, values: Mapping[str, Any], touched: set[str]) -> None:
         errors: list[dict[str, str]] = []
@@ -499,6 +475,8 @@ class AssetService:
                 updated = self._row_with_values(row, values, utc_now_iso())
                 if not update_asset_row(conn, updated):
                     raise CubbyError("NOT_FOUND", "资产不存在", details={"asset_id": asset_id})
+                if row.media_type == "video" and row.preview_key != updated.preview_key:
+                    refresh_video_visual_hash(conn, self.objects, updated)
                 if "tags" in changes:
                     replace_asset_tags(conn, asset_id, tags)
                 rebuild_fts_row(conn, updated, tags)

@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _PRAGMAS = (
     "PRAGMA busy_timeout=5000",
     "PRAGMA journal_mode=WAL",
@@ -131,11 +131,21 @@ _HOST_TOKEN_STATEMENTS: tuple[str, ...] = (
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_api_tokens_host ON api_tokens(is_host) WHERE is_host = 1",
 )
 
+_VISUAL_HASH_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE TABLE IF NOT EXISTS asset_visual_hashes (asset_id TEXT PRIMARY KEY "
+        "REFERENCES assets(asset_id) ON DELETE CASCADE, algorithm TEXT NOT NULL, hash TEXT NOT NULL, "
+        "source_key TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    ),
+    "CREATE INDEX IF NOT EXISTS idx_asset_visual_hashes_alg_hash ON asset_visual_hashes(algorithm, hash)",
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, _SCHEMA_STATEMENTS),
     Migration(2, _VECTOR_FAILURES_STATEMENTS),
     Migration(3, _TERM_SEARCH_STATEMENTS),
     Migration(4, _HOST_TOKEN_STATEMENTS),
+    Migration(5, _VISUAL_HASH_STATEMENTS),
 )
 
 

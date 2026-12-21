@@ -187,7 +187,8 @@ def _create_asset_tool() -> dict[str, Any]:
         "【权限：读写】按 asset_create.json 严格校验并创建资产（写 FTS、审计与用量）；需写权限，"
         "owner 由令牌名称自动写入。asset_key 必须来自 get_upload_url 且文件已上传；"
         "库端复算 file_hash，重复内容返回既有资产（duplicate=true, idempotent=true；"
-        "归档资产 notes 含 duplicate_archived，不自动恢复）；视频必须提供 preview_key 与"
+        "归档资产 notes 含 duplicate_archived，不自动恢复）；新建图片/视频响应顶层 near_duplicates"
+        " 返回同媒体类型感知哈希近重复提示（最多 5 条，不阻止创建，需与精确重复区分）；视频必须提供 preview_key 与"
         " technical{duration,width,height}；音频提供 category 与 technical{duration}，voice 还需 transcript；"
         "图片不接受 technical/preview_key/proxy_key/transcript。字段错误返回 INVALID_ARGUMENT 与 details.errors。",
         _contract_schema("asset_create.json"),

@@ -17,10 +17,14 @@ from pathlib import Path
 from cubby_library.config import RetentionConfig
 from cubby_library.errors import CubbyError
 from cubby_library.storage.db import connect, transaction
+from cubby_library.storage.objects import ObjectStore
+from cubby_library.storage.visual_hashes import list_missing_visual_hashes, save_visual_hash_for_existing
+from cubby_library.visual_hash import VISUAL_HASH_ALGORITHM, compute_visual_hash
 
 _LOG = logging.getLogger(__name__)
 MAINTENANCE_INTERVAL_SECONDS = 24 * 60 * 60
 ORPHAN_GRACE_DAYS = 7
+VISUAL_HASH_BACKFILL_LIMIT = 200
 _OBJECT_REF_COLUMNS = ("asset_key", "preview_key", "proxy_key")
 
 
@@ -31,6 +35,7 @@ class MaintenanceReport:
     objects_deleted: int
     parts_deleted: int
     errors: int
+    visual_hashes_updated: int = 0
 
 
 def _as_utc(now: datetime | None) -> datetime:
@@ -141,6 +146,52 @@ def gc_orphan_objects(
     return counts["deleted"], counts["part"], counts["error"]
 
 
+def backfill_visual_hashes(
+    db_path: Path,
+    objects_root: Path,
+    *,
+    limit: int = VISUAL_HASH_BACKFILL_LIMIT,
+) -> int:
+    """为存量图片/视频封面分批补算感知哈希；返回本轮写入条数。"""
+    conn = connect(db_path)
+    try:
+        targets = list_missing_visual_hashes(conn, algorithm=VISUAL_HASH_ALGORITHM, limit=limit)
+    finally:
+        conn.close()
+    if not targets:
+        return 0
+    objects = ObjectStore(objects_root)
+    computed: list[tuple[str, str, str]] = []
+    for target in targets:
+        if not objects.exists(target.source_key):
+            continue
+        try:
+            data = objects.read_bytes(target.source_key)
+        except CubbyError:
+            continue
+        hash_value = compute_visual_hash(data)
+        computed.append((target.asset_id, target.source_key, hash_value or ""))
+    if not computed:
+        return 0
+    updated = 0
+    conn = connect(db_path)
+    try:
+        for asset_id, source_key, hash_value in computed:
+            with transaction(conn):
+                saved = save_visual_hash_for_existing(
+                    conn,
+                    asset_id=asset_id,
+                    algorithm=VISUAL_HASH_ALGORITHM,
+                    hash_value=hash_value,
+                    source_key=source_key,
+                )
+            if saved:
+                updated += 1
+    finally:
+        conn.close()
+    return updated
+
+
 def run_maintenance(
     db_path: Path,
     objects_root: Path,
@@ -149,16 +200,18 @@ def run_maintenance(
     grace_days: int = ORPHAN_GRACE_DAYS,
     now: datetime | None = None,
 ) -> MaintenanceReport:
-    """执行一轮维护：先清理过期审计/用量，再回收过期孤儿对象。"""
+    """执行一轮维护：先清理过期审计/用量，再回收过期孤儿对象，并补齐存量感知哈希。"""
     moment = _as_utc(now)
     audit_deleted, usage_deleted = prune_retention(db_path, retention, now=moment)
     objects_deleted, parts_deleted, errors = gc_orphan_objects(db_path, objects_root, grace_days=grace_days, now=moment)
+    hashes_updated = backfill_visual_hashes(db_path, objects_root)
     return MaintenanceReport(
         audit_deleted=audit_deleted,
         usage_deleted=usage_deleted,
         objects_deleted=objects_deleted,
         parts_deleted=parts_deleted,
         errors=errors,
+        visual_hashes_updated=hashes_updated,
     )
 
 

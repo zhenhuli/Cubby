@@ -61,22 +61,26 @@ def update_audit_detail(changes: dict[str, object]) -> dict[str, Any]:
     return {"changes": {field: {"old": field_summary(old)} for field, old in changes.items()}}
 
 
-def duplicate_response(asset: dict[str, Any], *, notes: list[str]) -> dict[str, Any]:
+def duplicate_response(
+    asset: dict[str, Any], *, notes: list[str], near_duplicates: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """重复入库统一响应：返回既有资产且标记 duplicate/idempotent。"""
     return {
         "asset": asset,
         "duplicate": True,
         "idempotent": True,
         "notes": notes,
+        "near_duplicates": list(near_duplicates or []),
         "vector_status": dict(asset["vector_status"]),
     }
 
 
-def create_response(asset: dict[str, Any]) -> dict[str, Any]:
+def create_response(asset: dict[str, Any], *, near_duplicates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {
         "asset": asset,
         "duplicate": False,
         "idempotent": False,
         "notes": [],
+        "near_duplicates": list(near_duplicates or []),
         "vector_status": dict(asset["vector_status"]),
     }

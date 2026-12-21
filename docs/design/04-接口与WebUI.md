@@ -34,12 +34,12 @@
 2. 调 MCP `find_duplicate`（传 `file_hash`）：命中则直接结束或获取既有资产（`duplicate=true`），不再上传。
 3. 未命中：调 `get_upload_url` 取得签名上传 URL 与 `object_key`；`PUT` 文件到 8766。
 4. 封面/代理上传：视频必传 `purpose=preview` 封面（Agent 抽帧中最有代表性的一帧）；音频可传 `purpose=preview` 封面（展示用）；浏览器无法播放或播放压力大时可选传 `purpose=proxy`；分别走同样流程上传得到 `preview_key` / `proxy_key`。
-5. 调 MCP `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，命中既有资产则返回既有资产（`duplicate=true, idempotent=true`）并清理本次上传且未被引用的对象；命中归档资产时同样返回并在 `notes` 标 `duplicate_archived`（不自动恢复，可 `restore_asset` 后再 `update_asset`，或由主机主人在 Web UI 彻底删除后重传）；成功后触发向量任务。
+5. 调 MCP `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，命中既有资产则返回既有资产（`duplicate=true, idempotent=true`）并清理本次上传且未被引用的对象；命中归档资产时同样返回并在 `notes` 标 `duplicate_archived`（不自动恢复，可 `restore_asset` 后再 `update_asset`，或由主机主人在 Web UI 彻底删除后重传）；成功后触发向量任务。对新建资产，响应顶层带 `near_duplicates` 数组（精确重复时为空），列出同媒体类型中感知哈希汉明距离 ≤12 的既有图片/视频（最多 5 条，含 `asset_id`、`caption`、`media_type`、`status`、`distance`、`similarity`），仅提示不阻止创建，也不自动合并。
 6. 下载：调 MCP `get_download_url`（`variant=original|preview|proxy`）取签名 `GET /download/<token>` 地址，或由 `cubby download` 完成。
 7. 彻底删除仅主机主人可执行：先将资产归档，再通过 MCP `delete_asset`（携带内置「本机」主人令牌）或 Web UI（REST `POST /api/assets/{asset_id}/purge`，仅主机主人）提交 `confirm_asset_id` 二次确认后彻底删除；其他令牌调用均返回 `FORBIDDEN`。
 
 - 权限：申请上传签名 URL 需要 `write` 权限令牌；申请下载签名 URL 需要 `read` 及以上权限令牌；读写令牌只能修改/归档/恢复 `owner` 等于自身令牌名的资产；词表编辑、令牌管理、审计查看、彻底删除仅主机主人（持内置「本机」主人令牌）可做，其他令牌访问返回 `FORBIDDEN`（令牌权限见 03 §6 与 06 §3）。
-- **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。
+- **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。`find_duplicate` 仅做 `file_hash`/`asset_key` 精确查重；感知哈希近重复提示见 03 §2.4 与 `create_asset` 的 `near_duplicates`。
 - **预览与代理全部由调用方提供**：调用方/CLI 用 `purpose=preview`（视频/音频封面图）与 `purpose=proxy`（浏览器可播视频/音频）上传；库端不生成缩略图、不抽帧、不转码；图片在 Web UI 直接使用原图。
 
 ## 2. MCP 工具集（13 个）
@@ -53,10 +53,10 @@
 | `get_contract` | 只读 | 取契约：`section=vocabulary` / `schemas` / `guides` / `all`；Agent 入库前调用 |
 | `library_health` | 只读 | 只读健康度：资产统计、模型与向量状态、待补/失败数量、存储占用、是否配置词表（06 §5） |
 | `update_vocabulary` | **仅主机主人（持主人令牌）** | 整体写回词表（`version`/`groups`/`aliases`/`forbidden`，入参出参同 `vocabulary.json`）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，提交后以当前版本 +1 递增并写审计 `vocabulary.update`，返回保存后的完整词表；字段错误 `INVALID_ARGUMENT` + `details.errors`（`guide="vocabulary"`）；其他令牌调用 `FORBIDDEN`（`details.reason="host_only"`）；与 Web UI 词表页、`PUT /api/vocabulary` 共用同一服务逻辑 |
-| `find_duplicate` | 只读 | 按 `file_hash` / `asset_key` 查重，返回命中资产（含 `status` 与 `asset_id`），不写库 |
+| `find_duplicate` | 只读 | 按 `file_hash` / `asset_key` 查重（仅精确匹配），返回命中资产（含 `status` 与 `asset_id`），不写库 |
 | `get_upload_url` | 读写 | 申请 `purpose=asset\|preview\|proxy` 的限时上传 URL 与对象 key；需写权限 |
 | `get_download_url` | 只读 | 按 `variant=original\|preview\|proxy` 申请限时下载 URL；需读权限 |
-| `create_asset` | 读写 | 按 03 §7.1 严格校验创建资产，写 FTS 并触发向量任务；返回完整资产与 `vector_status` |
+| `create_asset` | 读写 | 按 03 §7.1 严格校验创建资产，写 FTS、感知哈希并触发向量任务；返回完整资产、`vector_status` 与顶层 `near_duplicates`（最多 5 条感知哈希近重复提示，不阻止创建） |
 | `get_asset` | 只读 | 返回单条资产完整字段 + `vector_status`（`text`/`image`：`pending\|ready\|failed\|unavailable`） |
 | `update_asset` | 读写（仅自己创建的资产） | 按 03 §7.2 修改可写字段（支持 `if_revision`）；主机可改任意资产；越权 `FORBIDDEN` |
 | `search_assets` | 只读 | 四路召回 + RRF + 相关度准入门槛（05 §3.5）+ 重排（05 §3.4）；**空查询 + 过滤/分页即资产列表**；显式过滤参数始终硬过滤且不被查询文字改写；返回 `items`、`total`（通过门槛的结果数）、`match_reason`、`notes`、`zero_hit`、`hint` |
@@ -123,6 +123,7 @@
 | 运行模式 | `GET /api/server/mode`（仅主机）、`POST /api/server/mode`（仅主机） | 仅主机 | `GET` 返回 `{mode, host, port, file_port, local_url, lan_urls, public_url, switchable, pending_mode, last_error}`（`lan_urls` 仅包含检测到的主局域网 IPv4 地址，最多 1 个）；`POST` 入参 `{"mode":"local"\|"lan"}`，校验后异步重启主服务与文件通道、原子写回 `config/cubby.json` 并返回 `{ok, changed, ...snapshot}`；同模式提交只持久化不重启；切换中 `pending_mode` 为目标值且重复提交 409 `CONFLICT`；非法 mode 400 `INVALID_ARGUMENT`；服务未接入运行时 503 `RUNTIME_UNAVAILABLE`；重启/持久化失败回滚原 host 与配置并返回 `RUNTIME_UNAVAILABLE`；非主机 403、匿名 401；无 `ServerModeController` 的测试/嵌入环境 `GET` 按配置返回静态快照 |
 | 浏览 | `GET /api/assets` | 读 | 资产列表 + 搜索：支持 `q`、`media_type`、`category`、`tags`、`exclude_tags`、`status`、`owner`、`batch_id`、`duration_min/max`、分页与排序；返回结构同 MCP `search_assets`；空 `q` 即列表。Web UI 仅使用 `q/media_type/category/tags/status/sort/limit/offset`，其余参数保留给 MCP/CLI/高级调用方 |
 | 详情 | `GET /api/assets/{asset_id}` | 读 | 单条完整字段 + `vector_status` |
+| 相似素材 | `GET /api/assets/{asset_id}/near-duplicates` | 读 | 返回 `{asset_id, items}`：同媒体类型图片/视频封面的感知哈希近重复（汉明距离 ≤12，按距离升序最多 5 条，每条含 `asset_id/caption/media_type/status/distance/similarity`）；音频或无可用哈希返回空列表；目标缺哈希时按需现算不写库 |
 | 媒体 | `GET /api/assets/{asset_id}/media?variant=original\|preview\|proxy` | 读 | 流式返回，支持 Range；`original` 为默认；按资产实际存在的对象返回 |
 | 编辑 | `PATCH /api/assets/{asset_id}` | 写（仅自己创建的资产；主机任意） | 修改可写字段，走同一套严格校验、FTS/向量重算与 `if_revision` |
 | 归档 | `POST /api/assets/{asset_id}/archive`、`POST /api/assets/{asset_id}/restore` | 写（仅自己创建的资产；主机任意） | 对应 `archive_asset` / `restore_asset` |
@@ -148,7 +149,7 @@
 | --- | --- | --- |
 | 登录页 | 未登录时（含手动打开的 127.0.0.1） | 双栏品牌卡片：左栏品牌 logo 与名称、标题「把好素材，收进格子里。」说明与四色收纳格装饰（窄屏隐藏），右栏令牌输入与登录按钮（`POST /api/login`），文案说明「输入访问令牌登录。」与「令牌由管理员在「令牌管理」中创建；请勿在公共设备上保存。」；失败显示统一错误与限流提示；桌面/自动打开浏览器带 `#host-token=` fragment 时跳过登录页自动登录，失败提示重新启动桌面窗口 |
 | 素材库（主页） | 所有登录用户 | 自上而下为硬筛选区、搜索区、已选条件与结果：媒体类型分段（全部/图片/视频/音频）、内容分类（仅在视频（视频片段/原始素材）或音频（背景音乐/语音/音效）时出现为分段按钮，切到图片/全部自动清除分类）、状态（活跃素材/已归档）与排序（有关键词时提供「相关度」，无搜索词时为创建时间倒序）；「常用标签」取 Top 8 快捷 chips，另有「更多标签…」弹窗可搜索全部标签并点击即时切换；其下为搜索框（输入即搜带防抖，回车立即搜索，可清空；不提供「搜索」与「重置」按钮）与语义搜索状态提示（语义搜索已开启 / 当前为关键词搜索；本机身份可点「去开启语义搜索」跳到健康度）；已选条件 chips 常显并支持单项移除与「清除全部」（清空关键词与全部筛选条件、保留当前排序），作为唯一清空入口；单一 `filters` 状态（`q/media_type/category/tags/status/sort/limit/offset`），不再提供归属、批次、时长、排除标签等面向开发者的筛选；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标与命中摘要（不再显示内部归属）；后端降级时显示面向普通用户的提示，不暴露 `vector:` 原因或 CLI 命令；零命中显示「没有找到匹配的素材」并引导点击「清除全部」 |
-| 素材详情 | 所有登录用户 | 顶部返回链接、状态标签与媒体类型/分类，操作按钮（编辑 / 收起编辑、归档、恢复、下载原文件）；左栏媒体舞台与播放器（`/api/assets/{id}/media`，支持 Range；有 `proxy` 时可切换原文件/轻量播放版），已归档且本机身份时显示「彻底删除」危险区（需输入素材标题确认，请求仍提交 `confirm_asset_id`）；右栏卡片：概览（标题、描述、标签、内容分类、补充关键词、上传者、时间、批次仅在存在时显示，不显示修订号与内部 ID）、属性（非空才显示）、文件信息（尺寸/时长/大小/格式/原文件名）、逐字稿（非空，折叠）、折叠「详细信息（ID、索引与存储）」（素材 ID、数据版本、文本/图像索引状态、校验、存储位置等排查信息）；编辑态主字段为标题/描述/标签/补充关键词/内容分类，「更多字段（属性、批次）」与逐字稿分别放在可折叠区域；`vector_status` 仅在详细信息中以就绪/处理中/失败/未启用展示，不阻断浏览 |
+| 素材详情 | 所有登录用户 | 顶部返回链接、状态标签与媒体类型/分类，操作按钮（编辑 / 收起编辑、归档、恢复、下载原文件）；左栏媒体舞台与播放器（`/api/assets/{id}/media`，支持 Range；有 `proxy` 时可切换原文件/轻量播放版），已归档且本机身份时显示「彻底删除」危险区（需输入素材标题确认，请求仍提交 `confirm_asset_id`）；右栏卡片：概览（标题、描述、标签、内容分类、补充关键词、上传者、时间、批次仅在存在时显示，不显示修订号与内部 ID）、相似素材（存在感知哈希近重复时显示，列出标题、媒体类型/归档状态与相似度，点击切换到对应素材）、属性（非空才显示）、文件信息（尺寸/时长/大小/格式/原文件名）、逐字稿（非空，折叠）、折叠「详细信息（ID、索引与存储）」（素材 ID、数据版本、文本/图像索引状态、校验、存储位置等排查信息）；编辑态主字段为标题/描述/标签/补充关键词/内容分类，「更多字段（属性、批次）」与逐字稿分别放在可折叠区域；`vector_status` 仅在详细信息中以就绪/处理中/失败/未启用展示，不阻断浏览 |
 | 归档视图 | 所有登录用户 | 不单独建页，素材库状态筛选切到“已归档”即可；写令牌可恢复自己创建的资产，本机身份可恢复/彻底删除任意归档资产 |
 | 健康度 / 总览 | 所有登录用户可看健康度；开启说明仅本机身份 | 页头「刷新」；顶部状态横幅（运行正常 / 有 N 条建议 / 有需要处理的问题，附更新时间）；「建议处理」仅一条面向普通用户的「启用语义搜索」（文本模型、图像模型任一不可用或向量关闭时出现），本机身份点「开启方法」打开弹窗复制 `cubby models pull all`，非本机提示「需要管理员开启」；三张统计卡：素材总数（含活跃/归档与媒体类型分布）、占用空间、语义搜索（已开启/未开启）；分类与标签分布；检索能力卡（仅可用且覆盖总数 >0 时显示文本/用文字搜图覆盖进度条）；运行状态（素材数据、视频封面完整性）；不显示「技术详情」折叠区与「重算向量」按钮（`POST /api/vector/reindex` 保留为 API/运维能力）；主界面不出现 MCP 工具名、HTTP 方法、令牌术语或内部版本号 |
 | 词表 | 仅本机身份 | 顶部工具条：三个标签页「分组与标签 / 别名映射 / 禁用词」（各带数量）、搜索框、保存状态提示、「放弃更改」与「保存词表」；分组以可折叠卡片展示（标题 + 标签数 + 折叠时预览 chips），展开后编辑分组名与标签 chips（输入回车或逗号添加，点 × 移除），可删除/新增分组；标签页搜索会过滤条目并自动展开匹配分组；别名映射为行内编辑/删除/添加；禁用词为 chips 输入；所有修改先进入本地草稿，保存前汇总未提交的 chips 输入，保存仍提交完整 payload（含隐藏的当前 version）走同一校验并递增版本；界面不显示版本号、版本递增说明或审计动作名，仅提示「保存后立即生效」 |

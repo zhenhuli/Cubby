@@ -17,6 +17,8 @@
    - 浏览器无法直接播放或播放压力大时，可选上传 `purpose=proxy` 代理文件（由调用方转码，库端不转码）。
    - 图片直接使用原图，不需要 `preview_key` 与 `proxy_key`。
 5. 调用 `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，重复内容返回既有资产（`duplicate=true, idempotent=true`，不会新建记录），并清理本次上传且未被引用的对象。
+   - 新建图片或视频时，响应顶层会带 `near_duplicates`（数组，最多 5 条）：同媒体类型中画面感知哈希相近的既有图片或视频封面（每条含 `asset_id`、`caption`、`media_type`、`status`、`distance`、`similarity`；精确重复时数组为空）。
+   - `near_duplicates` 只是**提示**，不阻止创建、不自动合并：先核对是否为误上传的压缩/裁剪/调色变体；若确认是重复变体，告知用户并按需归档/删除新资产或保留原资产；若是有意保留的版本则正常继续；不要因为 `near_duplicates` 非空就误判为精确重复而跳过入库。
 6. 入库后用 `get_asset` 检查字段与 `vector_status`（模型就绪后为 `pending|ready`，不可用时为 `unavailable`），再用 `search_assets` 验证可检索。
 
 ## 2. 词表参考用法

@@ -868,3 +868,14 @@
   4. **文档与测试**：更新 `docs/design/03`（备份目录）、`docs/design/04` §3、`docs/design/07` 数据安全验收、`docs/architecture.md`、`docs/install.md`、`CHANGELOG.md`；新增本地 unit tests 覆盖往返恢复、无对象库、缺对象、已有目标冲突、损坏/篡改/越界归档、manifest 校验与 CLI JSON 输出。
 - 原因：单文件 zip 便于拷贝与归档，SQLite 快照 + 引用对象集合在无双写/大模型的前提下提供足够一致性；拒绝覆盖非空目标与先校验后落盘避免恢复过程破坏现有库；不引入新依赖、不常驻后台，符合小电脑低占用约束。
 - 影响：新增 `cubby_library/storage/backup.py`、`cubby_library/storage/backup_manifest.py`、`cubby_library/services/backup.py`、`cubby_library/interfaces/cli_backup.py`、`tests/unit/test_backup_service.py`；修改 `cubby_library/interfaces/cli.py`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/architecture.md`、`docs/install.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改数据库 Schema、依赖、REST/MCP 接口与运行中服务，不自动 push。
+
+## D-094 感知哈希近重复检测
+- 日期：2026-12-21
+- 背景：审计核实与用户确认后，现有 SHA-256 仅能识别字节完全一致的重复，压缩、缩放、裁剪、调色版本会作为新资产入库；用户明确当前小电脑不接入更大重排/精排模型，优先补低占用、无新依赖的感知哈希近重复检测。
+- 决策：
+  1. **算法与阈值**：使用纯 Pillow + numpy 实现的 pHash DCT-63（算法标识 `phash-dct-63`）：EXIF 旋转校正、透明铺白底、灰度化，居中裁剪四周 8% 去边后缩放到 32×32，取二维 DCT-II 左上 8×8 低频系数去掉 DC 共 63 位，以中位数为阈值生成 63 位哈希并保存为 16 位十六进制；汉明距离 ≤12 判定近重复，相似度为 `1 − distance/63`（4 位小数）。纯色/低细节（灰度标准差 <4）或不可解码图片不产生有效哈希，保存空串标记已处理。
+  2. **范围与行为**：只对图片原图与视频 `preview_key` 封面计算，按 `media_type` 同类型比较，音频不参与、不做跨媒体类型匹配；近重复仅作提示，不阻止创建、不自动合并、不改变精确去重与检索召回排序。新建响应顶层固定增加 `near_duplicates`（最多 5 条，按距离升序，含 `asset_id/caption/media_type/status/distance/similarity`，含归档资产），精确重复时为空数组；原 `find_duplicate` 仍只做 SHA-256/asset_key 精确查重。
+  3. **存储与生命周期**：迁移 5 新增 `asset_visual_hashes` 表（`asset_id` 主键外键级联删除、算法、哈希、来源 key、更新时间）及 `(algorithm, hash)` 索引；新建图片/视频时同事务写入，视频换封面时同步重算；存量资产由每日维护每轮最多补算 200 条（缺失或来源 key 变化），对象缺失时跳过留待下次；只读查询目标缺哈希时可现算但不写库。
+  4. **查询入口与界面**：新增 REST `GET /api/assets/{asset_id}/near-duplicates`（读权限，返回 `{asset_id, items}`）；Web UI 详情右栏在存在匹配时显示「相似素材」卡片（标题、类型/归档状态、相似度，点击切换）；MCP 指令与入库指南说明 `near_duplicates` 为提示而非精确重复；不新增 MCP 工具、不新增依赖、不常驻模型。
+- 原因：pHash 对小电脑 CPU 占用极低、每次入库毫秒级，无需常驻模型或后台服务；居中裁剪预处理显著提升轻度裁剪鲁棒性，阈值 12 在合成场景下对缩放/压缩/调色/轻微裁剪均命中且与不同场景保持间隔；提示而非拦截避免误伤有意保留的调色/裁剪版本。
+- 影响：新增 `cubby_library/visual_hash.py`、`cubby_library/storage/visual_hashes.py`、`cubby_library/services/visual_duplicates.py`、`cubby_library/services/asset_creation.py`、`tests/unit/test_visual_hash.py`、`tests/integration/test_visual_duplicates.py`；修改 `cubby_library/storage/db.py`（`SCHEMA_VERSION=5`）、`cubby_library/services/assets.py`、`cubby_library/services/asset_helpers.py`、`cubby_library/maintenance.py`、`cubby_library/interfaces/rest/asset_routes.py`、`cubby_library/interfaces/rest/app.py`、`cubby_library/static/index.html`、`cubby_library/interfaces/mcp/descriptions.py`、`cubby_library/interfaces/mcp/tool_definitions.py`、`contracts/guides/ingest.md`、`docs/design/03`、`docs/design/04`、`docs/design/07`、`docs/architecture.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改 RAG 检索算法、模型与依赖，不自动 push。

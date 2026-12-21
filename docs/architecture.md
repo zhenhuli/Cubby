@@ -15,20 +15,21 @@ Cubby 是运行在本机或局域网里的素材库服务：Agent 通过 MCP 工
 | CLI | `cubby_library/interfaces/cli.py` 及 `cli_home.py`、`cli_models.py`、`cli_doctor.py`、`cli_remote.py`、`cli_backup.py` | `serve` / `desktop` / `home` / `models` / `doctor` / `upload` / `download` / `backup` / `restore`；`upload` / `download` 内部走 MCP 工具与签名文件通道，`backup` / `restore` 直接操作本地数据目录，不另写业务逻辑 |
 | 桌面模式 | `cubby_library/interfaces/desktop.py` | 后台启动主服务与文件通道，用本机 Edge/Chrome 应用窗口打开 Web UI，关闭窗口即停止 |
 | 后台向量 worker | `cubby_library/embedding/worker.py` | 单线程后台任务：为入库或修改过的资产生成文本与图像向量，维护向量状态与缓存 |
-| 每日维护 | `cubby_library/maintenance.py` | 启动时执行一轮、之后每 24 小时一次：按保留期清理审计/用量明细，回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件 |
+| 每日维护 | `cubby_library/maintenance.py` | 启动时执行一轮、之后每 24 小时一次：按保留期清理审计/用量明细，回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件，并每轮最多为 200 条存量图片/视频封面补算感知哈希 |
 
 ## 分层与模块
 
 ```text
 interfaces/   MCP 工具、REST 路由、CLI、文件通道、桌面壳（协议转换与鉴权接入）
    │
-services/     应用服务：资产、检索、治理、传输、向量状态（事务编排与业务规则）
+services/     应用服务：资产（asset_creation.py、visual_duplicates.py、media.py）、检索、治理、传输、向量状态、备份（事务编排与业务规则）
    │
-   ├─ storage/      SQLite（迁移、资产、FTS、向量、令牌、审计、用量）与对象存储
+   ├─ storage/      SQLite（迁移、资产、FTS、向量、令牌、审计、用量、感知哈希）与对象存储
    ├─ embedding/    文本拼装、ONNX 编码器（bert-mean / clip 族）、模型卡与拉取、向量缓存与 worker
    ├─ retrieval/    四路召回、RRF、重排特征（constants.py 为权重单一来源）
    ├─ auth/         令牌、Cookie 会话与指纹、权限判定、签名文件令牌、登录限流
-   └─ validation/   字段契约校验与规范化（与接口层共用同一实现）
+   ├─ validation/   字段契约校验与规范化（与接口层共用同一实现）
+   └─ visual_hash.py  图片感知哈希（pHash DCT-63）与汉明距离，供入库、维护与查询共用
 ```
 
 规则：只能上层调下层，禁止反向导入（`docs/01` §3、`docs/08` §1.2）；SQL 只出现在 `storage/`；Schema 与校验只有一份实现（`validation/`）。
@@ -39,7 +40,7 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 
 1. `get_contract`：从 `contracts/schema/*.json` 与 `contracts/guides/*.md` 取 Schema、指南与词表。
 2. `find_duplicate`（按 `file_hash` 查重）→ `get_upload_url`（`asset` / `preview` / `proxy`）→ 客户端 `PUT` 到 8766 签名地址 → `create_asset`。
-3. `create_asset` 在服务层校验（`validation/`）、落库（`storage/assets.py`）、写 FTS，并投递向量任务（`embedding/worker.py`）。
+3. `create_asset` 在服务层校验（`validation/`）、落库（`storage/assets.py`）、写入感知哈希并查同类型近重复提示（`services/visual_duplicates.py`）、写 FTS，并投递向量任务（`embedding/worker.py`）。
 4. `get_asset` 或 `search_assets` 检查 `vector_status` 与可检索性。
 
 ### 检索（`search_assets` / `GET /api/assets`）

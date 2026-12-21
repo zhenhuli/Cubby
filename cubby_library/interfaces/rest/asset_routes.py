@@ -86,6 +86,12 @@ async def get_asset_endpoint(request: Request) -> JSONResponse:
     return JSONResponse(asset)
 
 
+async def near_duplicates_endpoint(request: Request) -> JSONResponse:
+    current_principal(request)
+    result = services_for(request).assets.find_near_duplicates(_asset_id(request))
+    return JSONResponse(result)
+
+
 async def patch_asset_endpoint(request: Request) -> JSONResponse:
     principal = current_principal(request)
     state = get_rest_state(request)

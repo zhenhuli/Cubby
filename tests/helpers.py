@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import random
 from collections.abc import Iterator
 from contextlib import contextmanager
 from io import BytesIO
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from starlette.testclient import TestClient
 
 from cubby_library.embedding.provider import EncoderSet
@@ -27,6 +28,43 @@ def image_bytes(
     buffer = BytesIO()
     Image.new("RGB", size, color).save(buffer, format=fmt)
     return buffer.getvalue()
+
+
+def patterned_image(seed: int = 1, size: tuple[int, int] = (200, 150)) -> Image.Image:
+    """生成高细节度合成场景，供感知哈希/近重复测试使用。"""
+    rng = random.Random(seed)
+    width, height = size
+    sky = tuple(rng.randint(80, 240) for _ in range(3))
+    ground = tuple(rng.randint(30, 200) for _ in range(3))
+    image = Image.new("RGB", size, sky)
+    draw = ImageDraw.Draw(image)
+    horizon = rng.randint(height // 4, height * 3 // 4)
+    draw.rectangle([0, horizon, width, height], fill=ground)
+    for _ in range(rng.randint(5, 10)):
+        x1 = rng.randint(-30, width)
+        y1 = rng.randint(-30, height)
+        x2 = x1 + rng.randint(15, 90)
+        y2 = y1 + rng.randint(15, 80)
+        color = tuple(rng.randint(0, 255) for _ in range(3))
+        if rng.random() < 0.5:
+            draw.ellipse([x1, y1, x2, y2], fill=color)
+        else:
+            draw.rectangle([x1, y1, x2, y2], fill=color)
+    for y in range(0, height, 12):
+        band = tuple((channel + rng.randint(-25, 25)) % 256 for channel in sky)
+        draw.rectangle([0, y, width, y + 7], fill=band)
+    return image
+
+
+def image_to_bytes(image: Image.Image, fmt: str = "PNG", **save_kwargs: Any) -> bytes:
+    buffer = BytesIO()
+    image.save(buffer, format=fmt, **save_kwargs)
+    return buffer.getvalue()
+
+
+def patterned_image_bytes(seed: int = 1, size: tuple[int, int] = (200, 150), **save_kwargs: Any) -> bytes:
+    fmt = str(save_kwargs.pop("fmt", "PNG"))
+    return image_to_bytes(patterned_image(seed, size), fmt, **save_kwargs)
 
 
 def sha256_hex(data: bytes) -> str:

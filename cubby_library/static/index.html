@@ -259,6 +259,11 @@
   .meta-list dt { color: var(--ink-3); }
   .meta-list dd { margin: 0; overflow-wrap: anywhere; }
   .info-card .meta-list { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .near-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .near-item { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--radius-ctrl); background: var(--surface-2); text-align: left; }
+  .near-item:hover { border-color: var(--line-strong); }
+  .near-title { font-size: 13px; font-weight: 600; }
+  .near-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-2); }
   .prose { margin: 0; font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
   .kv-list { display: flex; flex-direction: column; gap: 6px; }
   .kv-row { display: flex; gap: 10px; font-size: 13px; line-height: 1.55; align-items: baseline; }
@@ -811,6 +816,7 @@ const state = {
   detailSeq: 0,
   result: null,
   detail: null,
+  detailNear: [],
   editOpen: false,
   detailVariant: "original",
   vocab: null,
@@ -1596,10 +1602,14 @@ async function openDetail(assetId) {
   clearNode(content);
   clearNode(byId("detail-actions"));
   content.appendChild(el("div", { class: "info-card muted", text: "加载中..." }));
+  state.detailNear = [];
+  const nearPromise = api("GET", "/api/assets/" + encodeURIComponent(assetId) + "/near-duplicates")
+    .catch(() => ({ items: [] }));
   try {
-    const asset = await api("GET", "/api/assets/" + encodeURIComponent(assetId));
+    const [asset, near] = await Promise.all([api("GET", "/api/assets/" + encodeURIComponent(assetId)), nearPromise]);
     if (seq !== state.detailSeq || state.page !== "detail") { return; }
     state.detail = asset;
+    state.detailNear = Array.isArray(near.items) ? near.items : [];
     state.editOpen = false;
     state.detailVariant = "original";
     renderDetail();
@@ -1780,6 +1790,25 @@ function buildOverviewCard(asset) {
   card.appendChild(dl);
   return card;
 }
+function buildNearDuplicatesCard(items) {
+  const card = el("div", { class: "info-card" });
+  card.appendChild(el("h3", { text: "相似素材" }));
+  card.appendChild(el("p", { class: "muted small", text: "以下素材的画面与本素材高度相似，可点开核对是否需要合并或归档。" }));
+  const list = el("div", { class: "near-list" });
+  for (const item of items) {
+    const btn = el("button", { type: "button", class: "near-item" }, [
+      el("span", { class: "near-title", text: item.caption }),
+      el("span", { class: "near-meta" }, [
+        el("span", { text: mediaTypeLabel(item.media_type) + (item.status === "archived" ? " · 已归档" : "") }),
+        el("span", { text: "相似度 " + Math.round(Number(item.similarity) * 100) + "%" })
+      ])
+    ]);
+    btn.addEventListener("click", () => openDetail(item.asset_id));
+    list.appendChild(btn);
+  }
+  card.appendChild(list);
+  return card;
+}
 function buildDescriptionCard(asset) {
   const card = el("div", { class: "info-card" });
   card.appendChild(el("h3", { text: "描述" }));
@@ -1917,6 +1946,7 @@ function renderDetail() {
     right.appendChild(buildEditForm(asset));
   } else {
     right.appendChild(buildOverviewCard(asset));
+    if (state.detailNear.length) { right.appendChild(buildNearDuplicatesCard(state.detailNear)); }
     right.appendChild(buildDescriptionCard(asset));
     const attrs = asset.attributes || {};
     if (Object.keys(attrs).length) { right.appendChild(buildAttributesCard(attrs)); }

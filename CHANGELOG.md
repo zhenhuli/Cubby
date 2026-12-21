@@ -6,6 +6,7 @@
 
 ### Added
 
+- **图片/视频封面感知哈希近重复检测（D-094）**：新增 pHash DCT-63 感知哈希（居中裁剪 8% 去边后 32×32 灰度 DCT 低频系数，汉明距离 ≤12 判定近重复），覆盖图片原图与视频封面、同媒体类型比较，音频不参与；`create_asset` 新建响应增加顶层 `near_duplicates`（最多 5 条，仅提示不阻止创建，精确重复时为空）；新增 `GET /api/assets/{asset_id}/near-duplicates` 与 Web UI 详情「相似素材」卡片；视频换封面时自动重算，存量由每日维护每轮最多补算 200 条；新增迁移 5（`asset_visual_hashes` 表）。
 - **DB + objects 一致性备份与恢复（D-093）**：新增 `cubby backup [-o <zip>] [--home <目录>] [--json]` 与 `cubby restore <zip> [--home <目录>] [--json]`。备份用 SQLite backup API 取一致数据库快照，再流式打包快照引用的全部对象，附 `manifest.json` 记录格式版本、Schema 版本、素材数及逐文件大小/SHA-256；默认输出 `data/backups/cubby-backup-<时间>.zip`，不覆盖已有文件。恢复先校验清单、哈希、数据库完整性与对象引用，仅允许恢复到尚无数据库与素材对象的目录，校验通过后移入 `data/`；不包含 `config/` 与 `models/`，不常驻后台、不新增依赖。
 - **词表别名参与检索查询扩展（D-092）**：`config/vocabulary.json` 的 `aliases` 现在会在自由文本检索时按最长匹配改写为规范词，再进入标签/全文/文本语义/图像语义四路召回与相关度门槛；支持大小写不敏感、ASCII 整词边界、单层不二次扫描，硬过滤参数与入库数据不改写，词表为空或损坏时按原查询降级。真实库评测会同步复制来源词表；隔离词表下真实库 64 条评测可达 Hit@5/Recall@10/MRR@10=1.0000、nDCG@10=0.9989、负例通过率=1.0000，合成集与无词表基线不变。Web UI 词表页与 MCP/契约指南同步说明别名搜索行为。
 - **Windows 无黑窗桌面入口（D-081）**：新增 GUI 子系统脚本入口 `cubbyw`（`[project.gui-scripts]` → `cubby_library.interfaces.desktop:gui_main`，由 `pythonw` 宿主执行，等价于 `cubby desktop`，不显示 `cubby.exe` 黑色控制台窗）；参数 `--home/--host/--port/--file-port` 与 `cubby desktop` 一致，参数错误与 `--help` 用系统消息框提示。

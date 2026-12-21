@@ -10,7 +10,8 @@ INSTRUCTIONS = "\n".join(
         "词表供打标与检索参考，入库不拦截、不自动改标签；检索时按 aliases 改写自由文本查询，不改写硬过滤。",
         "2. 标准入库顺序：find_duplicate（传 file_hash）→ get_upload_url（purpose=asset；"
         "视频再传 purpose=preview 封面，可选 purpose=proxy）→ 对返回的 upload_url 发 HTTP PUT 上传文件 → "
-        "create_asset 提交元数据与对象 key → "
+        "create_asset 提交元数据与对象 key；新建图片/视频响应顶层 near_duplicates 是感知哈希近重复提示"
+        "（同媒体类型最多 5 条，不阻止入库、不等于精确重复，需核对是否误传变体）；"
         "get_asset 检查 vector_status 或用 search_assets 验证可检索。",
         "3. 硬规则：caption（2–120 字）、description（20–4000 字）、tags（1–20 个）必填；"
         "视频必须提供 preview_key 与 technical{duration,width,height}；音频必须提供 category 与 technical{duration}，"
