@@ -106,7 +106,33 @@ macOS 示例：`cubby home set ~/CubbyData`。
 
 开发环境与正式环境的操作体验一致，没有绕过鉴权或校验的开发开关，区别只在代码来源、数据目录、端口与配置。也可用 `CUBBY_ENV=dev` 配合 `python -m cubby_library <命令>` 验证；临时指定其他数据目录可加 `--home <目录>`（只覆盖本次，不修改已保存指针）。
 
-## 4. 常见问题与排障
+## 4. 备份与恢复
+
+`cubby backup` 生成单文件 zip，包含 `data/library.db` 的一致快照与数据库引用的全部素材对象：
+
+```powershell
+cubby backup
+cubby backup -o D:\CubbyBackups\cubby-20261221.zip
+```
+
+- 默认输出到当前数据目录下 `data/backups/cubby-backup-<UTC 时间>.zip`；不覆盖已有文件。
+- 备份用 SQLite backup API 先取数据库快照，再复制快照引用的对象，适合在服务运行时执行；若数据库引用的对象文件缺失会直接失败并清理临时文件。
+- 归档包含数据库（含访问令牌）与素材对象，请按敏感文件保管；不包含 `config/` 与 `models/`。
+- 归档内 `manifest.json` 记录格式版本、Schema 版本、素材数、对象清单与逐文件大小/SHA-256；媒体对象不压缩，数据库 deflate。
+
+恢复到空数据目录：
+
+```powershell
+cubby restore D:\CubbyBackups\cubby-20261221.zip --home D:\CubbyRestored
+cubby home set D:\CubbyRestored
+cubby models pull all
+```
+
+- 恢复前先停止使用目标数据目录的服务；`cubby restore` 拒绝覆盖已有 `data/library.db` 或已有素材对象的目录，不会破坏现有库。
+- 恢复会校验 manifest、逐文件 SHA-256、数据库完整性、对象引用与 Schema 版本（高于当前程序版本的备份拒绝恢复），校验通过后才移入目标目录的 `data/`。
+- `config/` 与 `models/` 不在备份中：按需恢复 `config/cubby.json`、`config/vocabulary.json`，模型用 `cubby models pull` 或 `--from` 重新准备；完成后用 `cubby home set <目录>` 切换或在启动参数中指定 `--home`。
+
+## 5. 常见问题与排障
 
 | 现象 | 处理 |
 | --- | --- |
@@ -124,7 +150,7 @@ macOS 示例：`cubby home set ~/CubbyData`。
 | Windows 启动桌面应用出现黑色控制台窗 | 使用 `cubby desktop`（Windows 自动转交 `pythonw`）或标准安装生成的 `cubbyw`；AI/脚本自动化使用隐藏窗口方式，不要直接持有 `cubby.exe desktop` 控制台进程 |
 | 局域网同事打不开页面 | 确认以 `--host 0.0.0.0` 启动或 `server.host` 已设为 `0.0.0.0`，并检查系统防火墙是否放行 8765 / 8766 |
 
-## 5. 评测与性能基准脚本
+## 6. 评测与性能基准脚本
 
 - 检索质量评测：`python scripts/eval_retrieval.py --models-from <models 目录> [--mode fixture|real] [--queries <jsonl>] [--filters <jsonl>] [--library-home <Cubby 数据目录>] [--report-dir <目录>] [--json]`（合成集默认 `tests/eval/fixtures/`，支持基线/快照对比与真实库只读副本评测；模型目录默认优先 `CUBBY_EVAL_MODELS_DIR`，否则取当前环境数据目录下 `models/`，无法解析时必须显式传 `--models-from`；口径见 [design/05](design/05-检索与向量.md) §2 与 [adr/decisions.md](adr/decisions.md) D-085）。
 - 真实库本地评测集与打标评测：`python scripts/build_eval_set.py --library-home <Cubby 数据目录> --out-dir <仓库外目录>` 只读派生过滤/打标草稿/usage 查询；`python scripts/eval_tagging.py --mode fixture|real [--cases ...] [--library-home ... | --actual ...] [--report-dir <目录>]`；`python scripts/calibrate_retrieval.py --report <评测 JSON> [--export-failures <路径> --export-only]` 离线校准门槛/权重或导出失败查询回流草稿。真实库内容严禁提交到仓库。

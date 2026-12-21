@@ -12,7 +12,7 @@ Cubby 是运行在本机或局域网里的素材库服务：Agent 通过 MCP 工
 | --- | --- | --- |
 | 主服务（默认 8765） | `cubby_library/interfaces/rest/app.py`、`cubby_library/interfaces/mcp/server.py` | MCP `POST /mcp`（streamable-http）、REST `/api/*`、内嵌单文件 Web UI `/` |
 | 文件通道（默认 8766） | `cubby_library/interfaces/file_channel.py` | `PUT /upload/<签名令牌>`、`GET /download/<签名令牌>`、`GET /health`；只认 HMAC 签名令牌，不认 Bearer 或 Cookie |
-| CLI | `cubby_library/interfaces/cli.py` 及 `cli_home.py`、`cli_models.py`、`cli_doctor.py`、`cli_remote.py` | `serve` / `desktop` / `home` / `models` / `doctor` / `upload` / `download`；`upload` / `download` 内部走 MCP 工具与签名文件通道，不另写业务逻辑 |
+| CLI | `cubby_library/interfaces/cli.py` 及 `cli_home.py`、`cli_models.py`、`cli_doctor.py`、`cli_remote.py`、`cli_backup.py` | `serve` / `desktop` / `home` / `models` / `doctor` / `upload` / `download` / `backup` / `restore`；`upload` / `download` 内部走 MCP 工具与签名文件通道，`backup` / `restore` 直接操作本地数据目录，不另写业务逻辑 |
 | 桌面模式 | `cubby_library/interfaces/desktop.py` | 后台启动主服务与文件通道，用本机 Edge/Chrome 应用窗口打开 Web UI，关闭窗口即停止 |
 | 后台向量 worker | `cubby_library/embedding/worker.py` | 单线程后台任务：为入库或修改过的资产生成文本与图像向量，维护向量状态与缓存 |
 | 每日维护 | `cubby_library/maintenance.py` | 启动时执行一轮、之后每 24 小时一次：按保留期清理审计/用量明细，回收未被引用且超过 7 天宽限期的对象与遗留 `.part` 文件 |
@@ -59,7 +59,7 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 
 ### 存储与数据目录
 
-`cubby home set <目录>` 指定数据目录（无默认值）：`data/library.db`（SQLite WAL）、`data/objects/{images,videos,audios,previews,proxies}/...`、`data/backups/`、`config/cubby.json`、`config/vocabulary.json`、`config/session-secret.txt`、`logs/`、`models/<模型名>/`。表结构见 [03-资产模型与数据契约.md](design/03-资产模型与数据契约.md) 第 4 节。
+`cubby home set <目录>` 指定数据目录（无默认值）：`data/library.db`（SQLite WAL）、`data/objects/{images,videos,audios,previews,proxies}/...`、`data/backups/`（迁移前备份与 `cubby backup` 归档）、`config/cubby.json`、`config/vocabulary.json`、`config/session-secret.txt`、`logs/`、`models/<模型名>/`。表结构见 [03-资产模型与数据契约.md](design/03-资产模型与数据契约.md) 第 4 节；一致性备份/恢复见 [04-接口与WebUI.md](design/04-接口与WebUI.md) §3 与 [install.md](install.md) 第 4 节。
 
 ## 关键设计取舍
 

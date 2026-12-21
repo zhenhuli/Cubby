@@ -7,7 +7,7 @@
 ### 安装、使用或部署 Cubby（用户 / 管理员）
 
 1. [README.md](https://github.com/zhenhuli/Cubby/blob/main/README.md)（或 [English](https://github.com/zhenhuli/Cubby/blob/main/README.en.md)）：定位、特性、快速开始
-2. [install.md](install.md)：安装、数据目录、模型拉取、启停、局域网开放、开发模式、排障
+2. [install.md](install.md)：安装、数据目录、模型拉取、启停、局域网开放、开发模式、备份恢复、排障
 3. [04-接口与WebUI.md](design/04-接口与WebUI.md)：MCP 工具、REST、CLI、Web UI 页面
 4. [02-产品定位与范围.md](design/02-产品定位与范围.md)：适用范围、边界与「不做什么」
 

@@ -1,4 +1,4 @@
-"""Cubby 命令行入口：serve / desktop / home / upload / download / doctor / models pull|list（docs/04 §3）。"""
+"""Cubby 命令行入口：serve / desktop / home / upload / download / backup / restore / doctor / models（docs/04 §3）。"""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 
 from cubby_library.config import Config, load_config
 from cubby_library.errors import CubbyError
+from cubby_library.interfaces.cli_backup import run_backup, run_restore
 from cubby_library.interfaces.cli_doctor import run_doctor
 from cubby_library.interfaces.cli_home import run_home_set, run_home_show
 from cubby_library.interfaces.cli_models import run_models_list, run_models_pull
@@ -72,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_home_parser(subparsers)
     _add_upload_parser(subparsers)
     _add_download_parser(subparsers)
+    _add_backup_parser(subparsers)
     doctor = subparsers.add_parser("doctor", help="自检运行环境并输出中文清单")
     doctor.add_argument("--home", default=None, help=_HOME_HELP)
     doctor.add_argument("--json", action="store_true", help="输出 JSON 自检结果")
@@ -134,6 +136,19 @@ def _add_download_parser(subparsers: argparse._SubParsersAction[argparse.Argumen
     download.add_argument("--server", default=None, help="主服务地址（默认本机配置端口）")
     download.add_argument("--token", default=None, help="访问令牌（局域网远程调用需要）")
     download.add_argument("--home", default=None, help=_LOCAL_HOME_HELP)
+
+
+def _add_backup_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    backup = subparsers.add_parser("backup", help="备份数据库与素材对象为 zip 归档")
+    backup.add_argument(
+        "-o", "--output", default=None, help="备份文件路径（默认 data/backups/cubby-backup-<时间>.zip）"
+    )
+    backup.add_argument("--home", default=None, help=_HOME_HELP)
+    backup.add_argument("--json", action="store_true", help="输出 JSON")
+    restore = subparsers.add_parser("restore", help="从备份归档恢复到空数据目录")
+    restore.add_argument("archive", help="备份 zip 文件路径")
+    restore.add_argument("--home", default=None, help="目标数据目录（须尚无数据库与对象）")
+    restore.add_argument("--json", action="store_true", help="输出 JSON")
 
 
 def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
@@ -310,34 +325,42 @@ def run_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dispatch(args: argparse.Namespace) -> int:
+    if args.command == "serve":
+        return run_serve(args)
+    if args.command == "desktop":
+        from cubby_library.interfaces.desktop import relay_desktop_to_pythonw, run_desktop
+
+        if relay_desktop_to_pythonw(args):
+            return 0
+        return run_desktop(args)
+    if args.command == "home":
+        return run_home_set(args) if args.home_command == "set" else run_home_show(args)
+    if args.command == "upload":
+        return run_upload(args)
+    if args.command == "download":
+        return run_download(args)
+    if args.command == "backup":
+        return run_backup(args)
+    if args.command == "restore":
+        return run_restore(args)
+    if args.command == "doctor":
+        return run_doctor(args)
+    if args.command == "models":
+        if args.models_command == "list":
+            return run_models_list(args)
+        return run_models_pull(args)
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """命令行主入口；返回退出码。"""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "serve":
-            return run_serve(args)
-        if args.command == "desktop":
-            from cubby_library.interfaces.desktop import relay_desktop_to_pythonw, run_desktop
-
-            if relay_desktop_to_pythonw(args):
-                return 0
-            return run_desktop(args)
-        if args.command == "home":
-            return run_home_set(args) if args.home_command == "set" else run_home_show(args)
-        if args.command == "upload":
-            return run_upload(args)
-        if args.command == "download":
-            return run_download(args)
-        if args.command == "doctor":
-            return run_doctor(args)
-        if args.command == "models":
-            if args.models_command == "list":
-                return run_models_list(args)
-            return run_models_pull(args)
+        return _dispatch(args)
     except CubbyError as exc:
         hint = f"（{exc.hint}）" if exc.hint else ""
         label = "启动失败" if args.command == "serve" else "错误"
         print(f"{label}：{exc.message}{hint}", file=sys.stderr)
         return 1
-    return 1

@@ -6,6 +6,7 @@
 
 ### Added
 
+- **DB + objects 一致性备份与恢复（D-093）**：新增 `cubby backup [-o <zip>] [--home <目录>] [--json]` 与 `cubby restore <zip> [--home <目录>] [--json]`。备份用 SQLite backup API 取一致数据库快照，再流式打包快照引用的全部对象，附 `manifest.json` 记录格式版本、Schema 版本、素材数及逐文件大小/SHA-256；默认输出 `data/backups/cubby-backup-<时间>.zip`，不覆盖已有文件。恢复先校验清单、哈希、数据库完整性与对象引用，仅允许恢复到尚无数据库与素材对象的目录，校验通过后移入 `data/`；不包含 `config/` 与 `models/`，不常驻后台、不新增依赖。
 - **词表别名参与检索查询扩展（D-092）**：`config/vocabulary.json` 的 `aliases` 现在会在自由文本检索时按最长匹配改写为规范词，再进入标签/全文/文本语义/图像语义四路召回与相关度门槛；支持大小写不敏感、ASCII 整词边界、单层不二次扫描，硬过滤参数与入库数据不改写，词表为空或损坏时按原查询降级。真实库评测会同步复制来源词表；隔离词表下真实库 64 条评测可达 Hit@5/Recall@10/MRR@10=1.0000、nDCG@10=0.9989、负例通过率=1.0000，合成集与无词表基线不变。Web UI 词表页与 MCP/契约指南同步说明别名搜索行为。
 - **Windows 无黑窗桌面入口（D-081）**：新增 GUI 子系统脚本入口 `cubbyw`（`[project.gui-scripts]` → `cubby_library.interfaces.desktop:gui_main`，由 `pythonw` 宿主执行，等价于 `cubby desktop`，不显示 `cubby.exe` 黑色控制台窗）；参数 `--home/--host/--port/--file-port` 与 `cubby desktop` 一致，参数错误与 `--help` 用系统消息框提示。
 - 运行模式与在线切换：新增仅本机内置令牌可用的 `GET/POST /api/server/mode` 与 `/api/config.mode`；Web UI 侧栏底部显示「本机模式 / 局域网模式」，本机身份可打开弹窗查看地址并在线切换，主服务与文件通道同步重新监听并持久化 `config/cubby.json`，切换中防并发、失败自动回滚并返回中文原因（D-075）。

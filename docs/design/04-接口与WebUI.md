@@ -104,8 +104,10 @@
 | `cubby doctor` | 自检并输出中文清单：Python 版本、依赖、`data/`/`config/` 可写性、端口占用、模型可用性；关键项全过退出码 0，否则非 0 |
 | `cubby upload <file>` | 上传并入库：自动识别/指定 `--media-type`，计算 sha256 先查重；无重复则申请 URL 上传原文件（及视频必传 `--preview <file>`、可选 `--proxy <file>`），最后提交 `create_asset`。元数据参数：`--caption`（必填）、`--description`（必填）、`--tags a,b`（必填）、`--extra-keywords a,b`、`--attributes k=v`（可重复）、`--category`、`--transcript-file <file>`、`--duration`/`--width`/`--height`（视频必传全部、音频必传 duration）、`--batch-id`（`owner` 由令牌名称自动写入，不接受手工指定）；输出入库结果摘要或 `--json` 原始响应 |
 | `cubby download <asset_id> [-o <文件>] [--variant original\|preview\|proxy] [--force]` | 调 `get_download_url` 后从文件通道流式下载；目标文件已存在时默认拒绝覆盖 |
+| `cubby backup [-o <zip>] [--home <目录>] [--json]` | 用 SQLite backup API 生成一致数据库快照，再把快照引用的全部对象流式写入单文件 zip（媒体对象不压缩，数据库 deflate）；归档含 `manifest.json`（格式版本、创建时间、Schema 版本、素材数、逐文件大小与 SHA-256）与 `library.db`、`objects/...`。默认输出 `data/backups/cubby-backup-<UTC 时间>.zip`，不覆盖已有文件；可运行中备份，缺少被引用对象时失败并清理残留临时文件。归档含数据库（含访问令牌）与素材对象，不含 `config/`、`models/` |
+| `cubby restore <zip> [--home <目录>] [--json]` | 校验 manifest、逐文件 SHA-256、数据库完整性、对象清单与数据库引用一致、Schema 版本不高于当前程序；仅恢复到尚无 `library.db` 且无素材对象的目录，先解压到临时目录校验成功后再移入 `data/`，不覆盖已有数据；恢复后可执行 `cubby home set <目录>` 并使用该目录；不恢复 `config/` 与 `models/` |
 
-- CLI 不是第二套业务逻辑：`upload`/`download` 内部通过 MCP 工具（`find_duplicate`、`get_upload_url`、`create_asset`、`get_download_url`）与签名文件通道完成，校验与落库仍由服务端唯一实现。
+- CLI 不是第二套业务逻辑：`upload`/`download` 内部通过 MCP 工具（`find_duplicate`、`get_upload_url`、`create_asset`、`get_download_url`）与签名文件通道完成，校验与落库仍由服务端唯一实现。`backup`/`restore` 直接操作本地数据目录的 SQLite 与对象文件，不依赖运行中的服务；恢复前应停止使用目标数据目录的服务，恢复时拒绝覆盖已有数据库或素材对象。
 - 需要人工批量入库时使用 `cubby upload`；Agent 入库走 MCP 工具。Web UI 不提供上传入口（见 02 与 §5）。
 
 ## 4. REST `/api/*`

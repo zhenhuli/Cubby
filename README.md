@@ -159,7 +159,7 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 | --- | --- |
 | [docs/README.md](docs/README.md) | 文档地图：按身份选择阅读路径（用户 / 贡献者 / 设计细节） |
 | [docs/architecture.md](docs/architecture.md) | 架构概览：组件、请求流、模块边界与关键设计取舍 |
-| [docs/install.md](docs/install.md) | 安装与运维详解：pipx / 源码安装、升级卸载、双环境隔离、启停、模型拉取、评测脚本与排障 |
+| [docs/install.md](docs/install.md) | 安装与运维详解：pipx / 源码安装、升级卸载、双环境隔离、启停、模型拉取、备份恢复、评测脚本与排障 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) / [English](CONTRIBUTING.en.md) | 贡献指南：开发环境、验证门禁、代码与测试要求、提交与 PR 流程 |
 | [SECURITY.md](SECURITY.md) | 安全策略与漏洞私下报告渠道 |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 行为准则 |

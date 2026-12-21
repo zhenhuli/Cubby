@@ -857,3 +857,14 @@
   5. **验证结果**：合成集 30 条查询指标与快照不变（Hit@5=1.0000、Recall@10=1.0000、MRR@10=0.9792、nDCG@10=0.9746、负例通过率=1.0000）；真实库 64 条在无词表时指标不变（Hit@5=0.9767、Recall@10=0.9690、MRR@10=0.9767、nDCG@10=0.9739、负例通过率=1.0000）。在仓库外隔离副本配置一组通用别名的测试词表后，同一真实库 64 条查询达到 Hit@5=1.0000、Recall@10=1.0000、MRR@10=1.0000、nDCG@10=0.9989、负例通过率=1.0000（原有两条改写缺口均被覆盖、21 条负例零回归，`exit=0`）；该测试词表不进入仓库或正式库。
 - 原因：词表别名是用户显式维护的业务知识，改写确定、可解释、零新增模型与依赖；把别名放到语义编码与词法召回前统一生效，能让用户侧口语别名与素材规范词对齐，同时不改动硬过滤与入库数据，能解决 D-091 中靠模型变换难以稳定分开的改写召回缺口。
 - 影响：新增 `cubby_library/retrieval/aliases.py`、`tests/unit/test_query_aliases.py`；修改 `cubby_library/services/search.py`、`scripts/eval_kit/runner.py`、`cubby_library/interfaces/mcp/descriptions.py`、`cubby_library/static/index.html`、`tests/integration/test_search_stage4.py`、`tests/unit/test_eval_kit_core.py`、`contracts/guides/search.md`、`contracts/guides/vocabulary.md`、`docs/design/02-产品定位与范围.md`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/05-检索与向量.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 公开响应结构、模型、门槛、权重、依赖与快照，不自动 push；真实库评测集与报告仍在仓库外维护。
+
+## D-093 DB + objects 一致性备份与恢复
+- 日期：2026-12-21
+- 背景：审计核实后确认现有备份仅覆盖数据库迁移前自动快照，缺少包含素材对象的一致性备份与可验证的恢复操作路径；用户要求优先做轻量、低占用的离线备份恢复，不引入常驻任务或新依赖。
+- 决策：
+  1. **CLI 路径**：新增 `cubby backup [-o <zip>] [--home <目录>] [--json]` 与 `cubby restore <zip> [--home <目录>] [--json]`；直接操作本地数据目录，不依赖运行中的服务，不新增 REST/MCP 接口与后台调度。
+  2. **一致性备份**：`backup` 先用 SQLite backup API 生成独立数据库快照，再从该快照读取 `assets` 引用的 `asset_key`/`preview_key`/`proxy_key` 并流式写入 zip；媒体对象 `ZIP_STORED` 不压缩、数据库 `ZIP_DEFLATED`，归档内附 `manifest.json`（格式 `cubby-backup` v1、创建时间、Schema 版本、素材数、对象数、逐文件大小与 SHA-256）；先写 `.part` 再原子替换，不覆盖已有归档，缺对象或失败时清理临时文件。默认输出 `data/backups/cubby-backup-<UTC 时间>.zip`；归档含数据库（含访问令牌）与素材对象，不含 `config/` 与 `models/`。
+  3. **安全恢复**：`restore` 仅允许恢复到尚无 `data/library.db` 且无素材对象的目录；校验 zip 结构、manifest、路径与对象 key、逐文件 SHA-256、数据库 `quick_check`、Schema 版本不高于当前程序及对象清单与数据库引用一致，先在目标父目录临时目录解压验证，再移入 `data/`；不接受符号链接或目录条目，防止路径穿越与覆盖已有数据。
+  4. **文档与测试**：更新 `docs/design/03`（备份目录）、`docs/design/04` §3、`docs/design/07` 数据安全验收、`docs/architecture.md`、`docs/install.md`、`CHANGELOG.md`；新增本地 unit tests 覆盖往返恢复、无对象库、缺对象、已有目标冲突、损坏/篡改/越界归档、manifest 校验与 CLI JSON 输出。
+- 原因：单文件 zip 便于拷贝与归档，SQLite 快照 + 引用对象集合在无双写/大模型的前提下提供足够一致性；拒绝覆盖非空目标与先校验后落盘避免恢复过程破坏现有库；不引入新依赖、不常驻后台，符合小电脑低占用约束。
+- 影响：新增 `cubby_library/storage/backup.py`、`cubby_library/storage/backup_manifest.py`、`cubby_library/services/backup.py`、`cubby_library/interfaces/cli_backup.py`、`tests/unit/test_backup_service.py`；修改 `cubby_library/interfaces/cli.py`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/architecture.md`、`docs/install.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改数据库 Schema、依赖、REST/MCP 接口与运行中服务，不自动 push。
