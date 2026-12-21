@@ -140,6 +140,11 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert "state.filters.sort = sort;" in html
         assert 'setHidden(byId("who"), Boolean(session.is_host))' in html
         assert 'byId("identity").textContent = session.is_host ? ""' in html
+        # 运行模式入口仅本机身份显示；局域网其他令牌登录后不显示本机/局域网模式
+        assert "setHidden(button, !host)" in html
+        assert "if (!host) { clearNode(button); return; }" in html
+        assert ".mode-switch.static" not in html
+        assert '"当前运行模式"' not in html
         assert 'if (currentMode === "lan")' in html
         assert 'text: "当前模式"' in html and 'text: "可切换的模式"' in html
         assert "/mcp-config" in html and "复制 MCP 配置" in html

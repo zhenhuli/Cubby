@@ -823,3 +823,13 @@
   4. **验证结果**：扩容后基线（D-088 逻辑）为 Hit@5=0.9767、Recall@10=0.9690、MRR@10=0.9767、nDCG@10=0.9732、负例通过率=0.9048（2 条近域负例误报，`exit=1`）；加音频门槛后 Hit@5/Recall@10/MRR@10 不变、nDCG@10 升至 0.9739、负例通过率 1.0000（`exit=0`，仅 easy/medium too_easy 警告）；剩余 2 条 gate_rejected 为已知边界 `r_usage_vlog_video` 的 `should_hit`（text_sim=0.4866 < 0.51）与 `rp_oldhouse_boat`（text_sim=0.481、无词法覆盖的改写召回缺口）。合成集 30 条指标不变（Hit@5=1.0000、Recall@10=1.0000、MRR@10=0.9792、nDCG@10=0.9746、负例通过率=1.0000），Top10 快照按 `q_vlog_city_night` 裁剪 1 条非 gold 音频尾部（`bgm_city`）更新。探针中 `老式打字机的敲击声`、`鼠标点击的声音` 全部变为 `total=0`，其余改写正向 Top1 不变，「夏天旅行用的轻快背景音乐」返回数由 4 收敛为 3。
 - 原因：自然语言改写与近域难负例才能暴露单一绝对阈值的误报边界；音频只有文本语义一路证据，提高其文本置信门槛符合模态特性，且校准区间两侧证据充分、不伤害图像/视频的视觉互补与词法精确命中；剩余改写召回缺口保留为已知边界，不引入过拟合的词表/别名或硬编码改写，后续可结合评测集继续评估查询扩展或重排模型。
 - 影响：修改 `cubby_library/retrieval/constants.py`、`cubby_library/retrieval/gate.py`、`cubby_library/services/search_ranking.py`、`scripts/eval_kit/runner.py`、`scripts/calibrate_retrieval.py`、`tests/unit/test_retrieval_gate.py`、`tests/unit/test_eval_kit_assets.py`、`tests/eval/fixtures/snapshot.json`、`docs/design/05-检索与向量.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 公开响应结构、显式过滤、通用文本/视觉门槛与重排权重、依赖与前端，不自动 push。真实库评测集与报告在仓库外维护。
+
+## D-090 运行模式入口仅本机身份显示
+- 日期：2026-12-21
+- 背景：Web UI 侧栏底部的运行模式入口对所有登录用户都显示（非本机令牌只能只读看到「本机模式 / 局域网模式」）。用户要求只有本机身份的 Web UI 显示模式，其他用户登录后不用显示当前是本机模式还是局域网模式。
+- 决策：
+  1. `renderModeSwitch()` 在非本机身份时隐藏 `#mode-switch` 并清空内容，不再渲染静态模式名称、模式圆点与「当前运行模式」提示；仅本机身份显示当前模式按钮（可点击打开模式弹窗）。
+  2. 删除 `.mode-switch.static` 样式与 `aria-disabled` 静态态逻辑；`handleModeSwitchClick()`、`loadModeInfo()` 与 `/api/server/mode` 的主机专属校验保持不变，后端接口与 `/api/config.mode` 契约不变。
+  3. 测试与文档：`tests/integration/test_web_ui_stage5.py` 增加非本机隐藏模式入口、静态样式与旧 title 文案已移除的断言；同步更新 `docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md` 与 `CHANGELOG.md`。
+- 原因：运行模式及其切换只与本机管理者有关，局域网协作者只需要知道自己的权限和名称；继续向非本机用户展示模式名称没有信息价值，且与模式切换强相关的地址/切换能力本就只对主机开放。
+- 影响：修改 `cubby_library/static/index.html`、`tests/integration/test_web_ui_stage5.py`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`CHANGELOG.md`；不改后端接口、权限、数据库、依赖与 CSP，不自动 push。取代 D-075 第 3 条中“其他令牌只读显示模式”的展示约定，以及 D-079 第 4 条中“局域网其他用户的只读运行模式展示保持不变”的表述。
