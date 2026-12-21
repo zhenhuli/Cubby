@@ -62,6 +62,7 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "get_contract",
             "本机模式",
             "局域网模式",
+            "以图搜图",
             "语义搜索",
             "常用标签",
             "分组与标签",
@@ -81,6 +82,9 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "who",
             "search-form",
             "search-mode",
+            "image-query-input",
+            "image-query-btn",
+            "image-query-preview",
             "media-type-tabs",
             "category-tabs",
             "status-filter",
@@ -131,6 +135,9 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "tag-suggest",
             "search-form",
             "filter-q",
+            "image-query-input",
+            "image-query-btn",
+            "image-query-preview",
             "search-mode",
             "active-filters",
         )
@@ -138,6 +145,12 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert positions == sorted(positions)
         assert "点击「清除全部」" in html and "点击「重置」" not in html
         assert "state.filters.sort = sort;" in html
+        # 「清除全部」必须同时退出传图搜图状态，且保留当前排序
+        assert re.search(
+            r"function resetFilters\(\) \{\s*const sort = state\.filters\.sort;\s*"
+            r"clearImageQuery\(true\);",
+            html,
+        )
         assert 'setHidden(byId("who"), Boolean(session.is_host))' in html
         assert 'byId("identity").textContent = session.is_host ? ""' in html
         # 运行模式入口仅本机身份显示；局域网其他令牌登录后不显示本机/局域网模式

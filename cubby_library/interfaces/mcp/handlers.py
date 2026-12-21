@@ -33,6 +33,9 @@ def _dispatch_query(
         return services.transfers.get_download_url(principal, args, request_host=request_host)
     if name == "search_assets":
         return services.search.search(principal, args)
+    if name == "search_by_image":
+        payload = {key: value for key, value in args.items() if key != "image_key"}
+        return services.image_search.search_by_image_key(principal, str(args["image_key"]), payload)
     return None
 
 
@@ -88,7 +91,12 @@ def run_tool(
         error = CubbyError("INVALID_ARGUMENT", "工具参数必须是 JSON 对象", hint="用 arguments 对象传参")
         return True, error.to_dict()
     try:
-        guide = "vocabulary" if name == "update_vocabulary" else "ingest"
+        if name == "update_vocabulary":
+            guide = "vocabulary"
+        elif name in {"search_assets", "search_by_image"}:
+            guide = "search"
+        else:
+            guide = "ingest"
         validate_payload_against_schema(tool["inputSchema"], arguments, guide=guide)
         payload = _dispatch(name, arguments, principal, services, request_host)
         return False, payload

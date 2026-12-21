@@ -11,9 +11,9 @@
 
 ## 核心特性
 
-- **Agent 原生（MCP）**：内置 13 个 MCP 工具（`streamable-http`）。Agent 自己取契约（`get_contract`）、查重、申请上传、入库、检索与下载；字段不全被拒时按逐字段错误提示自我修正，不需要人手工填表，也不需要读源码。
+- **Agent 原生（MCP）**：内置 14 个 MCP 工具（`streamable-http`）。Agent 自己取契约（`get_contract`）、查重、申请上传、入库、检索（含传图搜图）与下载；字段不全被拒时按逐字段错误提示自我修正，不需要人手工填表，也不需要读源码。
 - **严格入库校验**：`caption` / `description` / `tags` 必填并有长度限制；视频必传封面与时长/尺寸，音频 `voice` 必传逐字稿；信息不完整直接拒绝，避免“存进去却搜不到”。强制去重，同一内容只存一份。
-- **四路混合检索**：标签 + SQLite FTS5 全文 + 中文文本语义（`bge-small-zh-v1.5`）+ 图像语义（Chinese-CLIP，支持以文搜图、以文搜视频封面），RRF 融合后重排；每条结果带命中原因，模型缺失或向量未就绪时自动降级并在 `notes` 说明。
+- **四路混合检索**：标签 + SQLite FTS5 全文 + 中文文本语义（`bge-small-zh-v1.5`）+ 图像语义（Chinese-CLIP，支持以文搜图、以文搜视频封面），RRF 融合后重排；同时支持传图搜图（上传参考图或 Web UI 选择图片，按画面相似度找回图片与视频封面，查询图不入库）；每条结果带命中原因，模型缺失或向量未就绪时自动降级并在 `notes` 说明。
 - **局域网共享与权限**：只读 / 读写多令牌 + 内置「本机」主人令牌；读写令牌只能修改自己创建的素材；误删默认归档、可恢复，彻底删除仅主人可做且需二次确认；令牌页一键「复制 MCP 配置」发给同事或 Agent。
 - **程序与数据分离**：不设默认数据目录，首次由用户指定；升级或重装程序自动沿用；正式环境与开发环境的数据目录、端口与配置完全隔离，可同时运行。
 - **轻量、自持、可离线**：数据库与对象文件都在本地（SQLite + 对象目录）；单文件 Web UI，无 CDN、无外部字体/脚本、无遥测；仓库与发布包不内置模型，按需拉取或从本地目录复制。
@@ -90,7 +90,7 @@ Cubby 主服务（8765）
 }
 ```
 
-13 个工具：`get_contract`、`library_health`、`find_duplicate`、`get_upload_url`、`create_asset`、`get_asset`、`update_asset`、`search_assets`、`archive_asset`、`restore_asset`、`delete_asset`、`get_download_url`、`update_vocabulary`。各工具权限、参数与副作用见 [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md)。
+14 个工具：`get_contract`、`library_health`、`find_duplicate`、`get_upload_url`、`create_asset`、`get_asset`、`update_asset`、`search_assets`、`search_by_image`、`archive_asset`、`restore_asset`、`delete_asset`、`get_download_url`、`update_vocabulary`。各工具权限、参数与副作用见 [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md)。
 
 ## CLI 速查
 
@@ -172,8 +172,8 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 | [docs/design/01-AI开发治理.md](docs/design/01-AI开发治理.md) | 工程规范与 AI 辅助开发治理：硬约束、改动流程、代码干净标准、门禁、文档治理 |
 | [docs/design/02-产品定位与范围.md](docs/design/02-产品定位与范围.md) | 产品定位、原则、目标用户与规模、核心场景、不做的事、词表规则、成功标准 |
 | [docs/design/03-资产模型与数据契约.md](docs/design/03-资产模型与数据契约.md) | 统一资产模型、字段契约与严格校验、数据目录、配置、SQLite 表结构、错误码、安全 |
-| [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md) | 服务端口与文件通道、MCP 工具集（13 个）、REST 端点、CLI、Web UI 页面规格 |
-| [docs/design/05-检索与向量.md](docs/design/05-检索与向量.md) | 文本拼装、四路召回与融合重排、模型交付与降级、评测调优 |
+| [docs/design/04-接口与WebUI.md](docs/design/04-接口与WebUI.md) | 服务端口与文件通道、MCP 工具集（14 个）、REST 端点、CLI、Web UI 页面规格 |
+| [docs/design/05-检索与向量.md](docs/design/05-检索与向量.md) | 文本拼装、四路召回与融合重排、传图搜图、模型交付与降级、评测调优 |
 | [docs/design/06-AI素材治理.md](docs/design/06-AI素材治理.md) | 人驱动巡检、主机/令牌权限划分、审计与只读健康度/用量 |
 | [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md) | 测试分层与 P0 旅程、覆盖率与门禁、性能基线、缺陷分级与发布验收 |
 | [docs/design/08-重构计划与文档规范.md](docs/design/08-重构计划与文档规范.md) | 仓库目录结构、数据目录、安装/启停/打包、重构阶段（历史计划）、AGENTS.md |

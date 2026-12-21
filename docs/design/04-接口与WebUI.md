@@ -42,7 +42,7 @@
 - **查重为强制去重**：`file_hash` 全局唯一，同一内容只允许存在一条资产；重复入库返回既有资产，不新建记录。`find_duplicate` 仅做 `file_hash`/`asset_key` 精确查重；感知哈希近重复提示见 03 §2.4 与 `create_asset` 的 `near_duplicates`。
 - **预览与代理全部由调用方提供**：调用方/CLI 用 `purpose=preview`（视频/音频封面图）与 `purpose=proxy`（浏览器可播视频/音频）上传；库端不生成缩略图、不抽帧、不转码；图片在 Web UI 直接使用原图。
 
-## 2. MCP 工具集（13 个）
+## 2. MCP 工具集（14 个）
 
 - 传输：`streamable-http`，路径 `/mcp`，与 REST / Web UI 共用主服务端口（正式环境默认 8765，开发环境默认 8865）。
 - 鉴权：不再按来源 IP 免令牌；`/mcp` 只认 `Authorization: Bearer <token>`（不接受 Cookie）。本机 MCP/CLI 使用内置「本机」主人令牌获得主人权限（`desktop`/`serve` 启动时自动注入桌面窗口；令牌管理页「本机主人」卡片可复制本机 MCP 配置）；按令牌权限与资产归属判定。
@@ -60,6 +60,7 @@
 | `get_asset` | 只读 | 返回单条资产完整字段 + `vector_status`（`text`/`image`：`pending\|ready\|failed\|unavailable`） |
 | `update_asset` | 读写（仅自己创建的资产） | 按 03 §7.2 修改可写字段（支持 `if_revision`）；主机可改任意资产；越权 `FORBIDDEN` |
 | `search_assets` | 只读 | 四路召回 + RRF + 相关度准入门槛（05 §3.5）+ 重排（05 §3.4）；**空查询 + 过滤/分页即资产列表**；显式过滤参数始终硬过滤且不被查询文字改写；返回 `items`、`total`（通过门槛的结果数）、`match_reason`、`notes`、`zero_hit`、`hint` |
+| `search_by_image` | 只读 | 传图搜图（05 §3.7，D-095）：`image_key` 必填，指向先用 `get_upload_url(purpose=preview, mime=image/*)` 上传的查询图片（`previews/` key，≤10 MB、≤4000 万像素，JPEG/PNG/WebP）；查询图不入库。支持与 `search_assets` 相同的硬过滤与 `limit/offset`，不支持 `query`/`sort`；用图像模型视觉塔编码查询图，与库内图片/视频封面图像向量做余弦相似度，门槛默认 `chinese-clip-vit-b16` 0.90，结果固定按相似度降序；音频不参与；返回结构同 `search_assets`，`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；模型不可用/编码失败返回零命中与 `visual: unavailable`。不写库（仅记用量），查询图片对象按孤儿宽限期回收 |
 | `archive_asset` | 读写（仅自己创建的资产） | 归档（软删除）：`status=archived`，对象与向量保留；主机可归档任意资产 |
 | `restore_asset` | 读写（仅自己创建的资产） | 恢复归档资产为 `active`；主机可恢复任意资产 |
 | `delete_asset` | **仅主机主人（持主人令牌）** | 彻底删除：资产必须已归档且提交 `confirm_asset_id=asset_id`；删除记录、标签、向量、FTS 与对象文件，不可恢复；其他令牌调用返回 `FORBIDDEN`；Web UI 彻底删除走同一逻辑 |
@@ -74,7 +75,7 @@
 
 - **服务端 `instructions`（`initialize` 返回，精炼约 ≤3KB）**：包含以下必读要点：
   1. 入库/查询前先调 `get_contract`（`section=all` 或分别取 guides/schemas/vocabulary）；词表供打标与检索参考，不拦截、不自动改标签；检索时按 `aliases` 改写自由文本查询，不改写硬过滤；
-  2. 入库顺序：`find_duplicate` → `get_upload_url`（asset/preview/proxy）→ HTTP PUT 文件 → `create_asset` → `get_asset` 检查 `vector_status` 或用 `search_assets` 验证；
+  2. 入库顺序：`find_duplicate` → `get_upload_url`（asset/preview/proxy）→ HTTP PUT 文件 → `create_asset` → `get_asset` 检查 `vector_status` 或用 `search_assets` 验证；传图搜图先 `get_upload_url(purpose=preview, mime=image/*)` 上传查询图，再 `search_by_image(image_key)`；
   3. 硬规则：`caption/description/tags` 必填与长度限制；视频必传 `preview_key` 与 `technical(duration,width,height)`；音频必传 `duration` 且 `voice` 必传 `transcript`；图片 `preview_key` 与 `transcript` 必须为空；禁止伪造 `asset_key`/哈希；
   4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。`caption` 具体一句话；`tags` 3–8 个短分类词；`extra_keywords` 放同义词/品牌/细节；`attributes` 用稳定键值；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；
   5. 校验失败按 `details.errors[]` 逐字段修正后重试，不重复提交同一非法 payload；命中归档资产返回 `duplicate_archived` 时不自动复活（按 03 §7.1 处理）。
@@ -82,11 +83,11 @@
 - **工具自描述（`tools/list`）**：每个工具写清用途、权限、关键参数含义与约束、副作用（是否写库/申请上传/删除）、典型错误；参数 description 与 JSON Schema 均带约束和示例；只读/读写/仅主机在描述中写明。
 - **`get_contract` 指南（单一真源 `contracts/guides/*.md`）**：
   - `ingest`（必读）：完整入库流程逐步说明；逐字段用途、必填、上下限、填写标准与正反例；按图片、视频、音频（bgm/voice/sfx）分别给出推荐字段组合与示例；**`description` 两层写法（首段检索摘要 + 后续剪辑可用性细节）与“检索后无需抽帧/重新检测即可判断素材内容与用法”的填写目标**；视频封面帧选择（最有代表性一帧，音频可选展示封面）；词表参考用法（分组、规范标签、别名、禁用词仅供自查）；`technical` 来源；错误码与修正闭环；重复与归档重复处理；入库后用 `get_asset` / `search_assets` 验证的方法。
-  - `search`：自然语言与标签/过滤写法、空查询列表与分页、`match_reason`/`notes`/`zero_hit` 解读、各检索路适用场景、下载流程。
+  - `search`：自然语言与标签/过滤写法、传图搜图、空查询列表与分页、`match_reason`/`notes`/`zero_hit` 解读、各检索路适用场景、下载流程。
   - `inspect`：主机巡检流程（`search_assets` 空查询翻页 → `get_asset` → 人确认 → `update_asset`）。
   - `vocabulary`：主机词表维护——`get_contract(section=vocabulary)` 读取当前词表 → 修改 → `update_vocabulary` 整体写回（字段上限、唯一性与单层别名校验、示例、错误处理、版本递增与审计）。
   - `get_contract` 支持 `section=guides`、`names=[...]` 限定；`section=all` 返回指南名称与摘要，不返回全文以控制上下文；指南、Schema、词表均带版本号。
-- **校验错误可操作**：`details.errors[]` 逐字段返回 `{field, code, message, hint}`，`hint` 写清期望（长度范围、缺失字段示例、该 `media_type`/`category` 的必填项）；错误顶层附 `guide`（入库为 `ingest`、词表为 `vocabulary`）与 `contract_hint`；禁止返回堆栈或含糊的“参数错误”。
+- **校验错误可操作**：`details.errors[]` 逐字段返回 `{field, code, message, hint}`，`hint` 写清期望（长度范围、缺失字段示例、该 `media_type`/`category` 的必填项）；错误顶层附 `guide`（入库为 `ingest`、词表为 `vocabulary`、检索为 `search`）与 `contract_hint`；禁止返回堆栈或含糊的“参数错误”。
 - **契约测试约束**：`verify.py` 检查指南文件存在且覆盖全部必填字段、各媒体模板、正反例与错误恢复说明；`tools/list` 描述与 `instructions` 非空且包含关键流程要点；指南示例能通过 Schema 校验（07 §1 契约测试）。
 
 ## 3. CLI `cubby`
@@ -112,7 +113,7 @@
 
 ## 4. REST `/api/*`
 
-- 用途：内置 Web UI 与浏览器访问；字段与校验复用 `contracts/schema` 与服务层，不写第二套逻辑；不提供上传、建议/复核与账号体系。
+- 用途：内置 Web UI 与浏览器访问；字段与校验复用 `contracts/schema` 与服务层，不写第二套逻辑；不提供上传入库、建议/复核与账号体系（`POST /api/search/image` 仅接收查询图片字节做检索，不保存为素材或对象）。
 - 鉴权：不按来源 IP 免令牌（回环访问同样需要凭证）；除公开端点外 `/api/*` 接受 Bearer 或 HttpOnly Cookie `cubby_session`；主人身份由内置「本机」主人令牌判定。公开端点仅 `/`、`/logo.png`、`/favicon.png`、`/favicon.ico`、`/api/config`、`/api/login`、`/api/logout`。错误统一为 03 §5 错误对象。
 - 来源防护：主服务挂载请求防护中间件——Host 白名单（IP 字面量、`localhost`、`server.public_host`，否则 403 `host_not_allowed`）与写请求同源校验（`Origin` 与 Host 同源，或无 `Origin` 时 `Sec-Fetch-Site` 为 `same-origin`/`none`，否则 403 `cross_site`）；主服务与文件通道 uvicorn 均设 `proxy_headers=False`，不信任代理头。
 
@@ -122,6 +123,7 @@
 | 会话 | `POST /api/login`、`POST /api/logout` | 公开 | 用令牌换取或清除 `cubby_session` Cookie（`HttpOnly; SameSite=Strict`；载荷 `{token_id, exp, fp}` 携带与令牌 secret 绑定的指纹，重置令牌后旧 Cookie 立即失效；响应含 `is_host`；桌面/自动打开浏览器通过 `#host-token=` fragment 自动登录）；登录失败限流；失败提示使用「管理员」等中性措辞 |
 | 运行模式 | `GET /api/server/mode`（仅主机）、`POST /api/server/mode`（仅主机） | 仅主机 | `GET` 返回 `{mode, host, port, file_port, local_url, lan_urls, public_url, switchable, pending_mode, last_error}`（`lan_urls` 仅包含检测到的主局域网 IPv4 地址，最多 1 个）；`POST` 入参 `{"mode":"local"\|"lan"}`，校验后异步重启主服务与文件通道、原子写回 `config/cubby.json` 并返回 `{ok, changed, ...snapshot}`；同模式提交只持久化不重启；切换中 `pending_mode` 为目标值且重复提交 409 `CONFLICT`；非法 mode 400 `INVALID_ARGUMENT`；服务未接入运行时 503 `RUNTIME_UNAVAILABLE`；重启/持久化失败回滚原 host 与配置并返回 `RUNTIME_UNAVAILABLE`；非主机 403、匿名 401；无 `ServerModeController` 的测试/嵌入环境 `GET` 按配置返回静态快照 |
 | 浏览 | `GET /api/assets` | 读 | 资产列表 + 搜索：支持 `q`、`media_type`、`category`、`tags`、`exclude_tags`、`status`、`owner`、`batch_id`、`duration_min/max`、分页与排序；返回结构同 MCP `search_assets`；空 `q` 即列表。Web UI 仅使用 `q/media_type/category/tags/status/sort/limit/offset`，其余参数保留给 MCP/CLI/高级调用方 |
+| 传图搜图 | `POST /api/search/image` | 读 | 请求体直接是查询图片字节（`Content-Type: image/jpeg\|image/png\|image/webp`，最大 10 MB、4000 万像素），查询参数为 `media_type`/`category`/`tags`/`exclude_tags`/`status`/`owner`/`batch_id`/`duration_min/max`/`limit`/`offset`；不接受 `q`/`query` 与非 `relevance` 的 `sort`；返回结构同 `search_assets`（`routes=["visual"]`、`visual_sim` 为画面相似度）；图片格式不符/解码失败/像素超限 415 `UNSUPPORTED_MEDIA`，超过 10 MB 413 `PAYLOAD_TOO_LARGE`，参数错误 400；查询图片只在内存中编码，不写库、不落对象 |
 | 详情 | `GET /api/assets/{asset_id}` | 读 | 单条完整字段 + `vector_status` |
 | 相似素材 | `GET /api/assets/{asset_id}/near-duplicates` | 读 | 返回 `{asset_id, items}`：同媒体类型图片/视频封面的感知哈希近重复（汉明距离 ≤12，按距离升序最多 5 条，每条含 `asset_id/caption/media_type/status/distance/similarity`）；音频或无可用哈希返回空列表；目标缺哈希时按需现算不写库 |
 | 媒体 | `GET /api/assets/{asset_id}/media?variant=original\|preview\|proxy` | 读 | 流式返回，支持 Range；`original` 为默认；按资产实际存在的对象返回 |
@@ -143,12 +145,12 @@
 - **形态**：单文件原生 HTML/CSS/JS（内嵌，无 CDN、无外部字体/脚本/构建），桌面优先、中文界面；采用「暖纸画廊 · 收纳格秩序」设计 token（暖纸画布、白卡片、墨色正文、陶土橙主强调、统一圆角与轻阴影，`prefers-reduced-motion` 降级）；用户内容一律按纯文本渲染（`textContent`），不解析 Markdown/HTML；CSP 禁止外链脚本与内联注入。品牌 logo 为新版四格图标（深青 `#1F3D3E` 圆角方底，内嵌两个奶油白圆形、珊瑚橙 `#E8A87C` 圆角方块与菱形；由 `Icon.png` 抠出透明底裁切），在侧边栏与登录页品牌位以同源 `<img src="/logo.png">` 显示；`/logo.png`、`/favicon.png` 与 `/favicon.ico` 为公开同源静态图标（`Cache-Control: public, max-age=86400`，不放宽 CSP），供 Web UI、浏览器标签页与 `--app` 应用窗口/任务栏显示；favicon 链接带 `?v=` 版本参数用于升级后刷新浏览器缓存。
 - **身份与模式**：未登录访问（含手动打开 `127.0.0.1`）先显示登录页，输入令牌换 `cubby_session` Cookie；`desktop` 与 `serve` 自动打开的浏览器地址带 `#host-token=<主人令牌>`，前端启动时自动换取主人 Cookie 并清除 hash，无需手动登录。左侧固定侧边栏（窄屏折叠为顶部导航条）按「浏览 / 管理」分组；本机身份底部仅显示运行模式切换，不再显示「本机」身份提示与退出登录；局域网其他令牌底部显示当前权限与名称（`只读 · 令牌名` / `读写 · 令牌名`）并保留退出登录；面向普通用户界面不使用「主人」「主机」「本机主人」等内部角色词，也不展示服务地址 URL。侧栏底部运行模式入口仅本机身份显示：固定显示当前「本机模式」或「局域网模式」，点击打开模式弹窗：顶部显示当前模式（当前为局域网模式时同时显示「局域网内访问地址」与复制按钮，非局域网模式不显示地址），下方显示可切换的模式及「切换到此模式」按钮，底部提示「切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。」（切换中按钮显示「正在切换…」并等待、成功自动刷新、失败在原弹窗显示原因并可重试）；局域网其他令牌登录后不显示运行模式入口，也不显示当前是本机模式还是局域网模式。
 - **页面骨架**：每页统一为「页标题 + 说明副标题」，主体内容由统计卡（`.stat-card`）、分布条（`.bar-list`）、面板（`.panel-head`）、折叠详情与空状态组成；进度条宽度经 CSSOM 设置，不写内联 `style=`。
-- **不做**：上传入口、建议/复核、非主机的彻底删除、多账号注册。
+- **不做**：上传入库入口、建议/复核、非主机的彻底删除、多账号注册（传图搜图仅把查询图片提交给检索接口，不算入库上传）。
 
 | 页面 / 区域 | 可见范围 | 内容与交互 |
 | --- | --- | --- |
 | 登录页 | 未登录时（含手动打开的 127.0.0.1） | 双栏品牌卡片：左栏品牌 logo 与名称、标题「把好素材，收进格子里。」说明与四色收纳格装饰（窄屏隐藏），右栏令牌输入与登录按钮（`POST /api/login`），文案说明「输入访问令牌登录。」与「令牌由管理员在「令牌管理」中创建；请勿在公共设备上保存。」；失败显示统一错误与限流提示；桌面/自动打开浏览器带 `#host-token=` fragment 时跳过登录页自动登录，失败提示重新启动桌面窗口 |
-| 素材库（主页） | 所有登录用户 | 自上而下为硬筛选区、搜索区、已选条件与结果：媒体类型分段（全部/图片/视频/音频）、内容分类（仅在视频（视频片段/原始素材）或音频（背景音乐/语音/音效）时出现为分段按钮，切到图片/全部自动清除分类）、状态（活跃素材/已归档）与排序（有关键词时提供「相关度」，无搜索词时为创建时间倒序）；「常用标签」取 Top 8 快捷 chips，另有「更多标签…」弹窗可搜索全部标签并点击即时切换；其下为搜索框（输入即搜带防抖，回车立即搜索，可清空；不提供「搜索」与「重置」按钮）与语义搜索状态提示（语义搜索已开启 / 当前为关键词搜索；本机身份可点「去开启语义搜索」跳到健康度）；已选条件 chips 常显并支持单项移除与「清除全部」（清空关键词与全部筛选条件、保留当前排序），作为唯一清空入口；单一 `filters` 状态（`q/media_type/category/tags/status/sort/limit/offset`），不再提供归属、批次、时长、排除标签等面向开发者的筛选；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标与命中摘要（不再显示内部归属）；后端降级时显示面向普通用户的提示，不暴露 `vector:` 原因或 CLI 命令；零命中显示「没有找到匹配的素材」并引导点击「清除全部」 |
+| 素材库（主页） | 所有登录用户 | 自上而下为硬筛选区、搜索区、已选条件与结果：媒体类型分段（全部/图片/视频/音频）、内容分类（仅在视频（视频片段/原始素材）或音频（背景音乐/语音/音效）时出现为分段按钮，切到图片/全部自动清除分类）、状态（活跃素材/已归档）与排序（有关键词时提供「相关度」，无搜索词时为创建时间倒序）；「常用标签」取 Top 8 快捷 chips，另有「更多标签…」弹窗可搜索全部标签并点击即时切换；其下为搜索框（输入即搜带防抖，回车立即搜索，可清空；不提供「搜索」与「重置」按钮）、「以图搜图」按钮（点击选择本地 JPEG/PNG/WebP 图片，≤10 MB；选中后显示查询图片缩略图与文件名 chip，可单项清除；查询期间排序下拉禁用并固定按画面相似度排序，命中卡片显示画面相似度百分比，输入文字或「清除全部」会退出传图搜图；不把查询图片上传入库）与语义搜索状态提示（语义搜索已开启 / 当前为关键词搜索；本机身份可点「去开启语义搜索」跳到健康度）；已选条件 chips 常显并支持单项移除与「清除全部」（清空关键词、查询图片与全部筛选条件、保留当前排序），作为唯一清空入口；单一 `filters` 状态（`q/media_type/category/tags/status/sort/limit/offset`）加 `imageQuery`（本地文件、blob 预览地址、文件名），不再提供归属、批次、时长、排除标签等面向开发者的筛选；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标与命中摘要（不再显示内部归属）；后端降级时显示面向普通用户的提示，不暴露 `vector:` 原因或 CLI 命令；零命中显示「没有找到匹配的素材」与后端 `hint` 的可读说明并引导点击「清除全部」 |
 | 素材详情 | 所有登录用户 | 顶部返回链接、状态标签与媒体类型/分类，操作按钮（编辑 / 收起编辑、归档、恢复、下载原文件）；左栏媒体舞台与播放器（`/api/assets/{id}/media`，支持 Range；有 `proxy` 时可切换原文件/轻量播放版），已归档且本机身份时显示「彻底删除」危险区（需输入素材标题确认，请求仍提交 `confirm_asset_id`）；右栏卡片：概览（标题、描述、标签、内容分类、补充关键词、上传者、时间、批次仅在存在时显示，不显示修订号与内部 ID）、相似素材（存在感知哈希近重复时显示，列出标题、媒体类型/归档状态与相似度，点击切换到对应素材）、属性（非空才显示）、文件信息（尺寸/时长/大小/格式/原文件名）、逐字稿（非空，折叠）、折叠「详细信息（ID、索引与存储）」（素材 ID、数据版本、文本/图像索引状态、校验、存储位置等排查信息）；编辑态主字段为标题/描述/标签/补充关键词/内容分类，「更多字段（属性、批次）」与逐字稿分别放在可折叠区域；`vector_status` 仅在详细信息中以就绪/处理中/失败/未启用展示，不阻断浏览 |
 | 归档视图 | 所有登录用户 | 不单独建页，素材库状态筛选切到“已归档”即可；写令牌可恢复自己创建的资产，本机身份可恢复/彻底删除任意归档资产 |
 | 健康度 / 总览 | 所有登录用户可看健康度；开启说明仅本机身份 | 页头「刷新」；顶部状态横幅（运行正常 / 有 N 条建议 / 有需要处理的问题，附更新时间）；「建议处理」仅一条面向普通用户的「启用语义搜索」（文本模型、图像模型任一不可用或向量关闭时出现），本机身份点「开启方法」打开弹窗复制 `cubby models pull all`，非本机提示「需要管理员开启」；三张统计卡：素材总数（含活跃/归档与媒体类型分布）、占用空间、语义搜索（已开启/未开启）；分类与标签分布；检索能力卡（仅可用且覆盖总数 >0 时显示文本/用文字搜图覆盖进度条）；运行状态（素材数据、视频封面完整性）；不显示「技术详情」折叠区与「重算向量」按钮（`POST /api/vector/reindex` 保留为 API/运维能力）；主界面不出现 MCP 工具名、HTTP 方法、令牌术语或内部版本号 |

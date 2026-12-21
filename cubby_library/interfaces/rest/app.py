@@ -39,6 +39,7 @@ from cubby_library.interfaces.rest.governance_routes import (
     vocabulary_put_endpoint,
 )
 from cubby_library.interfaces.rest.guard import RequestGuardMiddleware, allowed_hostnames_for
+from cubby_library.interfaces.rest.image_search_routes import search_by_image_endpoint
 from cubby_library.interfaces.rest.media_routes import media_endpoint
 from cubby_library.interfaces.rest.server_routes import server_mode_endpoint, switch_server_mode_endpoint
 from cubby_library.interfaces.rest.token_routes import (
@@ -124,6 +125,7 @@ def _routes() -> list[Route]:
         Route("/api/tokens/{token_id}/reset", reset_token_endpoint, methods=["POST"]),
         Route("/api/tokens/{token_id}/mcp-config", token_mcp_config_endpoint, methods=["GET"]),
         Route("/api/assets", list_assets_endpoint, methods=["GET"]),
+        Route("/api/search/image", search_by_image_endpoint, methods=["POST"]),
         Route("/api/assets/{asset_id}", get_asset_endpoint, methods=["GET"]),
         Route("/api/assets/{asset_id}", patch_asset_endpoint, methods=["PATCH"]),
         Route("/api/assets/{asset_id}/media", media_endpoint, methods=["GET"]),

@@ -88,6 +88,23 @@ def _reject_json_constant(value: str) -> object:
     raise ValueError(f"非法 JSON 常量：{value}")
 
 
+async def read_binary_body(request: Request, max_bytes: int, *, label: str) -> bytes:
+    """限制大小读取二进制请求体；空请求体交由调用方按字段校验或媒体类型处理。"""
+    total = 0
+    chunks: list[bytes] = []
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            raise CubbyError(
+                "PAYLOAD_TOO_LARGE",
+                f"{label}超过大小上限",
+                hint=f"压缩或缩小{label}后重试",
+                details={"max_bytes": max_bytes},
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 async def read_json_object(request: Request, max_bytes: int) -> dict[str, object]:
     """限制大小并解析 JSON 对象请求体；失败统一抛 CubbyError。"""
     total = 0

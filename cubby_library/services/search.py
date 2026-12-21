@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -32,6 +31,9 @@ from cubby_library.retrieval.routes import (
 from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.asset_helpers import asset_to_dict
 from cubby_library.services.search_diagnostics import empty_query_diagnostics
+from cubby_library.services.search_filters import filter_args as _filter_args
+from cubby_library.services.search_filters import is_default_filter as _is_default_filter
+from cubby_library.services.search_filters import normalize_filters as _normalize_filters
 from cubby_library.services.search_ranking import RankingInputs, rank_query_candidates
 from cubby_library.storage.asset_terms import load_query_lexicon, rank_tag_matches
 from cubby_library.storage.assets import (
@@ -49,65 +51,7 @@ from cubby_library.storage.assets import (
 from cubby_library.storage.db import connect, transaction
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import record_usage
-from cubby_library.validation import load_vocabulary, normalize_tags, normalize_text, validate_schema
-from cubby_library.validation.common import field_error, raise_invalid
-
-
-def _check_finite_duration(payload: Mapping[str, Any]) -> None:
-    for key in ("duration_min", "duration_max"):
-        value = payload.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and not math.isfinite(float(value)):
-            raise_invalid([field_error(key, "range", f"{key} 必须是有限数字", "传入有限数字")], guide="search")
-
-
-def _normalize_filters(payload: Mapping[str, Any]) -> dict[str, Any]:
-    validate_schema("search_request.json", payload)
-    _check_finite_duration(payload)
-    raw_query = payload.get("query")
-    query = normalize_text(str(raw_query)) if isinstance(raw_query, str) else ""
-    return {
-        "query": query,
-        "media_type": payload.get("media_type"),
-        "category": payload.get("category"),
-        "tags": normalize_tags([str(item) for item in payload.get("tags", [])]),
-        "exclude_tags": normalize_tags([str(item) for item in payload.get("exclude_tags", [])]),
-        "status": payload.get("status", "active"),
-        "owner": normalize_text(str(payload["owner"])) if "owner" in payload else None,
-        "batch_id": normalize_text(str(payload["batch_id"])) if "batch_id" in payload else None,
-        "duration_min": payload.get("duration_min"),
-        "duration_max": payload.get("duration_max"),
-        "limit": int(payload.get("limit", 20)),
-        "offset": int(payload.get("offset", 0)),
-        "sort": payload.get("sort", "relevance"),
-    }
-
-
-def _is_default_filter(filter_args: Mapping[str, Any]) -> bool:
-    return (
-        filter_args.get("status") == "active"
-        and filter_args.get("media_type") is None
-        and filter_args.get("category") is None
-        and filter_args.get("owner") is None
-        and filter_args.get("batch_id") is None
-        and not filter_args.get("include_tags")
-        and not filter_args.get("exclude_tags")
-        and filter_args.get("duration_min") is None
-        and filter_args.get("duration_max") is None
-    )
-
-
-def _filter_args(filters: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "status": str(filters["status"]),
-        "media_type": filters["media_type"],
-        "category": filters["category"],
-        "owner": filters["owner"],
-        "batch_id": filters["batch_id"],
-        "include_tags": list(filters["tags"]),
-        "exclude_tags": list(filters["exclude_tags"]),
-        "duration_min": filters["duration_min"],
-        "duration_max": filters["duration_max"],
-    }
+from cubby_library.validation import load_vocabulary
 
 
 def _duration_of(row: AssetRow) -> float | None:

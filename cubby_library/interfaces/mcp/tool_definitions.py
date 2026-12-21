@@ -1,4 +1,4 @@
-"""13 个 MCP 工具的自描述定义（名称、描述与入参 Schema，docs/04 §2）。"""
+"""14 个 MCP 工具的自描述定义（名称、描述与入参 Schema，docs/04 §2）。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "get_asset",
     "update_asset",
     "search_assets",
+    "search_by_image",
     "archive_asset",
     "restore_asset",
     "delete_asset",
@@ -25,6 +26,7 @@ TOOL_NAMES: tuple[str, ...] = (
 ASSET_ID_PATTERN = "^as_[0-9a-f]{12}$"
 _HASH_PATTERN = "^[0-9a-f]{64}$"
 _ASSET_KEY_PATTERN = "^(images|videos|audios)/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
+_IMAGE_KEY_PATTERN = "^previews/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
 _GUIDE_TEXT = "；".join(f"{name}: {summary}" for name, summary in GUIDE_SUMMARIES.items())
 
 
@@ -144,7 +146,10 @@ def _get_upload_url_tool() -> dict[str, Any]:
                 "purpose": {
                     "type": "string",
                     "enum": ["asset", "preview", "proxy"],
-                    "description": "asset=原素材；preview=视频/音频封面图片；proxy=浏览器可播代理",
+                    "description": (
+                        "asset=原素材；preview=视频/音频封面图片，"
+                        "也用于上传传图搜图的查询图片（mime=image/*）；proxy=浏览器可播代理"
+                    ),
                 },
                 "mime": {
                     "type": "string",
@@ -243,6 +248,35 @@ def _search_assets_tool() -> dict[str, Any]:
     )
 
 
+def _search_by_image_tool() -> dict[str, Any]:
+    base = _contract_schema("search_request.json")
+    properties = dict(base.get("properties", {}))
+    properties.pop("query", None)
+    properties.pop("sort", None)
+    properties["image_key"] = {
+        "type": "string",
+        "pattern": _IMAGE_KEY_PATTERN,
+        "description": "查询图片对象 key；先用 get_upload_url(purpose=preview, mime=image/*) 上传",
+    }
+    return _tool(
+        "search_by_image",
+        "【权限：只读】传图搜图：用 image_key 指向已上传的查询图片（JPEG/PNG/WebP，最大 10 MB、"
+        "4000 万像素），先 get_upload_url(purpose=preview) 上传得到 previews/ key，再调用本工具。"
+        "查询图用图像模型视觉塔编码，与库内图片原图及视频封面图像向量做余弦相似度，仅返回达到"
+        "按模型校准门槛的结果并固定按相似度降序（不支持 sort）。硬过滤（media_type/category/tags/"
+        "exclude_tags/status/owner/batch_id/duration_min/max）与分页 limit/offset 与 search_assets 同义；"
+        '音频无图像向量，不参与匹配。返回结构与 search_assets 相同，match_reason.routes=["visual"]、'
+        "visual_sim 为画面相似度（0–1）；模型不可用/编码失败时 notes 含 visual: unavailable 且零命中。"
+        "不写库（仅记录用量）；查询图片对象不上传入库，按孤儿对象宽限期回收。",
+        {
+            "type": "object",
+            "properties": properties,
+            "required": ["image_key"],
+            "additionalProperties": False,
+        },
+    )
+
+
 def _archive_asset_tool() -> dict[str, Any]:
     return _tool(
         "archive_asset",
@@ -295,6 +329,7 @@ def tool_definitions() -> list[dict[str, Any]]:
         _get_asset_tool(),
         _update_asset_tool(),
         _search_assets_tool(),
+        _search_by_image_tool(),
         _archive_asset_tool(),
         _restore_asset_tool(),
         _delete_asset_tool(),

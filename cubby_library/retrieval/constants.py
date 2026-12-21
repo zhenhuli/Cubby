@@ -47,6 +47,13 @@ LEXICAL_ADMISSION_RULES: frozenset[str] = frozenset({"field_exact", "tag_coverag
 AUDIO_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.59}
 DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR = 0.59
 
+# 传图搜图（图像查询向量 vs 入库图像向量）相似度门槛（D-095）：
+# 2026-12-21 在开发库 13 条视觉素材（9 图 + 4 视频封面）上离线校准：
+# 65 个变形查询（缩放/JPEG 压缩/5% 与 10% 裁剪/亮度）对自身最低 0.949（JPEG q30）、10% 裁剪最低 0.961，
+# 不同素材最高 0.861；取 0.90 为保守门槛，换图像模型后须重跑校准。
+IMAGE_QUERY_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.90}
+DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR = 0.90
+
 FRESHNESS_HALF_LIFE_DAYS = 30.0
 TAG_WEIGHT = 1.0
 KEYWORD_WEIGHT = 0.5

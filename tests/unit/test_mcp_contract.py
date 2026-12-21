@@ -41,6 +41,7 @@ def test_mcp_initialize_protocol_and_notifications(tmp_path: Path) -> None:
         assert result["instructions"] == INSTRUCTIONS
         assert "get_contract" in result["instructions"] and "duplicate_archived" in result["instructions"]
         assert "update_vocabulary" in result["instructions"]
+        assert "search_by_image" in result["instructions"]
         assert len(result["instructions"]) < 3500
         custom = _post(
             main,
@@ -83,7 +84,7 @@ def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
         listed = _post(main, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools = listed.json()["result"]["tools"]
         assert tuple(tool["name"] for tool in tools) == TOOL_NAMES
-        assert len(tools) == 13
+        assert len(tools) == 14
         names = {tool["name"] for tool in tools}
         assert names == {
             "get_contract",
@@ -96,6 +97,7 @@ def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
             "get_asset",
             "update_asset",
             "search_assets",
+            "search_by_image",
             "archive_asset",
             "restore_asset",
             "delete_asset",
@@ -108,6 +110,14 @@ def test_mcp_tools_list_self_description(tmp_path: Path) -> None:
             assert "additionalProperties" in schema
         descriptions = {tool["name"]: tool["description"] for tool in tools}
         assert "只读" in descriptions["search_assets"]
+        assert "只读" in descriptions["search_by_image"]
+        assert "image_key" in descriptions["search_by_image"]
+        image_search_props = next(t for t in tools if t["name"] == "search_by_image")["inputSchema"]
+        assert set(image_search_props["required"]) == {"image_key"}
+        assert "image_key" in image_search_props["properties"]
+        assert "query" not in image_search_props["properties"]
+        assert "sort" not in image_search_props["properties"]
+        assert image_search_props["properties"]["image_key"]["pattern"].startswith("^previews/")
         assert "读写" in descriptions["create_asset"]
         assert "仅主机主人" in descriptions["delete_asset"]
         assert "仅主机主人" in descriptions["update_vocabulary"]

@@ -9,8 +9,10 @@ from typing import Any
 from cubby_library.retrieval.constants import (
     AUDIO_TEXT_RELEVANCE_FLOORS,
     DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR,
+    DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
+    IMAGE_QUERY_RELEVANCE_FLOORS,
     LEXICAL_ADMISSION_RULES,
     LEXICAL_COVERAGE_FLOOR,
     SEMANTIC_RELATIVE_CUTOFF,
@@ -71,6 +73,10 @@ def audio_text_relevance_floor(model_name: str) -> float:
 
 def visual_relevance_floor(model_name: str) -> float:
     return VISUAL_RELEVANCE_FLOORS.get(model_name, DEFAULT_VISUAL_RELEVANCE_FLOOR)
+
+
+def image_query_relevance_floor(model_name: str) -> float:
+    return IMAGE_QUERY_RELEVANCE_FLOORS.get(model_name, DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR)
 
 
 def _matched_rule(

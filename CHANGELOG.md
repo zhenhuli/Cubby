@@ -6,12 +6,13 @@
 
 ### Added
 
+- **传图搜图（D-095）**：新增 MCP `search_by_image`（第 14 个工具，只读）与 REST `POST /api/search/image`（读权限，请求体直接为 JPEG/PNG/WebP 图片字节，≤10 MB、≤4000 万像素），Web UI 素材库搜索区新增「以图搜图」按钮与查询图片预览条。查询图片经当前图像模型（默认 `chinese-clip-vit-b16`）视觉塔编码并归一化，与库内图片原图及视频封面向量做余弦相似度，按开发库 13 条视觉素材 / 65 个变形查询校准的保守门槛 `0.90` 过滤，固定按画面相似度降序分页；支持与文本检索相同的 `media_type`/`category`/`tags`/`exclude_tags`/`status`/`owner`/`batch_id`/`duration_min/max` 硬过滤，不接受 `query` 与非 `relevance` 的 `sort`，音频不参与。返回结构与 `search_assets` 相同，`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；模型缺失或查询图编码失败返回零命中、`notes=["visual: unavailable"]` 与提示。查询图片不入库、不修改资产与向量（REST 仅内存处理，MCP 通过 `get_upload_url(purpose=preview)` 上传的查询图按孤儿对象宽限期回收），仅记录一条 `search` 用量；不新增模型、依赖或数据库迁移。
 - **图片/视频封面感知哈希近重复检测（D-094）**：新增 pHash DCT-63 感知哈希（居中裁剪 8% 去边后 32×32 灰度 DCT 低频系数，汉明距离 ≤12 判定近重复），覆盖图片原图与视频封面、同媒体类型比较，音频不参与；`create_asset` 新建响应增加顶层 `near_duplicates`（最多 5 条，仅提示不阻止创建，精确重复时为空）；新增 `GET /api/assets/{asset_id}/near-duplicates` 与 Web UI 详情「相似素材」卡片；视频换封面时自动重算，存量由每日维护每轮最多补算 200 条；新增迁移 5（`asset_visual_hashes` 表）。
 - **DB + objects 一致性备份与恢复（D-093）**：新增 `cubby backup [-o <zip>] [--home <目录>] [--json]` 与 `cubby restore <zip> [--home <目录>] [--json]`。备份用 SQLite backup API 取一致数据库快照，再流式打包快照引用的全部对象，附 `manifest.json` 记录格式版本、Schema 版本、素材数及逐文件大小/SHA-256；默认输出 `data/backups/cubby-backup-<时间>.zip`，不覆盖已有文件。恢复先校验清单、哈希、数据库完整性与对象引用，仅允许恢复到尚无数据库与素材对象的目录，校验通过后移入 `data/`；不包含 `config/` 与 `models/`，不常驻后台、不新增依赖。
 - **词表别名参与检索查询扩展（D-092）**：`config/vocabulary.json` 的 `aliases` 现在会在自由文本检索时按最长匹配改写为规范词，再进入标签/全文/文本语义/图像语义四路召回与相关度门槛；支持大小写不敏感、ASCII 整词边界、单层不二次扫描，硬过滤参数与入库数据不改写，词表为空或损坏时按原查询降级。真实库评测会同步复制来源词表；隔离词表下真实库 64 条评测可达 Hit@5/Recall@10/MRR@10=1.0000、nDCG@10=0.9989、负例通过率=1.0000，合成集与无词表基线不变。Web UI 词表页与 MCP/契约指南同步说明别名搜索行为。
 - **Windows 无黑窗桌面入口（D-081）**：新增 GUI 子系统脚本入口 `cubbyw`（`[project.gui-scripts]` → `cubby_library.interfaces.desktop:gui_main`，由 `pythonw` 宿主执行，等价于 `cubby desktop`，不显示 `cubby.exe` 黑色控制台窗）；参数 `--home/--host/--port/--file-port` 与 `cubby desktop` 一致，参数错误与 `--help` 用系统消息框提示。
 - 运行模式与在线切换：新增仅本机内置令牌可用的 `GET/POST /api/server/mode` 与 `/api/config.mode`；Web UI 侧栏底部显示「本机模式 / 局域网模式」，本机身份可打开弹窗查看地址并在线切换，主服务与文件通道同步重新监听并持久化 `config/cubby.json`，切换中防并发、失败自动回滚并返回中文原因（D-075）。
-- MCP 新增 `update_vocabulary` 词表维护工具与 `vocabulary` 指南（MCP 工具共 13 个）。
+- MCP 新增 `update_vocabulary` 词表维护工具与 `vocabulary` 指南（MCP 工具共 14 个，含 D-095 新增的 `search_by_image`）。
 - 内置「本机」主人令牌与令牌页「本机主人」卡片：可复制本机 MCP 配置、重置；令牌明文默认隐藏，仅在创建/重置时一次性展示（D-074）。
 - 请求来源防护：Host 白名单、写请求同源校验，不信任代理头。
 - 开源配套文档：英文 README、贡献指南、行为准则、安全策略、架构概览、文档地图、文档站配置。

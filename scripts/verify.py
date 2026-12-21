@@ -211,6 +211,10 @@ _GUIDE_MARKERS: dict[str, tuple[str, ...]] = {
     ),
     "search.md": (
         "search_assets",
+        "search_by_image",
+        "传图搜图",
+        "image_key",
+        "POST /api/search/image",
         "match_reason",
         "zero_hit",
         "notes",

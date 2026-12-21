@@ -22,7 +22,7 @@ Cubby 是运行在本机或局域网里的素材库服务：Agent 通过 MCP 工
 ```text
 interfaces/   MCP 工具、REST 路由、CLI、文件通道、桌面壳（协议转换与鉴权接入）
    │
-services/     应用服务：资产（asset_creation.py、visual_duplicates.py、media.py）、检索、治理、传输、向量状态、备份（事务编排与业务规则）
+services/     应用服务：资产（asset_creation.py、visual_duplicates.py、media.py）、检索（search.py、search_filters.py、image_search.py）、治理、传输、向量状态、备份（事务编排与业务规则）
    │
    ├─ storage/      SQLite（迁移、资产、FTS、向量、令牌、审计、用量、感知哈希）与对象存储
    ├─ embedding/    文本拼装、ONNX 编码器（bert-mean / clip 族）、模型卡与拉取、向量缓存与 worker
@@ -49,6 +49,12 @@ services/     应用服务：资产（asset_creation.py、visual_duplicates.py�
 - 四路召回：标签、FTS5 全文（trigram，短词降级 `LIKE`）、文本语义（默认 `bge-small-zh-v1.5`，按模型卡加查询前缀）、图像语义（默认 Chinese-CLIP，以文搜图 / 视频封面）；
 - `retrieval/rrf.py` 融合 → `retrieval/features.py` 加权重排 → 每条结果带 `match_reason`，降级写入 `notes`；空查询直接按过滤条件列表分页。
 - 细节与权重见 [05-检索与向量.md](design/05-检索与向量.md)。
+
+### 传图搜图（`search_by_image` / `POST /api/search/image` / Web UI「以图搜图」）
+
+- 与文本检索共用硬过滤校验：`services/search_filters.py` 限定候选集（`services/image_search.py` 复用同口径）；
+- 查询图片（JPEG/PNG/WebP，≤10 MB、≤4000 万像素）经当前图像模型视觉塔编码并归一化，与 `VectorCache` 中 `asset_embeddings(modality=image)` 做余弦相似度，按模型门槛（默认 `chinese-clip-vit-b16` 0.90）过滤后按相似度降序分页返回，`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；
+- REST 直接接收图片字节且不落对象；MCP 读取先经 `get_upload_url(purpose=preview)` 上传的 `previews/` 查询图片对象（按孤儿对象宽限期回收）；均不入库、不修改资产元数据，模型不可用或编码失败返回零命中与 `visual: unavailable`。细节见 [05-检索与向量.md](design/05-检索与向量.md) §3.7。
 
 ### 鉴权（当前模型）
 

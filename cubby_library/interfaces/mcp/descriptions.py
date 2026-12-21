@@ -29,6 +29,9 @@ INSTRUCTIONS = "\n".join(
         "并只能修改/归档/恢复 owner 为自身令牌名的资产；彻底删除仅持内置「本机」主人令牌可执行。",
         "7. 下载先 get_download_url（variant=original|preview|proxy）再 GET download_url；"
         "search_assets 空查询 + 过滤/分页即资产列表，非空查询走标签/全文/文本语义/视觉语义四路融合排序；"
+        "search_by_image 传图搜图：先 get_upload_url(purpose=preview, mime=image/*) 上传查询图片，"
+        "再用返回的 previews/ key 作为 image_key 调用，按画面相似度检索图片与视频封面（固定相似度降序，"
+        "不支持 query/sort，最大 10 MB、JPEG/PNG/WebP）；"
         "notes 出现 vector: unavailable 或 visual: unavailable 表示模型缺失降级，可提示主人运行 cubby models pull。",
         "8. 词表维护仅持内置「本机」主人令牌可做：先 get_contract(section=vocabulary) 读取当前词表，修改后调用 "
         "update_vocabulary 完整提交 version/groups/aliases/forbidden（整体替换，未提交条目会被移除），"
@@ -38,7 +41,7 @@ INSTRUCTIONS = "\n".join(
 
 GUIDE_SUMMARIES: dict[str, str] = {
     "ingest": "完整入库流程、逐字段填写标准、分媒体模板、正反例与错误修正闭环",
-    "search": "自然语言与标签/过滤查询、结果解读、下载流程",
+    "search": "自然语言、标签/过滤与传图搜图查询，结果解读、下载流程",
     "inspect": "主机巡检：空查询翻页 → get_asset → 人确认 → update_asset",
     "vocabulary": "主机词表维护：读取当前词表 → 修改并整体写回 update_vocabulary → 校验与审计",
 }

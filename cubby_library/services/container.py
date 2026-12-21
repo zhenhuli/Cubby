@@ -12,6 +12,7 @@ from cubby_library.embedding.worker import VectorRuntime, VectorWorker
 from cubby_library.services.assets import AssetService
 from cubby_library.services.contracts import ContractProvider
 from cubby_library.services.governance import GovernanceService
+from cubby_library.services.image_search import ImageSearchService
 from cubby_library.services.search import SearchService
 from cubby_library.services.transfers import TransferService
 
@@ -22,6 +23,7 @@ class LibraryServices:
 
     assets: AssetService
     search: SearchService
+    image_search: ImageSearchService
     governance: GovernanceService
     transfers: TransferService
     contracts: ContractProvider
@@ -65,6 +67,9 @@ def build_services(
     return LibraryServices(
         assets=AssetService(home=home, config=config, db_path=db_path, objects_root=objects_root, runtime=runtime),
         search=SearchService(home=home, config=config, db_path=db_path, runtime=runtime),
+        image_search=ImageSearchService(
+            home=home, config=config, db_path=db_path, objects_root=objects_root, runtime=runtime
+        ),
         governance=GovernanceService(
             home=home, config=config, db_path=db_path, objects_root=objects_root, runtime=runtime
         ),
