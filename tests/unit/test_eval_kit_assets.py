@@ -232,6 +232,11 @@ def test_calibration_helpers_and_export_failures(tmp_path: Path) -> None:
     assert calibrate_retrieval._admitted_with(None, low) is False
     tag_gate = {**candidate["gate"], "tag_route_hit": True, "tag_coverage": 1.0, "text_sim": 0.0}
     assert calibrate_retrieval._admitted_with(tag_gate, high) is True
+    audio_gate = {**candidate["gate"], "text_sim": 0.5}
+    audio_combo = _combo(text_floor=0.4, audio_text_floor=0.55)
+    assert calibrate_retrieval._admitted_with(audio_gate, audio_combo, media_type="audio") is False
+    assert calibrate_retrieval._admitted_with(audio_gate, audio_combo, media_type="image") is True
+    assert calibrate_retrieval._admitted_with(audio_gate, low, media_type="audio") is True
     assert calibrate_retrieval._score_candidate(candidate, low) > 0
 
     temp_missing = _candidate(

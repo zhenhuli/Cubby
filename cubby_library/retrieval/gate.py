@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from cubby_library.retrieval.constants import (
+    AUDIO_TEXT_RELEVANCE_FLOORS,
+    DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
     LEXICAL_ADMISSION_RULES,
@@ -61,6 +63,10 @@ def _optional_round(value: float | None) -> float | None:
 
 def text_relevance_floor(model_name: str) -> float:
     return TEXT_RELEVANCE_FLOORS.get(model_name, DEFAULT_TEXT_RELEVANCE_FLOOR)
+
+
+def audio_text_relevance_floor(model_name: str) -> float:
+    return AUDIO_TEXT_RELEVANCE_FLOORS.get(model_name, DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR)
 
 
 def visual_relevance_floor(model_name: str) -> float:
@@ -123,9 +129,13 @@ def admission_evidence(
     text_floor: float,
     visual_floor: float,
     lexical_floor: float = LEXICAL_COVERAGE_FLOOR,
+    audio_text_floor: float | None = None,
 ) -> AdmissionEvidence:
     """计算准入证据；词法豁免优先级与 D-078 一致，并保留全部原始证据供排障。"""
     exact, exact_field, tag_cov, fulltext_cov = _coverage_values(row, query_norm, terms, tags)
+    effective_text_floor = (
+        audio_text_floor if row.media_type == "audio" and audio_text_floor is not None else text_floor
+    )
     matched_by = _matched_rule(
         exact=exact,
         tag_cov=tag_cov,
@@ -134,7 +144,7 @@ def admission_evidence(
         fulltext_hit=fulltext_hit,
         text_score=text_score,
         visual_score=visual_score,
-        text_floor=text_floor,
+        text_floor=effective_text_floor,
         visual_floor=visual_floor,
         lexical_floor=lexical_floor,
     )
@@ -149,7 +159,7 @@ def admission_evidence(
         fulltext_route_hit=fulltext_hit,
         text_sim=text_score,
         visual_sim=visual_score,
-        text_floor=text_floor,
+        text_floor=effective_text_floor,
         visual_floor=visual_floor,
         lexical_floor=lexical_floor,
     )
@@ -182,6 +192,7 @@ def admitted_asset_ids(
     text_floor: float,
     visual_floor: float,
     lexical_floor: float = LEXICAL_COVERAGE_FLOOR,
+    audio_text_floor: float | None = None,
 ) -> set[str]:
     """返回通过准入门槛的资产：覆盖率足够的词法命中，或语义相似度达到对应模型阈值。"""
     tag_hit_ids = set(tag_ids)
@@ -200,6 +211,7 @@ def admitted_asset_ids(
             text_floor=text_floor,
             visual_floor=visual_floor,
             lexical_floor=lexical_floor,
+            audio_text_floor=audio_text_floor,
         )
         if evidence.admitted:
             admitted.add(row.asset_id)

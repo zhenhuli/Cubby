@@ -18,6 +18,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from cubby_library.retrieval.constants import (  # noqa: E402
+    AUDIO_TEXT_RELEVANCE_FLOORS,
+    DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
     LEXICAL_COVERAGE_FLOOR,
@@ -40,6 +42,7 @@ class Combo:
     visual_gain: float
     weights: dict[str, float]
     name: str
+    audio_text_floor: float | None = None
 
     def label(self) -> str:
         return (
@@ -65,6 +68,7 @@ def _report_model_name(report: dict[str, Any], slot: str, floors: Any) -> str:
 def _current_settings(report: dict[str, Any]) -> dict[str, Any]:
     snapshot = report.get("config_snapshot") or {}
     text_floors = snapshot.get("text_relevance_floors")
+    audio_floors = snapshot.get("audio_text_relevance_floors")
     visual_floors = snapshot.get("visual_relevance_floors")
     gains = snapshot.get("visual_semantic_gains") or {}
     text_model = _report_model_name(report, "text", text_floors)
@@ -75,6 +79,17 @@ def _current_settings(report: dict[str, Any]) -> dict[str, Any]:
         if isinstance(text_floors, dict) and text_model in text_floors
         else snapshot.get("default_text_relevance_floor")
     )
+    audio_text_floor = (
+        audio_floors.get(text_model)
+        if isinstance(audio_floors, dict) and text_model in audio_floors
+        else snapshot.get("default_audio_text_relevance_floor")
+    )
+    if not isinstance(audio_floors, dict) or not audio_floors:
+        audio_text_floor = (
+            AUDIO_TEXT_RELEVANCE_FLOORS.get(text_model, DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR)
+            if text_model
+            else DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR
+        )
     visual_floor = (
         visual_floors.get(image_model)
         if isinstance(visual_floors, dict) and image_model in visual_floors
@@ -86,6 +101,7 @@ def _current_settings(report: dict[str, Any]) -> dict[str, Any]:
         current_gain = next(iter(gains.values())) if isinstance(gains, dict) and gains else 1.0
     return {
         "text_floor": _mode_float(text_floor, DEFAULT_TEXT_RELEVANCE_FLOOR),
+        "audio_text_floor": _mode_float(audio_text_floor, DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR),
         "visual_floor": _mode_float(visual_floor, DEFAULT_VISUAL_RELEVANCE_FLOOR),
         "lexical_floor": _mode_float(snapshot.get("lexical_coverage_floor"), LEXICAL_COVERAGE_FLOOR),
         "visual_gain": float(current_gain),
@@ -140,6 +156,7 @@ def _build_combos(args: argparse.Namespace, current: dict[str, Any]) -> list[Com
         args.visual_gains, sorted({1.0, current["visual_gain"], round(current["visual_gain"] + 0.2, 2)})
     )
     presets = _weight_presets(args.weight_grid, current["weights"])
+    audio_offset = current["audio_text_floor"] - current["text_floor"]
     combos: list[Combo] = []
     for text_floor, visual_floor, lexical_floor, gain, (name, weights) in itertools.product(
         text_floors, visual_floors, lexical_floors, gains, presets
@@ -152,6 +169,7 @@ def _build_combos(args: argparse.Namespace, current: dict[str, Any]) -> list[Com
                 visual_gain=gain,
                 weights={key: float(weights.get(key, 0.0)) for key in FEATURE_NAMES},
                 name=name,
+                audio_text_floor=round(max(0.0, text_floor + audio_offset), 3),
             )
         )
     return combos
@@ -165,13 +183,16 @@ def _lexically_admitted(gate: dict[str, Any], lexical: float) -> bool:
     )
 
 
-def _admitted_with(gate: dict[str, Any] | None, combo: Combo) -> bool:
+def _admitted_with(gate: dict[str, Any] | None, combo: Combo, *, media_type: str = "") -> bool:
     if not gate:
         return False
     if _lexically_admitted(gate, combo.lexical_floor):
         return True
+    text_floor = (
+        combo.audio_text_floor if media_type == "audio" and combo.audio_text_floor is not None else combo.text_floor
+    )
     text_sim = gate.get("text_sim")
-    if isinstance(text_sim, (int, float)) and float(text_sim) >= combo.text_floor:
+    if isinstance(text_sim, (int, float)) and float(text_sim) >= text_floor:
         return True
     visual_sim = gate.get("visual_sim")
     return isinstance(visual_sim, (int, float)) and float(visual_sim) >= combo.visual_floor
@@ -224,7 +245,8 @@ def _simulate_item(entry: dict[str, Any], combo: Combo) -> dict[str, Any]:
     admitted: list[tuple[float, dict[str, Any], float | None]] = []
     for candidate in (diagnostics.get("candidates") or {}).values():
         gate = candidate.get("gate")
-        if not isinstance(gate, dict) or not _admitted_with(gate, combo):
+        media_type = str(candidate.get("media_type") or "")
+        if not isinstance(gate, dict) or not _admitted_with(gate, combo, media_type=media_type):
             continue
         features = candidate.get("features") or {}
         values = features.get("values") or {}

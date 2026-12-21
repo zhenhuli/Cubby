@@ -20,6 +20,7 @@ from cubby_library.retrieval.features import (
 from cubby_library.retrieval.gate import (
     AdmissionEvidence,
     admission_evidence,
+    audio_text_relevance_floor,
     semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
@@ -256,6 +257,7 @@ def _gate_evidence_map(
     tag_set = set(tag_ids)
     fulltext_set = set(fulltext_result.ids)
     text_floor = text_relevance_floor(text_model)
+    audio_text_floor = audio_text_relevance_floor(text_model)
     visual_floor = visual_relevance_floor(image_model)
     result: dict[str, AdmissionEvidence] = {}
     for row in scoring_rows.values():
@@ -270,6 +272,7 @@ def _gate_evidence_map(
             visual_score=visual_scores.get(row.asset_id),
             text_floor=text_floor,
             visual_floor=visual_floor,
+            audio_text_floor=audio_text_floor,
         )
     return result
 

@@ -8,6 +8,7 @@ from typing import Any
 from cubby_library.retrieval import constants
 from cubby_library.retrieval.gate import (
     admitted_asset_ids,
+    audio_text_relevance_floor,
     semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
@@ -19,13 +20,14 @@ def _scoring_row(
     asset_id: str,
     caption: str = "无关标题",
     *,
+    media_type: str = "image",
     description: str = "",
     extra_keywords: list[str] | None = None,
     attributes: dict[str, Any] | None = None,
 ) -> ScoringRow:
     return ScoringRow(
         asset_id=asset_id,
-        media_type="image",
+        media_type=media_type,
         caption=caption,
         description=description,
         extra_keywords=extra_keywords or [],
@@ -120,6 +122,30 @@ def test_gate_rejects_weak_partial_lexical_hits() -> None:
         visual_scores={"short_keyword": 0.3},
     )
     assert long_query_admitted == set()
+
+
+def test_audio_text_floor_requires_higher_semantic_confidence() -> None:
+    assert audio_text_relevance_floor("bge-small-zh-v1.5") == constants.AUDIO_TEXT_RELEVANCE_FLOORS["bge-small-zh-v1.5"]
+    assert audio_text_relevance_floor("custom-text") == constants.DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR
+    rows = [
+        _scoring_row("audio_low", media_type="audio"),
+        _scoring_row("audio_high", media_type="audio"),
+        _scoring_row("image_low", media_type="image"),
+    ]
+    admitted = admitted_asset_ids(
+        rows,
+        query_norm="打字机声音",
+        terms=["打字机", "声音"],
+        tags_map={},
+        tag_ids=[],
+        fulltext_ids=[],
+        text_scores={"audio_low": 0.58, "audio_high": 0.59, "image_low": 0.58},
+        visual_scores={},
+        text_floor=0.51,
+        visual_floor=0.44,
+        audio_text_floor=0.59,
+    )
+    assert admitted == {"audio_high", "image_low"}
 
 
 def test_semantic_cutoff_keeps_lexical_exempt_and_prunes_weak_semantic() -> None:

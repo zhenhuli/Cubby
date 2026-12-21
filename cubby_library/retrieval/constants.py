@@ -42,6 +42,11 @@ LEXICAL_COVERAGE_FLOOR = 0.5
 SEMANTIC_RELATIVE_CUTOFF = 0.83
 LEXICAL_ADMISSION_RULES: frozenset[str] = frozenset({"field_exact", "tag_coverage", "fulltext_coverage"})
 
+# 音频只有文本语义证据（没有视觉模态做补充），D-089 起语义准入使用更高的文本门槛；
+# 校准自真实库：近域误报 0.548–0.556、非 gold 弱尾部 0.575–0.584、真值语义命中最低 0.606。
+AUDIO_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.59}
+DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR = 0.59
+
 FRESHNESS_HALF_LIFE_DAYS = 30.0
 TAG_WEIGHT = 1.0
 KEYWORD_WEIGHT = 0.5
