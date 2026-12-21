@@ -12,6 +12,7 @@ def _scoring_row(asset_id: str, caption: str = "无关标题") -> ScoringRow:
         asset_id=asset_id,
         media_type="image",
         caption=caption,
+        description="",
         extra_keywords=[],
         attributes={},
         transcript="",

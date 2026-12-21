@@ -681,3 +681,12 @@
   6. 测试与验证：更新 `tests/unit/test_retrieval_stage4.py`（标签覆盖字符占比、结构性/临时缺失计分、音频不再因缺视觉特征压过视频），新增 `tests/unit/test_retrieval_gate.py`（模型阈值映射、准入证据边界）与 `tests/integration/test_search_stage4.py` 低相似度候选被门槛过滤的集成用例。真实模型评测集（22 条素材 / 16 条查询）修改前后 Recall@10=1.00、MRR=1.00；正式库副本冒烟：`适合城市旅游vlog的视频素材` 第一条为视频《雨夜霓虹街道的车流与灯影》（total 15），`猫咪` 仅返回《窗台上的橘猫侧头望向窗外》（total 1），无关查询零命中，带 `media_type=audio` 时只返回 7 条音频且首条为对应 BGM。
 - 原因：按语义搜索为主的定位，标签与分类不应压过语义证据，也不应替用户自动改过滤；缺失特征归一化必须区分“模态没有该特征”和“模型/向量暂时不可用”；排序前必须有绝对相关度门槛，否则长尾低相似度资产会全部进入结果，浪费用户筛选成本并破坏零命中语义。
 - 影响：新增 `cubby_library/retrieval/gate.py`、`cubby_library/services/search_ranking.py`、`tests/unit/test_retrieval_gate.py`；修改 `cubby_library/retrieval/{constants,features}.py`、`cubby_library/services/search.py`、`cubby_library/interfaces/mcp/tool_definitions.py`、`tests/unit/test_retrieval_stage4.py`、`tests/integration/test_search_stage4.py`、`docs/design/04-接口与WebUI.md`、`docs/design/05-检索与向量.md`、`docs/design/07-工程质量与验收.md`、`contracts/guides/search.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 字段、依赖与前端页面结构。
+
+## D-077 全文加分按查询词覆盖率折算（修复带空格查询音频压过视频）
+- 日期：2026-12-21
+- 背景：D-076 后用户反馈 `适合城市旅游 vlog 的视频素材`（带空格）在“全部”类型下两条音频仍排第 1、2，视频排第 3；无空格写法则视频第 1。
+- 根因：查询带空格时被切成 `适合城市旅游 / vlog / 的视频素材` 三个词，`vlog` 单独命中两条 BGM 的 `extra_keywords`（含 `vlog配乐`）与描述“适合旅行 vlog / 适合生活 vlog”，全文路 BM25 在这两条候选内 min-max 归一后拿到满额 `bm25_norm=1.0`，再加少量 `tag_coverage`；音频文本语义（0.5839 / 0.5324）本就高于视频（0.5305），于是音频被顶到视频前。实质是“只命中长查询里的一个短词”却获得与整句命中相同的全文加分。
+- 决策：`bm25_norm` 在候选池内 min-max 归一化后，再乘以命中查询词占比（命中词数 / 查询词总数，词面包含判断与全文命中解释 `fulltext_match_terms` 保持一致）；单查询词命中即覆盖率 1，与原行为一致。`ScoringRow` 增加 `description` 字段并在 `load_scoring_rows` 中一并读取，用于计算覆盖率；不改权重、不改准入门槛，也不自动推断/改写分类、标签、媒体类型。
+- 验证：新增 `tests/unit/test_search_ranking.py` 覆盖“多词只命中一个词按 1/3 折算”和“单词命中保持原 min-max”；真实模型评测集 Recall@10 / MRR 保持 1.00；正式库冒烟带空格与无空格查询首位均为视频《雨夜霓虹街道的车流与灯影》，显式 `media_type=audio` 过滤行为不变。
+- 原因：全文路 BM25 只衡量候选内部相对好坏，不衡量查询覆盖程度；空格切词后一个高频英文词不应压过整句语义与视觉证据。按覆盖率折算是与 `tag_coverage` 同口径的最小修正，不引入关键词规则或自动过滤。
+- 影响：修改 `cubby_library/storage/assets.py`（`ScoringRow.description` 与 `_SCORING_COLUMNS`）、`cubby_library/services/search_ranking.py`（`bm25_normalized`、`_fulltext_coverage`、`_scoring_context`）、`docs/design/05-检索与向量.md`、`CHANGELOG.md`；新增 `tests/unit/test_search_ranking.py`；不改接口、权重、门槛与前端。

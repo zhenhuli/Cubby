@@ -50,6 +50,7 @@ class ScoringRow:
     asset_id: str
     media_type: str
     caption: str
+    description: str
     extra_keywords: list[str]
     attributes: dict[str, Any]
     transcript: str
@@ -443,8 +444,9 @@ def load_assets_by_ids(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[s
 
 
 _SCORING_COLUMNS = (
-    "asset_id, media_type, caption, extra_keywords_json, attributes_json, transcript, preview_key, created_at, "
-    "CASE WHEN json_valid(technical_json) THEN json_type(technical_json) ELSE 'invalid' END AS technical_type"
+    "asset_id, media_type, caption, description, extra_keywords_json, attributes_json, transcript, preview_key, "
+    "created_at, CASE WHEN json_valid(technical_json) THEN json_type(technical_json) ELSE 'invalid' END AS "
+    "technical_type"
 )
 
 
@@ -466,6 +468,7 @@ def scoring_row_from_row(row: sqlite3.Row) -> ScoringRow:
         asset_id=str(row["asset_id"]),
         media_type=str(row["media_type"]),
         caption=str(row["caption"]),
+        description=str(row["description"]),
         extra_keywords=[str(item) for item in extra],
         attributes=dict(attributes),
         transcript=str(row["transcript"]),

@@ -30,15 +30,45 @@ class ScoringContext:
     presence: VectorPresence
 
 
-def bm25_normalized(fulltext: FulltextRouteResult) -> dict[str, float]:
+def _fulltext_coverage(row: ScoringRow, tags: Sequence[str], terms: Sequence[str]) -> float:
+    if not terms:
+        return 0.0
+    parts = [
+        row.caption,
+        row.description,
+        " ".join(tags),
+        " ".join(row.extra_keywords),
+        row.transcript,
+        " ".join(str(value) for value in row.attributes.values() if value is not None),
+    ]
+    text = " ".join(parts).lower()
+    matched = sum(1 for term in terms if term.lower() in text)
+    return matched / len(terms)
+
+
+def bm25_normalized(
+    fulltext: FulltextRouteResult,
+    rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    terms: Sequence[str],
+) -> dict[str, float]:
     values = {asset_id: fulltext.bm25_raw[asset_id] for asset_id in fulltext.ids if asset_id in fulltext.bm25_raw}
     if not values:
         return {}
     low = min(values.values())
     high = max(values.values())
     if high - low <= 1e-12:
-        return {asset_id: 1.0 for asset_id in values}
-    return {asset_id: (value - low) / (high - low) for asset_id, value in values.items()}
+        base = {asset_id: 1.0 for asset_id in values}
+    else:
+        base = {asset_id: (value - low) / (high - low) for asset_id, value in values.items()}
+    result: dict[str, float] = {}
+    for asset_id, norm in base.items():
+        row = rows.get(asset_id)
+        if row is None:
+            continue
+        # 只命中长查询里的一个词（如空格分隔出的 vlog）不应拿满额全文加分。
+        result[asset_id] = norm * _fulltext_coverage(row, tags_map.get(asset_id, []), terms)
+    return result
 
 
 def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) -> FeatureInput:
@@ -67,6 +97,8 @@ def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) ->
 
 def _scoring_context(
     conn: sqlite3.Connection,
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
     *,
     query_norm: str,
     terms: Sequence[str],
@@ -80,7 +112,7 @@ def _scoring_context(
     return ScoringContext(
         query_norm=query_norm,
         terms=terms,
-        bm25=bm25_normalized(fulltext_result),
+        bm25=bm25_normalized(fulltext_result, scoring_rows, tags_map, terms),
         text_scores=text_scores,
         visual_scores=visual_scores,
         usage_counts=usage_counts,
@@ -179,6 +211,8 @@ def rank_query_candidates(
     )
     ctx = _scoring_context(
         conn,
+        scoring_rows,
+        tags_map,
         query_norm=query_norm,
         terms=terms,
         fulltext_result=fulltext_result,
