@@ -9,6 +9,20 @@ from cubby_library.storage.assets import _storage_error, candidate_filter_sql
 _MAX_SUBSTRING_QUERY_LENGTH = 20
 
 
+def load_query_lexicon(conn: sqlite3.Connection, query_norm: str) -> tuple[str, ...]:
+    """读取出现在查询中的素材词项（标签/补充关键词），供查询切词最长匹配使用。"""
+    if not query_norm:
+        return ()
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT term FROM asset_terms WHERE length(term) >= 2 AND instr(?, term) > 0",
+            (query_norm,),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("查询词项读取失败") from exc
+    return tuple(str(row["term"]) for row in rows)
+
+
 def _query_substrings(query_norm: str) -> list[str]:
     """枚举查询的非空子串，用于命中 `instr(query_norm, term) > 0` 的索引查询。"""
     if not query_norm or len(query_norm) > _MAX_SUBSTRING_QUERY_LENGTH:

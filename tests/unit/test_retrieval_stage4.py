@@ -429,7 +429,7 @@ def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path
                 conn,
                 status="active",
                 query_norm=query,
-                terms=tokenize_query(query),
+                terms=[query],
                 tag_weight=constants.TAG_WEIGHT,
                 keyword_weight=constants.KEYWORD_WEIGHT,
                 k=12,

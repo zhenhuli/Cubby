@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
@@ -13,6 +13,39 @@ from cubby_library.storage.search import fts_long_candidates, fts_short_candidat
 from cubby_library.validation import dedupe_preserve, normalize_text
 
 _TERM_SPLIT_RE = re.compile(r"[\s,，、;；]+")
+_CJK_PART_RE = re.compile(r"([\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+)")
+_CJK_ONLY_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+_CJK_BOUNDARY_CHARS = frozenset("的了着和与及或而把被就也都很更最又还再")
+_CJK_STOP_TERMS = (
+    "适合做",
+    "适合",
+    "配的",
+    "关于",
+    "用于",
+    "用来",
+    "可以",
+    "需要",
+    "想要",
+    "帮我",
+    "给我",
+    "找一下",
+    "推荐",
+    "一个",
+    "一些",
+    "什么",
+    "怎么",
+    "如何",
+    "或者",
+    "以及",
+    "还是",
+    "还有",
+    "比较",
+    "非常",
+    "最好",
+)
+_MAX_QUERY_TERMS = 32
+_MAX_PHRASE_TERM_LENGTH = 20
+_MIN_LEXICON_TERM_LENGTH = 2
 
 
 @dataclass(frozen=True)
@@ -28,12 +61,95 @@ class FulltextRouteResult:
     bm25_raw: dict[str, float]
 
 
-def tokenize_query(query: str) -> list[str]:
-    """规范化查询并按空白/常见标点切词。"""
+def _fallback_cjk_terms(span: str) -> list[str]:
+    """未登录词按 2 字非重叠切块，余 3 字保留为一块；单字虚词丢弃。"""
+    if len(span) < 2:
+        return []
+    if len(span) <= 3:
+        return [span]
+    terms: list[str] = []
+    index = 0
+    while len(span) - index > 3:
+        terms.append(span[index : index + 2])
+        index += 2
+    terms.append(span[index:])
+    return terms
+
+
+def _strip_cjk_stop_terms(run: str) -> list[str]:
+    for stop in _CJK_STOP_TERMS:
+        run = run.replace(stop, " ")
+    return [part for part in run.split(" ") if part]
+
+
+def _longest_lexicon_match(chunk: str, index: int, max_term_length: int, lexicon: set[str]) -> str | None:
+    upper = min(len(chunk), index + max_term_length)
+    for end in range(upper, index + 1, -1):
+        candidate = chunk[index:end]
+        if candidate in lexicon:
+            return candidate
+    return None
+
+
+def _segment_cjk_run(run: str, lexicon: set[str], max_term_length: int) -> list[str]:
+    """词典最长匹配切词；未命中片段用稳定的二字块兜底，避免整句只成一个词。"""
+    terms: list[str] = []
+    if 3 <= len(run) <= _MAX_PHRASE_TERM_LENGTH:
+        terms.append(run)
+    for chunk in _strip_cjk_stop_terms(run):
+        pending: list[str] = []
+        index = 0
+        while index < len(chunk):
+            matched = _longest_lexicon_match(chunk, index, max_term_length, lexicon)
+            if matched is not None:
+                terms.extend(_fallback_cjk_terms("".join(pending)))
+                pending = []
+                terms.append(matched)
+                index += len(matched)
+                continue
+            char = chunk[index]
+            if char in _CJK_BOUNDARY_CHARS:
+                terms.extend(_fallback_cjk_terms("".join(pending)))
+                pending = []
+            else:
+                pending.append(char)
+            index += 1
+        terms.extend(_fallback_cjk_terms("".join(pending)))
+    return terms
+
+
+def _prepare_lexicon(lexicon: Iterable[str]) -> tuple[set[str], int]:
+    folded: set[str] = set()
+    for term in lexicon:
+        stripped = term.strip()
+        if _CJK_ONLY_RE.fullmatch(stripped) and len(stripped) >= _MIN_LEXICON_TERM_LENGTH:
+            folded.add(stripped.casefold())
+    return folded, max((len(term) for term in folded), default=0)
+
+
+def _tokenize_chunk(chunk: str, lexicon: set[str], max_term_length: int) -> list[str]:
+    terms: list[str] = []
+    for part in _CJK_PART_RE.split(chunk):
+        if not part:
+            continue
+        if _CJK_ONLY_RE.fullmatch(part):
+            terms.extend(_segment_cjk_run(part.casefold(), lexicon, max_term_length))
+        elif any(char.isalnum() for char in part):
+            terms.append(part)
+    return terms
+
+
+def tokenize_query(query: str, lexicon: Iterable[str] = ()) -> list[str]:
+    """规范化查询并切词：英文/数字按空白标点切分，中文优先按素材词项最长匹配，未登录片段按块兜底。"""
     normalized = normalize_text(query)
     if not normalized:
         return []
-    return dedupe_preserve([part for part in _TERM_SPLIT_RE.split(normalized) if part])
+    folded_lexicon, max_term_length = _prepare_lexicon(lexicon)
+    result: list[str] = []
+    for chunk in _TERM_SPLIT_RE.split(normalized):
+        if chunk:
+            result.extend(_tokenize_chunk(chunk, folded_lexicon, max_term_length))
+    return dedupe_preserve(result)[:_MAX_QUERY_TERMS]
 
 
 def _tag_match(

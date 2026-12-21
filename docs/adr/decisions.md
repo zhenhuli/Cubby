@@ -790,3 +790,15 @@
   4. **回归结果**：真实库 35 条 confirmed 查询实跑 Hit@5=1.0000、Recall@10=0.9867、MRR@10=1.0000、nDCG@10=0.9932、负例通过率=1.0000（`r_usage_vlog_video` 的 `should_hit` 一条因文本 0.4866 < 0.51 被门槛拒绝，属预期召回取舍；仍通过全部目标线，`exit=0`，仅 easy/medium `too_easy` 警告）；过滤合规 0 泄漏；真实库打标 21 条 confirmed 实跑 P/R/F1=1.0、分类/属性 1.0、禁用词 0 违规（`exit=0`）。合成集 30 条查询实跑 Hit@5=1.0000、Recall@10=1.0000、MRR@10=0.9792、nDCG@10=0.9662、负例通过率=1.0000，快照按新门槛更新为更干净的结果集（移除被门槛拒绝的弱候选，指标不变）。
 - 原因：真实库评测集确认后才具备门禁意义；近域探针证明单一绝对阈值在 0.48/0.43 附近存在 precision 边界，结合明确负例上调到 0.51/0.44 在合成集零指标损失、真实库仅损失 1 条 should_hit 的情况下消除了 4 类典型误召回，同时保持召回目标线；校准脚本按实际模型读当前配置避免给出误导性的“当前配置”。
 - 影响：修改 `cubby_library/retrieval/constants.py`、`scripts/calibrate_retrieval.py`、`tests/unit/test_eval_kit_assets.py`、`tests/eval/fixtures/snapshot.json`、`docs/design/05-检索与向量.md`、`CHANGELOG.md`；真实库评测集与报告在仓库外更新；不改公开接口、Schema、依赖与前端，不自动 push。
+
+## D-087 中文自然语言查询切词与词法锚点
+- 日期：2026-12-21
+- 背景：D-086 后中文自然语言查询（如“适合城市旅游vlog的视频素材”“窗台上的橘猫”“森林里的鸟叫声”）在 `tokenize_query` 里按空白/标点切分，整句中文只成为一个查询词；标签路/全文路只能靠子串命中短词，`tag_coverage` / `fulltext_coverage` 按整句分母折算后极低，既让 BM25 覆盖率失真，也让短词 LIKE 无法利用描述/逐字稿命中；真实库探针仍能在个别长句上出现局部词法误召回风险。
+- 决策：
+  1. **查询切词升级**（`cubby_library/retrieval/routes.py`）：`tokenize_query(query, lexicon=())` 保持英文/数字按空白/常见标点切分；中文片段优先用 `asset_terms` 中出现在查询里的标签/补充关键词做最长匹配，未登录片段过滤虚词边界与常见停用短语（如“适合/配的/关于”等）后按 2 字块兜底（最后剩余 3 字整块、单字丢弃）；长度 3–20 字的中文片段保留原片段作为短语锚点，总查询词数上限 32。纯函数不依赖数据库，词典由调用方传入。
+  2. **服务接入**：`cubby_library/storage/asset_terms.py` 新增 `load_query_lexicon(conn, query_norm)`，只读查询命中的现有词项；`cubby_library/services/search.py` 在搜索时加载词典并传给切词。切词结果同时用于标签路、全文路、`tag_coverage`/`fulltext_coverage` 与 BM25 覆盖率折算；媒体类型/分类/标签仍是显式硬过滤，不依据查询文字自动改写。
+  3. **短词全文匹配补齐**：`cubby_library/storage/search.py` 的 `fts_short_candidates` LIKE 列由 `caption/tags/extra_keywords/attributes_text` 扩展为 `caption/description/tags/extra_keywords/transcript/attributes_text`，与 FTS 索引列一致，避免双字切词后只写在描述或逐字稿里的命中被漏掉。
+  4. **验证**：真实库探针中“森林里的鸟叫声”“城市里的蝉鸣声”“雨滴打在雨伞上的声音”“咖啡馆里的爵士乐”全部由原先会误召回变为 `total=0`；“给海边旅行视频配的轻快背景音乐”首位由海边日出视频变为旅行 BGM；真实库 35 条 confirmed 查询 Hit@5=1.0000、Recall@10=0.9867、MRR@10=1.0000、nDCG@10=0.9939、负例通过率=1.0000（`exit=0`）；合成集 30 条查询 Hit@5=1.0000、Recall@10=1.0000、MRR@10=0.9792、nDCG@10=0.9746、负例通过率=1.0000（`exit=0`，Top10 快照按 3 条排名变化更新：`q_rain_city`、`q_vlog_city_night`、`q_bgm_vlog`）。D-086 已知边界仍保留：`老式打字机的敲击声` 被词法覆盖拒绝但文本相似度约 0.556 仍可通过语义门槛，待后续重排模型或专门评测再处理。
+  5. **测试**：新增 `tests/unit/test_query_tokenization.py` 覆盖词典最长匹配/停用短语剔除/未登录兜底/词数上限/`load_query_lexicon`/短词 LIKE 描述与逐字稿；更新 `tests/unit/test_retrieval_stage4.py` 使 `rank_tag_matches` 单测显式传单查询词，隔离切词与 SQL 聚合职责；更新 `tests/eval/fixtures/snapshot.json`。
+- 原因：中文自然语言查询需要稳定的词级词法锚点，才能让标签/全文覆盖率、BM25 覆盖率折算与准入门槛在同一口径下工作；引入素材自身词项作为词典比新增分词依赖更贴合素材库领域词，未登录兜底则避免任意二元组破坏领域词，并让无对应素材的长句更难靠一个局部短标签通过词法豁免。
+- 影响：修改 `cubby_library/retrieval/routes.py`、`cubby_library/storage/asset_terms.py`、`cubby_library/storage/search.py`、`cubby_library/services/search.py`、`tests/unit/test_retrieval_stage4.py`、`tests/eval/fixtures/snapshot.json`、`docs/design/05-检索与向量.md`、`CHANGELOG.md`；新增 `tests/unit/test_query_tokenization.py`；不改数据库 Schema、接口字段、准入门槛、重排权重、依赖与前端，不自动 push。

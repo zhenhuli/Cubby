@@ -44,11 +44,11 @@
       "voice_coast"
     ],
     "q_rain_city": [
-      "rain_street",
       "video_city_rain",
+      "rain_street",
+      "city_night",
       "yellow_umbrella",
-      "thunder",
-      "city_night"
+      "thunder"
     ],
     "q_mountain": [
       "mountain"
@@ -75,11 +75,11 @@
       "video_city_rain",
       "sea_sunset",
       "rain_street",
-      "glass_bottle",
       "video_sea_sunrise",
+      "glass_bottle",
       "sea_night",
-      "forest",
-      "bgm_city"
+      "bgm_city",
+      "forest"
     ],
     "q_forest_stream": [
       "video_forest_stream",
@@ -114,8 +114,8 @@
       "sfx_wind"
     ],
     "q_bgm_vlog": [
-      "bgm_soft",
       "bgm_sunny",
+      "bgm_soft",
       "sea_day",
       "red_silk",
       "tech_ai",

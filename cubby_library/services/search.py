@@ -31,7 +31,7 @@ from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.asset_helpers import asset_to_dict
 from cubby_library.services.search_diagnostics import empty_query_diagnostics
 from cubby_library.services.search_ranking import RankingInputs, rank_query_candidates
-from cubby_library.storage.asset_terms import rank_tag_matches
+from cubby_library.storage.asset_terms import load_query_lexicon, rank_tag_matches
 from cubby_library.storage.assets import (
     AssetRow,
     ScoringRow,
@@ -493,7 +493,8 @@ class SearchService:
                 result = self._list_result(page_rows, page_tags, filters, page_presence, total)
                 diagnostics = empty_query_diagnostics()
             else:
-                terms = tokenize_query(str(filters["query"]))
+                query_norm = str(filters["query"])
+                terms = tokenize_query(query_norm, load_query_lexicon(conn, query_norm))
                 items, total, notes, diagnostics = self._search_with_query(
                     conn, filter_args, filters, terms, explain=explain
                 )

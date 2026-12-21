@@ -54,14 +54,24 @@ def fts_short_candidates(
     pattern = f"%{_escape_like(term)}%"
     join, extra = _filter_join(filter_sql)
     like = (
-        "assets_fts.caption LIKE ? ESCAPE '\\' OR assets_fts.tags LIKE ? ESCAPE '\\' "
-        "OR assets_fts.extra_keywords LIKE ? ESCAPE '\\' OR assets_fts.attributes_text LIKE ? ESCAPE '\\'"
+        "assets_fts.caption LIKE ? ESCAPE '\\' OR assets_fts.description LIKE ? ESCAPE '\\' "
+        "OR assets_fts.tags LIKE ? ESCAPE '\\' OR assets_fts.extra_keywords LIKE ? ESCAPE '\\' "
+        "OR assets_fts.transcript LIKE ? ESCAPE '\\' OR assets_fts.attributes_text LIKE ? ESCAPE '\\'"
     )
     sql = (
         f"SELECT DISTINCT assets_fts.asset_id AS asset_id FROM assets_fts{join} "
         f"WHERE ({like}){extra} ORDER BY assets_fts.asset_id LIMIT ?"
     )
-    params: list[object] = [pattern, pattern, pattern, pattern, *(filter_params if filter_sql else ()), limit]
+    params: list[object] = [
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        pattern,
+        *(filter_params if filter_sql else ()),
+        limit,
+    ]
     try:
         rows = conn.execute(sql, params).fetchall()
     except sqlite3.Error as exc:
