@@ -69,7 +69,7 @@ macOS 示例：`cubby home set ~/CubbyData`。
 - **桌面应用模式**：`cubby desktop`。启动后出现独立的 Cubby 应用窗口（本机 Edge/Chrome 应用窗口模式），关闭窗口即停止服务和文件通道，最小化到任务栏时服务继续运行；已有一个 Cubby 在本机同端口运行时只提示不重复启动。
   - **Windows 无黑窗启动**：`cubby desktop` 在 Windows 上会自动转交同环境的 `pythonw -m cubby_library desktop` 无控制台运行并立即返回终端，不会保留黑色 `cubby.exe` 控制台窗；标准 `pip install` 还会生成 GUI 入口 `cubbyw`（等价入口），但 pipx 目前只暴露 console script，因此在 pipx 安装下直接用 `cubby desktop` 即可（也可运行 pipx 虚拟环境 `Scripts\cubbyw.exe`）。在桌面快捷方式、计划任务与自动化脚本中，使用 `Start-Process -WindowStyle Hidden` 或 `CREATE_NO_WINDOW` 启动，不要直接持有 `cubby.exe` 控制台进程。
   - 窗口固定访问 `http://127.0.0.1:8765/#host-token=<主人令牌>`，启动时用 URL fragment 中的主人令牌换取会话 Cookie 自动登录主人身份并清除地址栏 hash（fragment 不进入请求日志与 Referer）。
-  - 手动在普通浏览器打开 `http://127.0.0.1:8765/` 未登录会显示登录页，粘贴令牌页「本机主人」卡片中的令牌即可登录。
+  - 手动在普通浏览器打开 `http://127.0.0.1:8765/` 未登录会显示登录页，可粘贴已保存的普通令牌；需要本机管理身份时请使用 `cubby desktop`、`cubbyw` 或 `cubby serve` 自动打开的窗口。
   - 是否对局域网开放由配置 `server.host`（或 `--host`）决定，设为 `0.0.0.0` 后局域网同事通过 `http://<主机IP>:8765/`（令牌登录）与 `/mcp`（Bearer 令牌）访问。
   - 参数：`--home`、`--host`、`--port`、`--file-port`；沿用配置与优先级；无可用浏览器时中文报错。
 - **命令行模式**：`cubby serve`（或 `python -m cubby_library serve`），前台运行，`Ctrl+C` 优雅停止。
@@ -77,14 +77,14 @@ macOS 示例：`cubby home set ~/CubbyData`。
   - 参数 `--home/--host/--port/--file-port/--no-browser` 可覆盖配置；配置优先级 CLI > `CUBBY_*` 环境变量 > `config/cubby.json` > 当前环境默认值。
   - `CUBBY_ENV` 只选择 `prod` 或 `dev`（未设置默认 `prod`），不写入配置文件；数据目录只由 `--home` 或 `home set` 决定，不读取 `CUBBY_HOME`。
   - 启动后默认在交互终端自动打开本机浏览器（同样带 `#host-token=` 自动登录，`--no-browser` 可关闭）。
-- **局域网开放**：`cubby serve --host 0.0.0.0`（或配置 `server.host`）。局域网成员访问 `http://<主机IP>:8765/` 时用令牌登录；MCP 使用 `http://<主机IP>:8765/mcp` 加 `Authorization: Bearer <令牌>`。经 NAT / 反向代理访问并需要固定对外主机名时，配置 `server.public_host`（Host 白名单只允许 IP 字面量、`localhost` 与该配置值）。
+- **局域网开放**：`cubby serve --host 0.0.0.0`（或配置 `server.host`，或在 Web UI 左下角切到「局域网模式」）。局域网成员访问 `http://<主机IP>:8765/` 时用令牌登录；MCP 使用 `http://<主机IP>:8765/mcp` 加 `Authorization: Bearer <令牌>`。局域网模式下在「令牌管理」新建只读/读写令牌，点「复制 MCP 配置」会自动使用检测到的局域网地址（配置了 `server.public_host` 时优先使用该地址），无需用局域网 IP 打开管理页；本机模式下只有当前电脑可访问，界面不提供新建普通令牌与复制其 MCP 配置。经 NAT / 反向代理访问并需要固定对外主机名时，配置 `server.public_host`（Host 白名单只允许 IP 字面量、`localhost` 与该配置值）。
 - **请求来源防护**：回环访问同样需要凭证，不按来源 IP 或代理头授权；写请求校验同源。
 
 ### 2.5 远程 CLI 调用
 
 - `cubby upload` / `cubby download` 远程调用时追加 `--server http://<主机>:8765 --token <令牌>`；显式指定 `--server` 时不需要本地已设置数据目录，只连接指定地址且不自动附带本机主人令牌。
 - 未显式指定 `--server` 时，CLI 按当前配置的 `server.host` 与 `server.port` 连接本机服务（`0.0.0.0`/`::` 回退 `127.0.0.1`，IPv6 加方括号）；未给 `--token` 时自动读取本地数据目录中的内置「本机」主人令牌作为凭证。
-- 令牌管理统一在本机 Web UI 的「令牌管理」页完成，CLI 不提供令牌管理命令。
+- 令牌管理统一在本机 Web UI 的「令牌管理」页完成，CLI 不提供令牌管理命令；普通令牌仅用于局域网共享，需先切到局域网模式创建，列表不展示明文，创建或重置时展示一次，之后仍可随时复制含令牌的 MCP 配置或重置。
 
 ## 3. 开发模式
 
@@ -113,8 +113,9 @@ macOS 示例：`cubby home set ~/CubbyData`。
 | `cubby` 命令找不到 | 重开终端或执行 `pipx ensurepath`；也可用 `python -m cubby_library <命令>` |
 | 提示未设置数据目录（`CONFIG_ERROR`） | 执行一次 `cubby home set <目录>`，不要期望任何默认目录 |
 | 数据目录被移动、删除或不可写 | 重新执行 `cubby home set <目录>`（目录需存在且可写） |
-| 手动打开 `http://127.0.0.1:8765/` 看到登录页 | 预期行为（回环访问也需凭证）；粘贴令牌页「本机主人」卡片中的令牌，或用 `cubby desktop` / `cubby serve` 自动打开带 `#host-token=` 的地址 |
-| 旧版本本机 MCP 配置返回 401 | 本机 MCP 同样需要 Bearer 令牌：在令牌页「本机主人」卡片重新「复制 MCP 配置」 |
+| 手动打开 `http://127.0.0.1:8765/` 看到登录页 | 预期行为（回环访问也需凭证）；粘贴已保存的令牌登录，或用 `cubby desktop` / `cubby serve` 自动打开带 `#host-token=` 的地址 |
+| 旧版本本机 MCP 配置返回 401 | 本机 MCP 同样需要 Bearer 令牌：在令牌页「本机内置令牌」卡片重新「复制 MCP 配置」 |
+| 本机模式找不到「新建令牌」/普通令牌的「复制 MCP 配置」 | 预期行为：普通令牌用于局域网共享，先在左下角切到「局域网模式」再创建或复制 |
 | 健康度显示模型不可用 / 向量 `unavailable` | 执行 `cubby doctor` 查看缺什么；缺模型用 `cubby models pull [text\|image]` 或 `--from <本地模型目录>`；缺 `onnxruntime` 时按当前 Python 版本安装后可用的 wheel，之后重算向量 |
 | `cubby models pull` 下载失败 | 按报错切换网络 / 镜像重试，或从已有模型目录 `--from` 复制；不要在同一失败地址反复重试 |
 | 依赖安装慢 | 给 pipx 加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"` |

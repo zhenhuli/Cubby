@@ -60,7 +60,6 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "彻底删除",
             "暂未生成轻量播放版",
             "get_contract",
-            "Authorization: Bearer ",
             "本机模式",
             "局域网模式",
             "语义搜索",
@@ -143,8 +142,20 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert 'byId("identity").textContent = session.is_host ? ""' in html
         assert 'if (currentMode === "lan")' in html
         assert 'text: "当前模式"' in html and 'text: "可切换的模式"' in html
-        assert "/mcp-config" in html and "mcpServers" in html
-        assert "令牌明文默认隐藏" in html and "仅在本机页可见" not in html
+        assert "/mcp-config" in html and "复制 MCP 配置" in html
+        assert 'window.location.origin + "/mcp"' not in html
+        assert "令牌明文默认隐藏" not in html
+        assert "当前是本机地址，发给同事请改用局域网 IP 打开本页再复制" not in html
+        assert "令牌用于让同事或 AI 助手访问素材库；列表不显示明文，创建或重置时展示一次，也可随时复制 MCP 配置" in html
+        assert "列表不显示令牌明文；创建或重置时会展示一次，也可随时点击「复制 MCP 配置」获取包含令牌的配置。" in html
+        assert (
+            "当前为本机模式，只有这台电脑可以访问，无需创建令牌；需要给局域网里的同事使用时，请先切换到局域网模式。"
+            in html
+        )
+        assert "切换到局域网模式后可创建令牌" in html
+        assert "切换到局域网模式后可复制 MCP 配置" in html
+        assert "切换到局域网模式后可复制普通令牌的 MCP 配置" in html
+        assert "配置中包含令牌" in html
         # 详情/列表异步请求带序号防旧响应覆盖；字段错误定位不拼接 CSS 选择器
         assert "state.librarySeq" in html and "state.detailSeq" in html
         assert "node.dataset.errorFor === String(item.field)" in html

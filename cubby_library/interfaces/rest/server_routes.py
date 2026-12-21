@@ -16,7 +16,7 @@ def _require_host(request: Request) -> None:
     require_host(current_principal(request))
 
 
-def _mode_snapshot(state: RestState) -> dict[str, object]:
+def mode_snapshot(state: RestState) -> dict[str, object]:
     if state.mode_controller is not None:
         return state.mode_controller.snapshot()
     server = state.context.config.server
@@ -36,7 +36,7 @@ def _mode_snapshot(state: RestState) -> dict[str, object]:
 
 async def server_mode_endpoint(request: Request) -> JSONResponse:
     _require_host(request)
-    return JSONResponse(_mode_snapshot(get_rest_state(request)))
+    return JSONResponse(mode_snapshot(get_rest_state(request)))
 
 
 async def switch_server_mode_endpoint(request: Request) -> JSONResponse:

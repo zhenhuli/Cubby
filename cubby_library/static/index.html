@@ -765,7 +765,7 @@
       <div class="page-head">
         <div>
           <h2 class="page-title">令牌管理</h2>
-          <p class="page-sub">令牌用于让 AI 助手或同事访问素材库；明文只在创建或重置时显示一次</p>
+          <p class="page-sub">令牌用于让同事或 AI 助手访问素材库；列表不显示明文，创建或重置时展示一次，也可随时复制 MCP 配置</p>
         </div>
         <div class="head-actions">
           <button id="token-create-open" type="button" class="btn btn-primary">＋ 新建令牌</button>
@@ -966,9 +966,12 @@ function showLogin() {
 }
 function isHostUser() { return Boolean(state.session && state.session.is_host); }
 function modeText(mode) { return mode === "lan" ? "局域网模式" : "本机模式"; }
+function currentMode() {
+  return (state.modeInfo && state.modeInfo.mode) || (state.config && state.config.mode) || "local";
+}
 function renderModeSwitch() {
   const button = byId("mode-switch");
-  const mode = (state.modeInfo && state.modeInfo.mode) || (state.config && state.config.mode) || "local";
+  const mode = currentMode();
   const host = isHostUser();
   button.className = "mode-switch" + (host ? "" : " static");
   button.setAttribute("aria-disabled", host ? "false" : "true");
@@ -987,6 +990,7 @@ async function loadModeInfo() {
   }
   renderModeSwitch();
   if (state.modalOpen && state.modalKind === "mode") { renderModeModal(); }
+  if (state.page === "tokens" && isHostUser()) { renderTokens(); }
 }
 function modeUrlRows(info) {
   const urls = (info.lan_urls || []).slice();
@@ -1150,7 +1154,7 @@ function activatePage(page) {
   if (page === "vocabulary" && state.session.is_host) { loadVocabulary(); }
   if (page === "audit" && state.session.is_host) { loadAudit(); }
   if (page === "usage" && state.session.is_host) { loadUsage(); }
-  if (page === "tokens" && state.session.is_host) { loadTokens(); }
+  if (page === "tokens" && state.session.is_host) { syncTokenCreateButton(); loadTokens(); }
 }
 function hostTokenFromHash() {
   const raw = window.location.hash ? window.location.hash.slice(1) : "";
@@ -2808,20 +2812,6 @@ async function copyText(text, okMessage, failTitle) {
   showManualCopy(text, failTitle);
   return false;
 }
-const MCP_AUTH_PREFIX = "Authorization: Bearer ";
-function mcpAuthValue(secret) { return MCP_AUTH_PREFIX.slice("Authorization: ".length) + secret; }
-function buildMcpConfig(secret) {
-  return {
-    mcpServers: {
-      cubby: {
-        type: "http",
-        url: window.location.origin + "/mcp",
-        headers: { Authorization: mcpAuthValue(secret) },
-      },
-    },
-  };
-}
-function mcpConfigText(secret) { return JSON.stringify(buildMcpConfig(secret), null, 2); }
 function isLocalOrigin() {
   const host = window.location.hostname;
   return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
@@ -2856,17 +2846,24 @@ async function loadTokens() {
     renderTokens();
   } catch (err) { fillErrorBox(errorBox, err); }
 }
+function syncTokenCreateButton() {
+  const button = byId("token-create-open");
+  if (!button) { return; }
+  const canCreate = currentMode() === "lan";
+  button.disabled = !canCreate;
+  button.title = canCreate ? "" : "切换到局域网模式后可创建令牌";
+}
 async function copyTokenMcpConfig(token, button, okMessage) {
+  if (!token.is_host && currentMode() !== "lan") {
+    showToast("切换到局域网模式后可复制普通令牌的 MCP 配置", true);
+    return;
+  }
   setHidden(byId("token-error"), true);
   const originalLabel = button.textContent;
   button.disabled = true;
   try {
     const config = await api("GET", "/api/tokens/" + encodeURIComponent(token.token_id) + "/mcp-config");
-    const localWarning = config.is_local && !token.is_host;
-    const message = okMessage || (localWarning
-      ? "MCP 配置已复制（当前是本机地址，发给同事请改用局域网 IP 打开本页再复制）"
-      : "MCP 配置已复制");
-    const ok = await copyText(config.text, message, "请手动复制 MCP 配置");
+    const ok = await copyText(config.text, okMessage || "MCP 配置已复制", "请手动复制 MCP 配置");
     if (ok) {
       button.textContent = "已复制 ✓";
       window.setTimeout(() => { if (button.isConnected) { button.textContent = originalLabel; } }, 1800);
@@ -2874,10 +2871,15 @@ async function copyTokenMcpConfig(token, button, okMessage) {
   } catch (err) {
     fillErrorBox(byId("token-error"), err);
   } finally {
-    button.disabled = false;
+    if (currentMode() === "lan") { button.disabled = false; }
+    else if (button.isConnected) { button.disabled = true; }
   }
 }
 function openCreateTokenModal() {
+  if (currentMode() !== "lan") {
+    showToast("切换到局域网模式后可创建令牌", true);
+    return;
+  }
   const form = el("form", { id: "token-create-form", class: "stack" });
   const errorBox = el("div", { class: "error-box", hidden: true });
   const nameInput = el("input", { id: "token-name", maxlength: "64", required: true, placeholder: "例如：设计同事" });
@@ -2900,8 +2902,8 @@ function openCreateTokenModal() {
     try {
       const created = await api("POST", "/api/tokens", { name: name, permission: checked ? checked.value : "read" });
       closeModal();
-      showOneTimeSecretModal(created, false);
       await loadTokens();
+      await showOneTimeSecretModal(created, false);
     } catch (err) {
       fillErrorBox(errorBox, err);
     } finally {
@@ -2910,11 +2912,14 @@ function openCreateTokenModal() {
   });
   openModal({ title: "新建令牌", body: [form], footer: [cancelBtn, submitBtn], closable: true });
 }
-function showOneTimeSecretModal(record, isReset) {
+async function showOneTimeSecretModal(record, isReset) {
   const title = record.is_host
     ? (isReset ? "已重置本机内置令牌" : "已创建本机内置令牌")
     : ((isReset ? "已重置令牌「" : "已创建令牌「") + record.name + "」");
-  const body = [el("div", { class: "notes", text: "请立即复制并保存。关闭后将无法再次查看令牌明文；如果丢失，只能重置令牌。" })];
+  const note = record.is_host
+    ? "请保存好新令牌。关闭后列表不再显示明文；之后仍可复制 MCP 配置或重置令牌。"
+    : "请保存好新令牌。关闭后列表不再显示明文；之后仍可复制 MCP 配置（配置中包含令牌）或重置令牌。";
+  const body = [el("div", { class: "notes", text: note })];
   if (record.is_host) {
     body.push(el("div", { class: "hint", text: isReset ? "当前窗口已使用新令牌重新登录。" : "当前窗口正在使用该令牌。" }));
   }
@@ -2922,31 +2927,45 @@ function showOneTimeSecretModal(record, isReset) {
     el("label", { text: "新令牌明文" }),
     el("code", { class: "one-time-secret", text: record.secret || "" }),
   ]));
-  const configText = mcpConfigText(record.secret || "");
-  const configDetails = el("details", { class: "one-time-config" });
-  configDetails.appendChild(el("summary", { text: "查看 MCP 配置（JSON）" }));
-  configDetails.appendChild(el("pre", { class: "json-block", text: configText }));
-  body.push(configDetails);
-  if (isLocalOrigin() && !record.is_host) {
-    body.push(el("p", { class: "small muted", text: "当前地址是本机地址；若要发给局域网同事，请用局域网 IP 打开本页后再复制。" }));
+  let configText = "";
+  let mcpNote = "";
+  if (record.is_host || currentMode() === "lan") {
+    try {
+      const config = await api("GET", "/api/tokens/" + encodeURIComponent(record.token_id) + "/mcp-config");
+      configText = config.text || "";
+    } catch (err) {
+      mcpNote = "暂时无法生成 MCP 配置：" + ((err && err.message) ? err.message : "请稍后重试");
+    }
+  } else {
+    mcpNote = "当前为本机模式，普通令牌的 MCP 配置需切换到局域网模式后再复制。";
+  }
+  if (configText) {
+    const configDetails = el("details", { class: "one-time-config" });
+    configDetails.appendChild(el("summary", { text: "查看 MCP 配置（JSON）" }));
+    configDetails.appendChild(el("pre", { class: "json-block", text: configText }));
+    body.push(configDetails);
+  } else if (mcpNote) {
+    body.push(el("p", { class: "small muted", text: mcpNote }));
   }
   body.push(el("p", { class: "small muted", text: "接入后请先调用 get_contract 获取最新词表与指南。" }));
-  const copyConfigBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
-  copyConfigBtn.addEventListener("click", async () => {
-    const okMessage = isLocalOrigin() && !record.is_host
-      ? "MCP 配置已复制（当前为本机地址，发给同事请改用局域网 IP 打开本页再复制）"
-      : "MCP 配置已复制";
-    const ok = await copyText(configText, okMessage, "请手动复制 MCP 配置");
-    if (ok) {
-      copyConfigBtn.textContent = "已复制 ✓";
-      window.setTimeout(() => { if (copyConfigBtn.isConnected) { copyConfigBtn.textContent = "复制 MCP 配置"; } }, 1800);
-    }
-  });
-  const copyTokenBtn = el("button", { type: "button", class: "btn", text: "复制令牌" });
+  const footer = [];
+  if (configText) {
+    const copyConfigBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
+    copyConfigBtn.addEventListener("click", async () => {
+      const ok = await copyText(configText, "MCP 配置已复制", "请手动复制 MCP 配置");
+      if (ok) {
+        copyConfigBtn.textContent = "已复制 ✓";
+        window.setTimeout(() => { if (copyConfigBtn.isConnected) { copyConfigBtn.textContent = "复制 MCP 配置"; } }, 1800);
+      }
+    });
+    footer.push(copyConfigBtn);
+  }
+  const copyTokenBtn = el("button", { type: "button", class: "btn" + (configText ? "" : " btn-primary"), text: "复制令牌" });
   copyTokenBtn.addEventListener("click", () => copyText(record.secret || "", "令牌已复制", "请手动复制令牌"));
   const closeBtn = el("button", { type: "button", class: "btn", text: "我已保存，关闭" });
   closeBtn.addEventListener("click", closeModal);
-  openModal({ title: title, body: body, footer: [copyConfigBtn, copyTokenBtn, closeBtn], closable: false });
+  footer.push(copyTokenBtn, closeBtn);
+  openModal({ title: title, body: body, footer: footer, closable: false });
 }
 function openEditTokenModal(token) {
   const form = el("form", { id: "token-edit-form", class: "stack" });
@@ -2989,12 +3008,12 @@ function renderHostTokenCard(list, token) {
   copyBtn.addEventListener("click", () => copyTokenMcpConfig(token, copyBtn, "本机内置令牌 MCP 配置已复制"));
   const resetBtn = el("button", { type: "button", class: "btn", text: "重置本机内置令牌" });
   resetBtn.addEventListener("click", async () => {
-    const ok = window.confirm("确认重置本机内置令牌？重置后其他已登录的浏览器会话会立即失效，新令牌明文只会显示一次。");
+    const ok = window.confirm("确认重置本机内置令牌？重置后其他已登录的浏览器会话会立即失效；新令牌只在本次弹窗展示明文，之后仍可复制 MCP 配置。");
     if (!ok) { return; }
     try {
       const updated = await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
       await loginWithToken(updated.secret);
-      showOneTimeSecretModal(updated, true);
+      await showOneTimeSecretModal(updated, true);
       await loadTokens();
     } catch (err) { fillErrorBox(byId("token-error"), err); }
   });
@@ -3068,8 +3087,12 @@ function renderTokens() {
   const list = byId("token-list");
   clearNode(list);
   closeTokenMenus(null);
+  syncTokenCreateButton();
   const message = byId("token-message");
-  message.textContent = "令牌明文默认隐藏；创建或重置时会一次性显示，请及时复制保存。点击「复制 MCP 配置」可得到可直接粘贴给 AI 助手的配置。";
+  const lanMode = currentMode() === "lan";
+  message.textContent = lanMode
+    ? "列表不显示令牌明文；创建或重置时会展示一次，也可随时点击「复制 MCP 配置」获取包含令牌的配置。"
+    : "当前为本机模式，只有这台电脑可以访问，无需创建令牌；需要给局域网里的同事使用时，请先切换到局域网模式。";
   setHidden(message, false);
   if (!state.tokens.length) {
     list.appendChild(emptyBox("还没有令牌", "点击右上角「新建令牌」，即可创建只读或读写令牌。"));
@@ -3091,8 +3114,9 @@ function renderTokens() {
       text: token.enabled ? "已启用" : "已停用",
     });
     const copyBtn = el("button", { type: "button", class: "btn btn-primary", text: "复制 MCP 配置" });
-    copyBtn.disabled = !token.enabled;
+    copyBtn.disabled = !token.enabled || !lanMode;
     if (!token.enabled) { copyBtn.title = "启用后可复制配置"; }
+    else if (!lanMode) { copyBtn.title = "切换到局域网模式后可复制 MCP 配置"; }
     copyBtn.addEventListener("click", () => copyTokenMcpConfig(token, copyBtn, "MCP 配置已复制"));
     const editBtn = el("button", { type: "button", class: "btn", text: "编辑" });
     editBtn.addEventListener("click", () => openEditTokenModal(token));
@@ -3106,10 +3130,10 @@ function renderTokens() {
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     });
     const resetFn = async () => {
-      if (!window.confirm("确认重置令牌「" + token.name + "」？重置后旧令牌立即失效，使用它的设备或 AI 助手需要重新配置；新令牌明文只会显示一次。")) { return; }
+      if (!window.confirm("确认重置令牌「" + token.name + "」？重置后旧令牌立即失效，使用它的设备或 AI 助手需要重新配置；新令牌只在本次弹窗展示明文，之后仍可复制 MCP 配置。")) { return; }
       try {
         const updated = await api("POST", "/api/tokens/" + encodeURIComponent(token.token_id) + "/reset");
-        showOneTimeSecretModal(updated, true);
+        await showOneTimeSecretModal(updated, true);
         await loadTokens();
       } catch (err) { fillErrorBox(byId("token-error"), err); }
     };

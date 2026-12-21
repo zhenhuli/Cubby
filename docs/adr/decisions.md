@@ -757,3 +757,13 @@
   3. 后端 `POST /api/vector/reindex` 与相关权限/测试保持不变（API/运维能力，不再由 Web UI 暴露）；`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/install.md` 与测试断言同步更新（移除旧登录说明、`技术详情（排查用）`、`health-reindex`、`runReindex`、`重算向量`）。
 - 原因：按设计心理学减少面向开发者的信息与维护性操作暴露，登录页只表达所有用户都需要的“输入访问令牌”；健康度页聚焦普通用户可理解的状态、建议与统计，技术排查交给日志、CLI/API 与 `cubby doctor`。
 - 影响：修改 `cubby_library/static/index.html`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/install.md`、`CHANGELOG.md`；REST/MCP/CLI 接口、数据、依赖与权限不变，不自动 push。
+
+## D-084 令牌管理按运行模式收敛，并明确 MCP 配置授权导出语义
+- 日期：2026-12-21
+- 背景：用户反馈三处不一致：① 普通令牌（如「用户1」）复制出的 MCP 配置仍是 `127.0.0.1`，同事无法使用；② 本机模式下仍可创建普通令牌，实际没有使用场景；③ 界面声称令牌明文只在创建时显示一次，但之后仍可通过「复制 MCP 配置」取到含真实令牌的配置。用户确认按方案 A 实施（保留一键复制 MCP 配置，改为如实描述授权导出语义）。
+- 决策：
+  1. **MCP 配置地址由服务端决定**：`GET /api/tokens/{token_id}/mcp-config` 通过 `mode_snapshot` 计算地址：内置「本机」令牌固定使用 `http://127.0.0.1:<port>/mcp`；普通令牌仅局域网模式可用，依次优先 `server.public_host`、检测到的局域网地址（`lan_urls` 最多一个）、经非回环地址访问时的请求来源，均不可用时返回 503 `RUNTIME_UNAVAILABLE`（提示检查网络或配置 `server.public_host`）；本机模式请求普通令牌配置返回 409 `CONFLICT`（提示先切换局域网模式）。`server_routes._mode_snapshot` 重命名为公开的 `mode_snapshot` 供复用。后端创建令牌接口保持不按模式拦截（兼容预创建与自动化），界面在本机模式禁用新建入口并提示切换。
+  2. **Web UI 按模式收敛**：新增 `currentMode()` / `syncTokenCreateButton()`；本机模式禁用页头「＋ 新建令牌」与普通令牌卡的「复制 MCP 配置」，顶部提示「当前为本机模式，只有这台电脑可以访问，无需创建令牌；需要给局域网里的同事使用时，请先切换到局域网模式。」；已有普通令牌的编辑/停用/重置/删除保留，本机内置令牌卡片及其本机 MCP 配置复制保持可用；切换模式/加载模式信息后刷新令牌页控件（成功后页面本就会重载）。
+  3. **统一配置生成与如实文案（方案 A）**：删除前端 `buildMcpConfig` / `mcpConfigText` / `mcpAuthValue` 与基于 `window.location.origin` 的拼接；创建/重置成功弹窗改为调用与列表相同的 `/mcp-config` 接口获取配置，本机模式下重置普通令牌时不给 MCP 配置并提示切到局域网模式。页面副标题、顶部提示、一次性弹窗、重置确认统一改为「列表不显示明文；创建或重置时展示一次；之后仍可复制含令牌的 MCP 配置或重置」的表述，不再承诺「只显示一次/无法再查看」。保留主机专属、`no-store` 的按需导出，视为密码管理器式授权复制而不是列表展示泄漏；不做令牌哈希化迁移。
+- 原因：普通令牌面向局域网同事，MCP 配置地址不应取决于管理员当前用什么地址打开管理页；本机模式只有当前电脑访问，普通令牌无需创建；主机身份本来就能创建/重置令牌，禁止复制配置不会增加实质安全边界，反而破坏一键分享的核心体验，因此选择如实描述并保持导出能力。
+- 影响：修改 `cubby_library/interfaces/rest/token_routes.py`、`cubby_library/interfaces/rest/server_routes.py`、`cubby_library/static/index.html`、`tests/integration/test_rest_auth.py`、`tests/integration/test_server_mode_routes.py`、`tests/integration/test_web_ui_stage5.py`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/install.md`、`README.md`、`CHANGELOG.md`；MCP/CLI/资产/鉴权核心逻辑与数据不变，不自动 push。取代 D-074/D-075 中关于令牌页复制 MCP 配置地址、点击时警告文案与「仅显示一次/无法再次查看」的 UI 表述。

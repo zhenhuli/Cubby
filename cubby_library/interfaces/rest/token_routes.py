@@ -11,7 +11,9 @@ from starlette.responses import JSONResponse
 from cubby_library.auth.principal import require_host
 from cubby_library.errors import CubbyError
 from cubby_library.interfaces.rest.common import read_json_object
-from cubby_library.interfaces.rest.deps import current_principal, get_rest_state, json_body_limit
+from cubby_library.interfaces.rest.deps import RestState, current_principal, get_rest_state, json_body_limit
+from cubby_library.interfaces.rest.server_routes import mode_snapshot
+from cubby_library.interfaces.server_runtime import MODE_LAN
 from cubby_library.storage.tokens import TokenRecord
 
 SECRET_MASK = "cb_••••••••"
@@ -57,6 +59,38 @@ def _mcp_config_payload(record: TokenRecord, base_url: str) -> dict[str, object]
         "config": config,
         "text": json.dumps(config, ensure_ascii=False, indent=2),
     }
+
+
+def _mcp_base_url(state: RestState, request: Request, record: TokenRecord) -> str:
+    """按令牌用途与运行模式选择 MCP 地址：内置令牌走本机，普通令牌必须走局域网地址。"""
+    snapshot = mode_snapshot(state)
+    if record.is_host:
+        local_url = snapshot.get("local_url")
+        if isinstance(local_url, str) and local_url.strip():
+            return local_url.strip().rstrip("/")
+        return "http://127.0.0.1"
+    if snapshot.get("mode") != MODE_LAN:
+        raise CubbyError(
+            "CONFLICT",
+            "当前为本机模式，普通令牌的 MCP 配置仅在局域网模式下可用",
+            hint="请先切换到局域网模式后再复制",
+        )
+    public_url = snapshot.get("public_url")
+    if isinstance(public_url, str) and public_url.strip():
+        return public_url.strip().rstrip("/")
+    lan_urls = snapshot.get("lan_urls")
+    if isinstance(lan_urls, list) and lan_urls:
+        first_url = str(lan_urls[0]).strip()
+        if first_url:
+            return first_url.rstrip("/")
+    request_host = (urlparse(str(request.base_url)).hostname or "").lower()
+    if request_host and request_host not in _LOCAL_HOSTS and request_host not in {"0.0.0.0", "::"}:
+        return str(request.base_url).rstrip("/")
+    raise CubbyError(
+        "RUNTIME_UNAVAILABLE",
+        "未检测到局域网地址，无法生成可分享的 MCP 配置",
+        hint="请确认这台电脑已连接到局域网，或配置 server.public_host",
+    )
 
 
 def _require_host(request: Request) -> None:
@@ -105,9 +139,10 @@ async def token_mcp_config_endpoint(request: Request) -> JSONResponse:
     """按需返回复制用的 MCP 配置；前端只写剪贴板，不渲染令牌明文。"""
     _require_host(request)
     token_id = _token_id(request)
-    record = get_rest_state(request).context.token_service.get_token(token_id)
+    state = get_rest_state(request)
+    record = state.context.token_service.get_token(token_id)
     if record is None:
         raise CubbyError("NOT_FOUND", "令牌不存在", details={"token_id": token_id})
-    response = JSONResponse(_mcp_config_payload(record, str(request.base_url)))
+    response = JSONResponse(_mcp_config_payload(record, _mcp_base_url(state, request, record)))
     response.headers["Cache-Control"] = "no-store"
     return response

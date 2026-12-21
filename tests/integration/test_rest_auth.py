@@ -105,23 +105,26 @@ def test_host_token_management_flow(tmp_path: Path) -> None:
     assert reset.json()["secret"].startswith("cb_")
     assert reset.json()["secret_masked"] == "cb_••••••••"
 
-    cfg = client.get(f"/api/tokens/{token_id}/mcp-config")
-    assert cfg.status_code == 200
-    assert cfg.headers["cache-control"] == "no-store"
-    cfg_body = cfg.json()
-    assert cfg_body["name"] == "编辑 乙" and cfg_body["is_local"] is True
-    block = cfg_body["config"]["mcpServers"]["cubby"]
-    assert block["type"] == "http" and block["url"] == "http://127.0.0.1/mcp"
-    assert block["headers"] == {"Authorization": f"Bearer {reset.json()['secret']}"}
-    assert json.loads(cfg_body["text"]) == cfg_body["config"]
-    assert "Authorization" in cfg_body["text"] and "Bearer " + reset.json()["secret"] in cfg_body["text"]
+    blocked = client.get(f"/api/tokens/{token_id}/mcp-config")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CONFLICT"
     host_cfg = client.get(f"/api/tokens/{host_item['token_id']}/mcp-config")
     assert host_cfg.status_code == 200 and host_cfg.json()["name"] == "本机"
+    host_body = host_cfg.json()
+    assert host_body["is_local"] is True
+    host_block = host_body["config"]["mcpServers"]["cubby"]
+    assert host_block["url"] == "http://127.0.0.1:8765/mcp"
+    host_secret = app.state.cubby.context.token_service.ensure_host_token().secret
+    assert host_block["headers"] == {"Authorization": f"Bearer {host_secret}"}
+    assert reset.json()["secret"] not in host_cfg.text
 
     deleted = client.delete(f"/api/tokens/{token_id}")
     assert deleted.status_code == 200
     assert deleted.json() == {"ok": True}
-    assert client.get("/api/tokens").json() == {"items": [host_item], "total": 1}
+    remaining = client.get("/api/tokens").json()
+    assert remaining["total"] == 1
+    assert remaining["items"][0]["token_id"] == host_item["token_id"]
+    assert remaining["items"][0]["is_host"] is True
     assert client.get(f"/api/tokens/{token_id}/mcp-config").status_code == 404
     missing = client.delete(f"/api/tokens/{token_id}")
     assert missing.status_code == 404
