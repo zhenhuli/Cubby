@@ -126,7 +126,8 @@ macOS 示例：`cubby home set ~/CubbyData`。
 
 ## 5. 评测与性能基准脚本
 
-- 检索质量评测：`python scripts/eval_retrieval.py [--models-from <models 目录>] [--json]`（真实模型 golden 集合，输出 Recall@10 与 MRR；模型目录默认优先 `CUBBY_EVAL_MODELS_DIR`，否则取当前环境数据目录下 `models/`，无法解析时必须显式传 `--models-from`；首次结果见 [adr/decisions.md](adr/decisions.md) D-046）。
+- 检索质量评测：`python scripts/eval_retrieval.py --models-from <models 目录> [--mode fixture|real] [--queries <jsonl>] [--filters <jsonl>] [--library-home <Cubby 数据目录>] [--report-dir <目录>] [--json]`（合成集默认 `tests/eval/fixtures/`，支持基线/快照对比与真实库只读副本评测；模型目录默认优先 `CUBBY_EVAL_MODELS_DIR`，否则取当前环境数据目录下 `models/`，无法解析时必须显式传 `--models-from`；口径见 [design/05](design/05-检索与向量.md) §2 与 [adr/decisions.md](adr/decisions.md) D-085）。
+- 真实库本地评测集与打标评测：`python scripts/build_eval_set.py --library-home <Cubby 数据目录> --out-dir <仓库外目录>` 只读派生过滤/打标草稿/usage 查询；`python scripts/eval_tagging.py --mode fixture|real [--cases ...] [--library-home ... | --actual ...] [--report-dir <目录>]`；`python scripts/calibrate_retrieval.py --report <评测 JSON> [--export-failures <路径> --export-only]` 离线校准门槛/权重或导出失败查询回流草稿。真实库内容严禁提交到仓库。
 - 性能基准：`python scripts/bench.py [--mode fake|real] [--assets 50000] [--concurrency-seconds 60] [--models-from <models 目录>] [--json-out 结果.json]`（`real` 模式模型目录解析规则同上）。
   - `fake` 模式使用假编码器测服务开销；`real` 模式使用已拉取的真实 ONNX 模型做查询端到端评测（写入向量按确定性生成，避免 5 万条素材逐条编码耗时）。
   - 首轮基线、并发检索修复与发布候选复测记录见 [adr/decisions.md](adr/decisions.md) D-047–D-049、D-051（Windows 与 macOS 发布候选 50,000 资产基准全部目标达标：Windows 热检索 p95 约 109 ms、混合并发检索 p95 约 1180 ms、RSS 约 276 MB；macOS 热检索 p95 约 48 ms、混合并发检索 p95 约 1480 ms、RSS 约 676 MB）。

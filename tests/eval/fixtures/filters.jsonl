@@ -1,0 +1,12 @@
+{"case_id":"f_image_all","query":"","filters":{"media_type":"image","limit":20},"expect":{"media_type":"image","min_items":20,"expected_total":22},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_video_all","query":"","filters":{"media_type":"video","limit":20},"expect":{"media_type":"video","expected_total":4},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_video_clip","query":"","filters":{"media_type":"video","category":"clip","limit":20},"expect":{"media_type":"video","expected_total":3},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_audio_bgm","query":"","filters":{"media_type":"audio","category":"bgm","limit":20},"expect":{"media_type":"audio","expected_total":2},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_tag_bgm","query":"","filters":{"tags":["背景音乐"],"limit":20},"expect":{"min_items":2,"expected_total":2},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_audio_exclude","query":"","filters":{"media_type":"audio","exclude_tags":["自然"],"limit":20},"expect":{"media_type":"audio","expected_total":3},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_audio_duration","query":"","filters":{"media_type":"audio","duration_min":10,"duration_max":20,"limit":20},"expect":{"media_type":"audio","expected_total":2},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_pagination","query":"","filters":{"media_type":"image","limit":5,"offset":5},"expect":{"media_type":"image","min_items":5},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_query_audio_voice","query":"纪录片旁白海岸日出","filters":{"media_type":"audio","category":"voice","limit":20},"expect":{"media_type":"audio","min_items":1},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_query_image_only","query":"海边日落","filters":{"media_type":"image","tags":["海边"],"limit":20},"expect":{"media_type":"image","min_items":1},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_query_empty_audio","query":"芭蕾舞演出","filters":{"media_type":"audio","limit":20},"expect":{"media_type":"audio","expected_total":0},"review_status":"confirmed","source":"fixture"}
+{"case_id":"f_video_limit_one","query":"","filters":{"media_type":"video","limit":1},"expect":{"media_type":"video","min_items":1},"review_status":"confirmed","source":"fixture"}

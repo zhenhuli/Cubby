@@ -6,15 +6,25 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from cubby_library.retrieval.features import (
+    CandidateScore,
     FeatureInput,
+    explain_candidate,
     fulltext_coverage,
     score_candidate,
     visual_semantic_gain,
 )
-from cubby_library.retrieval.gate import admitted_asset_ids, text_relevance_floor, visual_relevance_floor
+from cubby_library.retrieval.gate import (
+    AdmissionEvidence,
+    admission_evidence,
+    admitted_asset_ids,
+    text_relevance_floor,
+    visual_relevance_floor,
+)
 from cubby_library.retrieval.routes import FulltextRouteResult
+from cubby_library.services.search_diagnostics import build_ranking_diagnostics
 from cubby_library.storage.assets import ScoringRow
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import count_usage_by_asset
@@ -135,15 +145,23 @@ def _score_fused(
     tags_map: Mapping[str, list[str]],
     fused: Mapping[str, float],
     ctx: ScoringContext,
-) -> list[tuple[float, ScoringRow]]:
+    *,
+    explain: bool = False,
+) -> tuple[list[tuple[float, ScoringRow]], dict[str, CandidateScore]]:
     scored: list[tuple[float, ScoringRow]] = []
+    details: dict[str, CandidateScore] = {}
     for asset_id in fused:
         row = scoring_rows.get(asset_id)
         if row is None:
             continue
         data = _feature_input(row, tags_map.get(asset_id, []), ctx)
-        scored.append((score_candidate(data), row))
-    return scored
+        if explain:
+            detail = explain_candidate(data)
+            details[asset_id] = detail
+            scored.append((detail.score, row))
+        else:
+            scored.append((score_candidate(data), row))
+    return scored, details
 
 
 def _order_rows(scored: Sequence[tuple[float, ScoringRow]], sort: str) -> list[ScoringRow]:
@@ -190,49 +208,181 @@ def _admitted_fused(
     return {asset_id: score for asset_id, score in fused.items() if asset_id in admitted}, presence
 
 
-def rank_query_candidates(
-    conn: sqlite3.Connection,
+def _gate_evidence_map(
     scoring_rows: Mapping[str, ScoringRow],
     tags_map: Mapping[str, list[str]],
     *,
     query_norm: str,
     terms: Sequence[str],
-    sort: str,
-    fused: Mapping[str, float],
     tag_ids: Sequence[str],
     fulltext_result: FulltextRouteResult,
     text_scores: Mapping[str, float],
     visual_scores: Mapping[str, float],
-    notes: Sequence[str],
     text_model: str,
     image_model: str,
-) -> tuple[list[ScoringRow], VectorPresence]:
+) -> dict[str, AdmissionEvidence]:
+    tag_set = set(tag_ids)
+    fulltext_set = set(fulltext_result.ids)
+    text_floor = text_relevance_floor(text_model)
+    visual_floor = visual_relevance_floor(image_model)
+    result: dict[str, AdmissionEvidence] = {}
+    for row in scoring_rows.values():
+        result[row.asset_id] = admission_evidence(
+            row,
+            query_norm=query_norm,
+            terms=terms,
+            tags=tags_map.get(row.asset_id, ()),
+            tag_hit=row.asset_id in tag_set,
+            fulltext_hit=row.asset_id in fulltext_set,
+            text_score=text_scores.get(row.asset_id),
+            visual_score=visual_scores.get(row.asset_id),
+            text_floor=text_floor,
+            visual_floor=visual_floor,
+        )
+    return result
+
+
+def _ranks_from_ids(ids: Sequence[str]) -> dict[str, int]:
+    return {asset_id: index for index, asset_id in enumerate(ids, 1)}
+
+
+def _ranks_from_scores(scores: Mapping[str, float]) -> dict[str, int]:
+    ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    return {asset_id: index for index, (asset_id, _score) in enumerate(ranked, 1)}
+
+
+def _route_rank_maps(
+    *,
+    tag_ids: Sequence[str],
+    fulltext_result: FulltextRouteResult,
+    text_scores: Mapping[str, float],
+    visual_scores: Mapping[str, float],
+    route_ids: Mapping[str, Sequence[str]] | None,
+) -> dict[str, dict[str, int]]:
+    if route_ids is not None:
+        return {route: _ranks_from_ids(ids) for route, ids in route_ids.items()}
+    return {
+        "tag": _ranks_from_ids(tag_ids),
+        "fulltext": _ranks_from_ids(fulltext_result.ids),
+        "text": _ranks_from_scores(text_scores),
+        "visual": _ranks_from_scores(visual_scores),
+    }
+
+
+@dataclass(frozen=True)
+class RankingInputs:
+    """一次查询重排所需的查询、四路召回与模型配置，便于在排序与诊断间复用。"""
+
+    query_norm: str
+    terms: Sequence[str]
+    sort: str
+    fused: Mapping[str, float]
+    tag_ids: Sequence[str]
+    fulltext_result: FulltextRouteResult
+    text_scores: Mapping[str, float]
+    visual_scores: Mapping[str, float]
+    notes: Sequence[str]
+    text_model: str
+    image_model: str
+    route_ids: Mapping[str, Sequence[str]] | None = None
+
+
+def _explain_ranking(
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    inputs: RankingInputs,
+    *,
+    admitted_fused: Mapping[str, float],
+    details: Mapping[str, CandidateScore],
+    ordered: Sequence[ScoringRow],
+) -> dict[str, Any]:
+    evidence_map = _gate_evidence_map(
+        scoring_rows,
+        tags_map,
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        tag_ids=inputs.tag_ids,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        text_model=inputs.text_model,
+        image_model=inputs.image_model,
+    )
+    rank_maps = _route_rank_maps(
+        tag_ids=inputs.tag_ids,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        route_ids=inputs.route_ids,
+    )
+    final_ranks = {row.asset_id: index for index, row in enumerate(ordered, 1)}
+    return build_ranking_diagnostics(
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        scoring_rows=scoring_rows,
+        fused=inputs.fused,
+        route_ranks=rank_maps,
+        admitted_ids=set(admitted_fused),
+        evidence_map=evidence_map,
+        details=details,
+        final_ranks=final_ranks,
+    )
+
+
+def _rank_context(
+    conn: sqlite3.Connection,
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    inputs: RankingInputs,
+) -> tuple[dict[str, float], VectorPresence, ScoringContext]:
     admitted_fused, presence = _admitted_fused(
         conn,
         scoring_rows,
-        fused,
-        query_norm=query_norm,
-        terms=terms,
+        inputs.fused,
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
         tags_map=tags_map,
-        tag_ids=tag_ids,
-        fulltext_result=fulltext_result,
-        text_scores=text_scores,
-        visual_scores=visual_scores,
-        text_model=text_model,
-        image_model=image_model,
+        tag_ids=inputs.tag_ids,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        text_model=inputs.text_model,
+        image_model=inputs.image_model,
     )
     ctx = _scoring_context(
         conn,
         scoring_rows,
         tags_map,
-        query_norm=query_norm,
-        terms=terms,
-        fulltext_result=fulltext_result,
-        text_scores=text_scores,
-        visual_scores=visual_scores,
-        notes=notes,
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        notes=inputs.notes,
         presence=presence,
-        image_model=image_model,
+        image_model=inputs.image_model,
     )
-    scored = _score_fused(scoring_rows, tags_map, admitted_fused, ctx)
-    return _order_rows(scored, sort), presence
+    return admitted_fused, presence, ctx
+
+
+def rank_query_candidates(
+    conn: sqlite3.Connection,
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    inputs: RankingInputs,
+    *,
+    explain: bool = False,
+) -> tuple[list[ScoringRow], VectorPresence, dict[str, Any] | None]:
+    admitted_fused, presence, ctx = _rank_context(conn, scoring_rows, tags_map, inputs)
+    if explain:
+        all_scored, details = _score_fused(scoring_rows, tags_map, inputs.fused, ctx, explain=True)
+        scored = [(score, row) for score, row in all_scored if row.asset_id in admitted_fused]
+    else:
+        scored, details = _score_fused(scoring_rows, tags_map, admitted_fused, ctx, explain=False)
+    ordered = _order_rows(scored, inputs.sort)
+    if not explain:
+        return ordered, presence, None
+    diagnostics = _explain_ranking(
+        scoring_rows, tags_map, inputs, admitted_fused=admitted_fused, details=details, ordered=ordered
+    )
+    return ordered, presence, diagnostics

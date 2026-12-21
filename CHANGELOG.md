@@ -17,9 +17,11 @@
 - 模型卡与轻量可插拔：`models/<模型名>/model.json` 描述模型的 `arch`（`bert-mean` / `clip` 编码器族）、`dim`、`max_tokens`、`pooling`（mean/cls）、`query_prefix`/`passage_prefix`、`file_groups`、下载源等；内置注册表新增可选模型卡 `multilingual-e5-small` 与 `bge-m3`；自定义 ONNX 模型无需改代码即可接入（D-070）。
 - 新增 `cubby models list [--json]`；`cubby models pull` 支持直接传模型名（`text` / `image` / `all` 仍按当前配置解析），自定义模型卡目录可用 `--from` 复制或声明下载源在线拉取。
 - `scripts/eval_retrieval.py` 支持 `--text-model` / `--image-model` 指定评测模型。
+- **素材库评测体系（D-085）**：新增 `scripts/eval_kit/` 评测器（合成集 31 素材 / 30 查询 + 12 过滤合规 + 8 打标金标、指标聚合与目标线门禁、失败归因、基线/Top10 快照、Markdown/JSON 报告）；`scripts/eval_retrieval.py` 重写支持 `--mode fixture|real`、基线对比、快照对比、稳定性重跑与统一退出码；新增 `scripts/build_eval_set.py`（只读真实库派生仓库外本地评测集）、`scripts/eval_tagging.py`（打标评测，confirmed 门槛与 draft 提示）、`scripts/calibrate_retrieval.py`（基于报告诊断离线校准门槛/权重网格并导出失败查询回流 `*_reflow` draft）。
 
 ### Changed
 
+- **检索准入门槛校准（D-085）**：依据合成评测集与真实库副本诊断（负例相似度 0.436–0.459、正向目标最低约 0.511），将默认文本相关度门槛 `bge-small-zh-v1.5` / 默认值由 0.422 调整为 0.48，视觉门槛 0.43、词法覆盖门槛 0.5、视觉增益 1.5 与重排权重不变；校准后合成集 Hit@5=1.00、Recall@10=1.00、MRR@10=0.9792、nDCG@10=0.9662、负例通过率 1.00，真实库 draft 集 Hit@5/Recall@10/MRR@10=1.00、nDCG@10=0.9962、负例通过率 1.00。
 - **令牌管理与 MCP 配置复制体验（D-084）**：普通令牌的 MCP 配置改由服务端按运行模式生成，局域网模式下优先使用 `server.public_host` 或检测到的局域网地址（即使从本机回环地址打开管理页也不会再复制出 `127.0.0.1`），本机内置令牌固定使用本机回环地址；本机模式禁用「新建令牌」与普通令牌的「复制 MCP 配置」并提示切到局域网模式，保留已有令牌管理；明确令牌导出语义：列表不显示明文，创建/重置时展示一次，之后仍可随时复制含令牌的 MCP 配置或重置（不再使用「只显示一次」的误导文案）；本机模式下普通令牌 `mcp-config` 返回 409 `CONFLICT`，无法检测局域网地址时返回 503 `RUNTIME_UNAVAILABLE`。
 - **登录页与健康度页精简（D-083）**：登录页移除「桌面应用会自动登录本机，无需输入令牌。」说明，仅保留「输入访问令牌登录。」；健康度页移除底部「技术详情（排查用）」折叠区、模型技术信息与「重算向量」按钮，保留普通用户状态横幅、建议处理、统计/分类/标签分布、检索能力与运行状态；`POST /api/vector/reindex` 后端接口保留。
 - **Windows `cubby desktop` 自动无控制台运行（D-082）**：CLI 桌面入口在 Windows 检测到 console Python 时，以 `CREATE_NO_WINDOW` 启动同环境 `pythonw -m cubby_library desktop` 并立即返回终端，避免 pipx 不暴露 `gui-scripts` 时 `cubby desktop` 保留黑色控制台窗；`cubbyw` 保留为标准 `pip install` 生成的等价 GUI 入口，治理规则与安装文档同步说明 pipx 场景以 `cubby desktop` 为准。：局域网访问地址只保留一个最可能的私网 IPv4（优先 192.168 / 10 / 172.16，过滤代理/虚拟网卡及其他非 RFC1918 地址），当前环境只显示 `http://192.168.1.15:8765/`；运行模式弹窗改为顶部「当前模式」、下方「可切换的模式」与「切换到此模式」按钮，移除单选切换与已选模式警告句；「局域网内访问地址」改在「当前模式」区域展示，且仅当前模式为局域网模式时显示；底部提示保留「切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。」。

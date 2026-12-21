@@ -260,20 +260,91 @@ def _temporary_missing(data: FeatureInput, name: str) -> bool:
     return False
 
 
-def score_candidate(data: FeatureInput, weights: Mapping[str, float] | None = None) -> float:
+@dataclass(frozen=True)
+class FeatureLine:
+    """单项重排特征的权重、取值与对最终分的贡献，供内部诊断使用。"""
+
+    weight: float
+    value: float | None
+    status: str
+    effective_value: float | None
+    weight_share: float
+    contribution: float
+
+
+@dataclass(frozen=True)
+class CandidateScore:
+    """候选重排得分的完整分解；score 与 score_candidate 的结果一致。"""
+
+    score: float
+    total_weight: float
+    values: dict[str, float | None]
+    lines: dict[str, FeatureLine]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "score": round(self.score, 6),
+            "total_weight": round(self.total_weight, 6),
+            "values": {name: _optional_round(value) for name, value in self.values.items()},
+            "lines": {
+                name: {
+                    "weight": round(line.weight, 6),
+                    "value": _optional_round(line.value),
+                    "status": line.status,
+                    "effective_value": _optional_round(line.effective_value),
+                    "weight_share": round(line.weight_share, 6),
+                    "contribution": round(line.contribution, 6),
+                }
+                for name, line in self.lines.items()
+            },
+        }
+
+
+def _optional_round(value: float | None) -> float | None:
+    return round(value, 6) if value is not None else None
+
+
+def explain_candidate(data: FeatureInput, weights: Mapping[str, float] | None = None) -> CandidateScore:
     """结构性缺失按 0 计入分母；仅临时缺失（模型不可用/向量未就绪）排除权重后归一化。"""
     items = _RERANK_ITEMS if weights is None else tuple(weights.items())
     values = feature_values(data)
+    statuses: dict[str, str] = {}
+    effective: dict[str, float] = {}
     weighted = 0.0
     total_weight = 0.0
     for name, weight in items:
         value = values.get(name)
         if value is None:
             if _temporary_missing(data, name):
+                statuses[name] = "temporary_missing"
                 continue
+            statuses[name] = "structural_missing"
             value = 0.0
-        weighted += float(weight) * value
+        else:
+            statuses[name] = "scored"
+        effective[name] = float(value)
+        weighted += float(weight) * float(value)
         total_weight += float(weight)
-    if total_weight <= 0.0:
-        return 0.0
-    return clamp01(weighted / total_weight)
+    score = clamp01(weighted / total_weight) if total_weight > 0.0 else 0.0
+    lines: dict[str, FeatureLine] = {}
+    for name, weight in items:
+        status = statuses[name]
+        if status == "temporary_missing":
+            lines[name] = FeatureLine(float(weight), None, status, None, 0.0, 0.0)
+            continue
+        share = float(weight) / total_weight if total_weight > 0.0 else 0.0
+        value_eff = effective[name]
+        lines[name] = FeatureLine(
+            float(weight),
+            values.get(name),
+            status,
+            value_eff,
+            share,
+            share * value_eff,
+        )
+    return CandidateScore(score=score, total_weight=total_weight, values=values, lines=lines)
+
+
+def score_candidate(data: FeatureInput, weights: Mapping[str, float] | None = None) -> float:
+    """结构性缺失按 0 计入分母；仅临时缺失（模型不可用/向量未就绪）排除权重后归一化。"""
+    return explain_candidate(data, weights).score

@@ -1,0 +1,164 @@
+{
+  "schema": "cubby-eval-baseline-1",
+  "created_at": "2026-12-21T07:17:43.923459+00:00",
+  "mode": "fixture",
+  "dataset_sha256": "96003fe169c6f215399fe85470d2e70c47b570afccfb42795b36fb0380e66ea4",
+  "library_signature": "6ce73d1d23fd54f3d3015fecc3c22f5a09cc2ba072371d86951e17daabe91267",
+  "models": {
+    "text": {
+      "name": "bge-small-zh-v1.5",
+      "available": true,
+      "reason": "",
+      "hint": ""
+    },
+    "image": {
+      "name": "chinese-clip-vit-b16",
+      "available": true,
+      "reason": "",
+      "hint": ""
+    }
+  },
+  "groups": {
+    "overall": {
+      "n": 30,
+      "p95_ms": 194.91,
+      "positive_n": 24,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.9792,
+      "ndcg_at_10": 0.9662,
+      "must_not_violations": 0,
+      "negative_n": 6,
+      "negative_pass_rate": 1.0,
+      "negative_false_positives": 0
+    },
+    "positive": {
+      "n": 24,
+      "p95_ms": 194.91,
+      "positive_n": 24,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.9792,
+      "ndcg_at_10": 0.9662,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "negative": {
+      "n": 6,
+      "p95_ms": 162.68,
+      "positive_n": 0,
+      "hit_rate_at_5": null,
+      "recall_at_10": null,
+      "mrr_at_10": null,
+      "ndcg_at_10": null,
+      "negative_n": 6,
+      "negative_pass_rate": 1.0,
+      "negative_false_positives": 0
+    },
+    "difficulty:easy": {
+      "n": 8,
+      "p95_ms": 195.27,
+      "positive_n": 8,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.9375,
+      "ndcg_at_10": 0.9539,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "difficulty:medium": {
+      "n": 7,
+      "p95_ms": 125.07,
+      "positive_n": 7,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 1.0,
+      "ndcg_at_10": 1.0,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "difficulty:hard": {
+      "n": 9,
+      "p95_ms": 130.48,
+      "positive_n": 9,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 1.0,
+      "ndcg_at_10": 0.9508,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "difficulty:negative": {
+      "n": 6,
+      "p95_ms": 162.68,
+      "positive_n": 0,
+      "hit_rate_at_5": null,
+      "recall_at_10": null,
+      "mrr_at_10": null,
+      "ndcg_at_10": null,
+      "negative_n": 6,
+      "negative_pass_rate": 1.0,
+      "negative_false_positives": 0
+    },
+    "media:audio": {
+      "n": 5,
+      "p95_ms": 130.48,
+      "positive_n": 5,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 1.0,
+      "ndcg_at_10": 0.9593,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "media:image": {
+      "n": 14,
+      "p95_ms": 195.27,
+      "positive_n": 14,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 0.9643,
+      "ndcg_at_10": 0.9736,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "media:mixed": {
+      "n": 4,
+      "p95_ms": 125.43,
+      "positive_n": 4,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 1.0,
+      "ndcg_at_10": 0.9402,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    },
+    "media:video": {
+      "n": 1,
+      "p95_ms": 107.71,
+      "positive_n": 1,
+      "hit_rate_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr_at_10": 1.0,
+      "ndcg_at_10": 1.0,
+      "must_not_violations": 0,
+      "negative_n": 0,
+      "negative_pass_rate": null,
+      "negative_false_positives": 0
+    }
+  }
+}

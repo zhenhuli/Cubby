@@ -29,7 +29,8 @@ from cubby_library.retrieval.routes import (
 )
 from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.asset_helpers import asset_to_dict
-from cubby_library.services.search_ranking import rank_query_candidates
+from cubby_library.services.search_diagnostics import empty_query_diagnostics
+from cubby_library.services.search_ranking import RankingInputs, rank_query_candidates
 from cubby_library.storage.asset_terms import rank_tag_matches
 from cubby_library.storage.assets import (
     AssetRow,
@@ -93,6 +94,20 @@ def _is_default_filter(filter_args: Mapping[str, Any]) -> bool:
     )
 
 
+def _filter_args(filters: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "status": str(filters["status"]),
+        "media_type": filters["media_type"],
+        "category": filters["category"],
+        "owner": filters["owner"],
+        "batch_id": filters["batch_id"],
+        "include_tags": list(filters["tags"]),
+        "exclude_tags": list(filters["exclude_tags"]),
+        "duration_min": filters["duration_min"],
+        "duration_max": filters["duration_max"],
+    }
+
+
 def _duration_of(row: AssetRow) -> float | None:
     raw = row.technical.get("duration")
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
@@ -115,6 +130,8 @@ def _duration_ok(row: AssetRow, minimum: float | None, maximum: float | None) ->
 class _QuerySignals:
     tag_ids: list[str]
     fulltext_result: FulltextRouteResult
+    text_ids: tuple[str, ...]
+    visual_ids: tuple[str, ...]
     text_scores: dict[str, float]
     visual_scores: dict[str, float]
     notes: list[str]
@@ -338,7 +355,16 @@ class SearchService:
         visual_ids, visual_scores, visual_degraded = self._semantic_route(conn, "image", query_norm, allowed, excluded)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_degraded, visual_degraded)
         fused = rrf_fuse({"tag": tag_ids, "fulltext": fulltext_result.ids, "text": text_ids, "visual": visual_ids})
-        return _QuerySignals(tag_ids, fulltext_result, text_scores, visual_scores, notes, fused)
+        return _QuerySignals(
+            tag_ids=tag_ids,
+            fulltext_result=fulltext_result,
+            text_ids=tuple(text_ids),
+            visual_ids=tuple(visual_ids),
+            text_scores=text_scores,
+            visual_scores=visual_scores,
+            notes=notes,
+            fused=fused,
+        )
 
     def _search_with_query(
         self,
@@ -346,15 +372,20 @@ class SearchService:
         filter_args: Mapping[str, Any],
         filters: Mapping[str, Any],
         terms: list[str],
-    ) -> tuple[list[dict[str, Any]], int, list[str]]:
+        *,
+        explain: bool = False,
+    ) -> tuple[list[dict[str, Any]], int, list[str], dict[str, Any]]:
         query_norm = str(filters["query"])
         signals = self._collect_signals(conn, filter_args, query_norm, terms)
         scoring_rows = load_scoring_rows(conn, list(signals.fused.keys()))
         tags_map = load_tags_for_assets(conn, list(scoring_rows))
-        ordered, presence = rank_query_candidates(
-            conn,
-            scoring_rows,
-            tags_map,
+        route_ids = {
+            "tag": signals.tag_ids,
+            "fulltext": signals.fulltext_result.ids,
+            "text": signals.text_ids,
+            "visual": signals.visual_ids,
+        }
+        inputs = RankingInputs(
             query_norm=query_norm,
             terms=terms,
             sort=str(filters["sort"]),
@@ -366,7 +397,9 @@ class SearchService:
             notes=signals.notes,
             text_model=text_model_name(self.config),
             image_model=image_model_name(self.config),
+            route_ids=route_ids,
         )
+        ordered, presence, diagnostics = rank_query_candidates(conn, scoring_rows, tags_map, inputs, explain=explain)
         items, total = self._build_query_page(
             conn,
             ordered,
@@ -380,7 +413,8 @@ class SearchService:
             visual_scores=signals.visual_scores,
             filters=filters,
         )
-        return items, total, signals.notes
+        final_diagnostics = diagnostics if diagnostics is not None else empty_query_diagnostics(query_norm, terms)
+        return items, total, signals.notes, final_diagnostics
 
     def _page_route_details(
         self,
@@ -429,19 +463,22 @@ class SearchService:
         return item
 
     def search(self, principal: Principal, payload: Mapping[str, Any]) -> dict[str, Any]:
+        result, _diagnostics = self._search_impl(principal, payload, explain=False)
+        return result
+
+    def search_with_diagnostics(
+        self, principal: Principal, payload: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """内部评测/排障入口：返回普通检索结果与不对外暴露的特征明细。"""
+        result, diagnostics = self._search_impl(principal, payload, explain=True)
+        return result, diagnostics
+
+    def _search_impl(
+        self, principal: Principal, payload: Mapping[str, Any], *, explain: bool
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         filters = _normalize_filters(payload)
+        filter_args = _filter_args(filters)
         with self._connection() as conn:
-            filter_args: dict[str, Any] = {
-                "status": str(filters["status"]),
-                "media_type": filters["media_type"],
-                "category": filters["category"],
-                "owner": filters["owner"],
-                "batch_id": filters["batch_id"],
-                "include_tags": list(filters["tags"]),
-                "exclude_tags": list(filters["exclude_tags"]),
-                "duration_min": filters["duration_min"],
-                "duration_max": filters["duration_max"],
-            }
             if not filters["query"]:
                 total = count_assets_filtered(conn, **filter_args)
                 page_rows = list_assets_page(
@@ -454,9 +491,12 @@ class SearchService:
                 page_tags = load_tags_for_assets(conn, [row.asset_id for row in page_rows])
                 page_presence = self._page_presence(conn, page_rows)
                 result = self._list_result(page_rows, page_tags, filters, page_presence, total)
+                diagnostics = empty_query_diagnostics()
             else:
                 terms = tokenize_query(str(filters["query"]))
-                items, total, notes = self._search_with_query(conn, filter_args, filters, terms)
+                items, total, notes, diagnostics = self._search_with_query(
+                    conn, filter_args, filters, terms, explain=explain
+                )
                 result = {
                     "items": items,
                     "total": total,
@@ -474,7 +514,7 @@ class SearchService:
                     actor=principal.actor,
                     meta={"total": result["total"], "empty_query": not bool(filters["query"])},
                 )
-        return result
+        return result, diagnostics
 
     def _list_result(
         self,

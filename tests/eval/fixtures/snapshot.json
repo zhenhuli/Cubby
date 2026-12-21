@@ -1,0 +1,157 @@
+{
+  "schema": "cubby-eval-snapshot-1",
+  "mode": "fixture",
+  "dataset_sha256": "96003fe169c6f215399fe85470d2e70c47b570afccfb42795b36fb0380e66ea4",
+  "top10": {
+    "q_cat_window": [
+      "cat_window",
+      "cat_sofa"
+    ],
+    "q_sea_sunset": [
+      "video_sea_sunrise",
+      "sea_sunset",
+      "sea_night",
+      "sea_day"
+    ],
+    "q_children": [
+      "children"
+    ],
+    "q_robot": [
+      "robot"
+    ],
+    "q_leaf": [
+      "green_leaf",
+      "forest"
+    ],
+    "q_guitar": [
+      "guitar",
+      "bgm_sunny"
+    ],
+    "q_bottle": [
+      "glass_bottle"
+    ],
+    "q_red_silk": [
+      "red_silk"
+    ],
+    "q_sunset_ending": [
+      "sea_sunset",
+      "sea_night",
+      "video_sea_sunrise",
+      "glass_bottle",
+      "sea_day",
+      "coffee",
+      "thunder",
+      "yellow_umbrella",
+      "rain_street",
+      "city_night"
+    ],
+    "q_rain_city": [
+      "rain_street",
+      "video_city_rain",
+      "yellow_umbrella",
+      "thunder",
+      "city_night"
+    ],
+    "q_mountain": [
+      "mountain"
+    ],
+    "q_coffee": [
+      "coffee"
+    ],
+    "q_cat_sofa": [
+      "cat_sofa",
+      "cat_window"
+    ],
+    "q_tech_bg": [
+      "tech_ai",
+      "red_silk",
+      "coffee",
+      "glass_bottle",
+      "bgm_city",
+      "video_sea_sunrise",
+      "bgm_soft",
+      "voice_coast"
+    ],
+    "q_thunder": [
+      "thunder",
+      "rain_street",
+      "video_city_rain"
+    ],
+    "q_vlog_city_night": [
+      "city_night",
+      "video_city_rain",
+      "sea_sunset",
+      "rain_street",
+      "glass_bottle",
+      "video_sea_sunrise",
+      "sea_night",
+      "forest",
+      "video_oldtown_alley",
+      "bgm_soft"
+    ],
+    "q_forest_stream": [
+      "video_forest_stream",
+      "forest",
+      "sea_sunset",
+      "video_oldtown_alley",
+      "sfx_wind",
+      "video_sea_sunrise",
+      "sea_day",
+      "bgm_sunny",
+      "voice_coast"
+    ],
+    "q_sea_sunrise": [
+      "video_sea_sunrise",
+      "glass_bottle",
+      "sea_day",
+      "sea_sunset",
+      "sea_night",
+      "voice_coast",
+      "mountain"
+    ],
+    "q_bgm_city": [
+      "bgm_city",
+      "video_city_rain",
+      "city_night",
+      "rain_street",
+      "thunder",
+      "yellow_umbrella",
+      "sea_night",
+      "bgm_soft"
+    ],
+    "q_voice_coast": [
+      "voice_coast",
+      "sea_night",
+      "video_forest_stream"
+    ],
+    "q_keyboard": [
+      "sfx_keyboard"
+    ],
+    "q_wind_chime": [
+      "sfx_wind",
+      "forest"
+    ],
+    "q_bgm_vlog": [
+      "bgm_soft",
+      "bgm_sunny",
+      "sea_day",
+      "red_silk",
+      "rain_street",
+      "tech_ai",
+      "video_sea_sunrise",
+      "video_forest_stream",
+      "yellow_umbrella",
+      "thunder"
+    ],
+    "q_oldtown": [
+      "video_oldtown_alley",
+      "video_forest_stream"
+    ],
+    "n_rocket": [],
+    "n_whale": [],
+    "n_desert": [],
+    "n_violin": [],
+    "n_aurora": [],
+    "n_mars": []
+  }
+}
