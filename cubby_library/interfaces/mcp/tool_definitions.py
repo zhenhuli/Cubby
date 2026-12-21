@@ -230,10 +230,13 @@ def _search_assets_tool() -> dict[str, Any]:
     return _tool(
         "search_assets",
         "【权限：只读】检索/列表：空查询 + 过滤/分页即资产列表；非空查询走标签、全文、文本语义、视觉语义"
-        "四路召回并按 RRF K=60 融合后加权重排（缺失特征按可用特征重新归一化）；模型不可用时自动降级并在"
-        " notes 标注 vector/visual unavailable。硬过滤先于召回。支持 query、media_type、category、tags、"
-        "exclude_tags、status、owner、batch_id、duration_min/max、limit、offset、sort；返回 items（每条含"
-        " match_reason 与 vector_status）、total、limit、offset、notes、zero_hit、hint。不写库（仅记录用量）。",
+        "四路召回并按 RRF K=60 融合，先过相关度准入门槛（精确/标签/全文命中，或文本/视觉相似度达到按模型"
+        "校准的阈值）再以文本/视觉语义为主重排（音频无视觉特征、未命中全文等结构性缺失计 0；仅模型不可用/"
+        "向量未就绪等临时缺失排除权重归一化）；模型不可用时自动降级并在 notes 标注 vector/visual unavailable。"
+        "硬过滤（media_type/category/tags 等）先于召回且只由显式参数控制，不被查询文字改写。支持 query、"
+        "media_type、category、tags、exclude_tags、status、owner、batch_id、duration_min/max、limit、offset、"
+        "sort；返回 items（每条含 match_reason 与 vector_status）、total（通过门槛的结果数）、limit、offset、"
+        "notes、zero_hit、hint。不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )
 

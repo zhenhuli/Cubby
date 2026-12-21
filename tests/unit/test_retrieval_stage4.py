@@ -100,11 +100,13 @@ def test_rrf_fusion_formula_dedupe_and_weights() -> None:
 
 
 def test_tag_coverage_and_exact_match() -> None:
-    assert tag_coverage(["海边"], [], "海边日落", ["海边日落"]) == 1.0
+    assert tag_coverage(["海边"], [], "海边日落", ["海边日落"]) == 0.5
     assert math.isclose(tag_coverage(["海边"], ["日落"], "海边日落", ["海边", "日落"]), 0.75)
     assert tag_coverage([], ["日落"], "日落", ["日落"]) == 0.5
     assert tag_coverage(["无关"], [], "海边", ["海边"]) == 0.0
     assert tag_coverage(["海边"], [], "海边", []) == 0.0
+    long_query = "适合城市旅游vlog的视频素材"
+    assert math.isclose(tag_coverage(["城市"], [], long_query, [long_query]), len("城市") / len(long_query))
     assert exact_match_score("海边 日落", [], {}, "海边 日落") == (1.0, "caption")
     assert exact_match_score("这里是海边日落风景", [], {}, "海边日落")[0] == 0.8
     assert exact_match_score("标题", ["海边日落"], {}, "海边日落") == (0.7, "extra_keywords")
@@ -176,7 +178,7 @@ def test_freshness_usage_and_clamp() -> None:
     assert clamp01(float("nan")) == 0.0 and clamp01(-1.0) == 0.0 and clamp01(2.0) == 1.0
 
 
-def test_feature_values_missing_and_renormalized_score() -> None:
+def test_feature_values_missing_and_temporary_renormalized_score() -> None:
     data = _input(
         text_sim=1.5,
         visual_sim=-0.5,
@@ -196,12 +198,24 @@ def test_feature_values_missing_and_renormalized_score() -> None:
     missing = features.feature_values(_input(text_sim=None, visual_sim=None, bm25_norm=None))
     assert missing["text_sim"] is None and missing["visual_sim"] is None and missing["bm25_norm"] is None
     weights = {"text_sim": 1.0, "visual_sim": 1.0}
-    assert score_candidate(_input(text_sim=0.8, visual_sim=None), weights) == pytest.approx(0.8)
+    assert score_candidate(_input(text_sim=0.8, visual_sim=None), weights) == pytest.approx(0.4)
+    temporary = _input(text_sim=0.8, visual_sim=None, visual_temp_missing=True)
+    assert score_candidate(temporary, weights) == pytest.approx(0.8)
+    temporary_text = _input(text_sim=None, visual_sim=0.8, text_temp_missing=True)
+    assert score_candidate(temporary_text, weights) == pytest.approx(0.8)
     assert score_candidate(_input(text_sim=0.8, visual_sim=0.2), weights) == pytest.approx(0.5)
     assert score_candidate(_input(text_sim=None, visual_sim=None), weights) == 0.0
     assert score_candidate(_input(), {"nope": 1.0}) == 0.0
     full_score = score_candidate(_input(text_sim=0.8, visual_sim=0.2, bm25_norm=0.5))
     assert 0.0 <= full_score <= 1.0
+
+
+def test_structural_missing_does_not_boost_audio_over_video() -> None:
+    weights = {"tag_coverage": 0.10, "text_sim": 0.33, "visual_sim": 0.23}
+    audio = score_candidate(_input(text_sim=0.496, visual_sim=None), weights)
+    video = score_candidate(_input(text_sim=0.531, visual_sim=0.403), weights)
+    assert audio == pytest.approx(0.33 * 0.496 / 0.66)
+    assert video > audio
 
 
 def test_tokenize_and_tag_route_ordering_and_limit() -> None:

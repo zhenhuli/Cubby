@@ -6,7 +6,7 @@ import math
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ from cubby_library.embedding.encoders import encode_query
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
-from cubby_library.retrieval.features import FeatureInput, clamp01, exact_match_score, score_candidate
+from cubby_library.retrieval.features import clamp01, exact_match_score
 from cubby_library.retrieval.routes import (
     FulltextRouteResult,
     TagRouteResult,
@@ -29,6 +29,7 @@ from cubby_library.retrieval.routes import (
 )
 from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.asset_helpers import asset_to_dict
+from cubby_library.services.search_ranking import rank_query_candidates
 from cubby_library.storage.asset_terms import rank_tag_matches
 from cubby_library.storage.assets import (
     AssetRow,
@@ -44,7 +45,7 @@ from cubby_library.storage.assets import (
 )
 from cubby_library.storage.db import connect, transaction
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
-from cubby_library.storage.usage import count_usage_by_asset, record_usage
+from cubby_library.storage.usage import record_usage
 from cubby_library.validation import normalize_tags, normalize_text, validate_schema
 from cubby_library.validation.common import field_error, raise_invalid
 
@@ -110,15 +111,14 @@ def _duration_ok(row: AssetRow, minimum: float | None, maximum: float | None) ->
     return not (maximum is not None and duration > maximum)
 
 
-def _bm25_normalized(fulltext: FulltextRouteResult) -> dict[str, float]:
-    values = {asset_id: fulltext.bm25_raw[asset_id] for asset_id in fulltext.ids if asset_id in fulltext.bm25_raw}
-    if not values:
-        return {}
-    low = min(values.values())
-    high = max(values.values())
-    if high - low <= 1e-12:
-        return {asset_id: 1.0 for asset_id in values}
-    return {asset_id: (value - low) / (high - low) for asset_id, value in values.items()}
+@dataclass(frozen=True)
+class _QuerySignals:
+    tag_ids: list[str]
+    fulltext_result: FulltextRouteResult
+    text_scores: dict[str, float]
+    visual_scores: dict[str, float]
+    notes: list[str]
+    fused: dict[str, float]
 
 
 class SearchService:
@@ -199,52 +199,6 @@ class SearchService:
             notes.append("visual: unavailable")
         return notes
 
-    def _feature_input(
-        self,
-        row: ScoringRow,
-        tags: Sequence[str],
-        query_norm: str,
-        terms: Sequence[str],
-        *,
-        bm25: dict[str, float],
-        text_scores: Mapping[str, float],
-        visual_scores: Mapping[str, float],
-        usage_counts: Mapping[str, int],
-        max_usage: int,
-        now: datetime,
-    ) -> FeatureInput:
-        return FeatureInput(
-            media_type=row.media_type,
-            caption=row.caption,
-            extra_keywords=row.extra_keywords,
-            attributes=row.attributes,
-            transcript=row.transcript,
-            preview_key=row.preview_key,
-            tags=tags,
-            created_at=row.created_at,
-            query_norm=query_norm,
-            terms=terms,
-            text_sim=text_scores.get(row.asset_id),
-            visual_sim=visual_scores.get(row.asset_id),
-            bm25_norm=bm25.get(row.asset_id),
-            usage_count=usage_counts.get(row.asset_id, 0),
-            max_usage=max_usage,
-            now=now,
-        )
-
-    @staticmethod
-    def _order_rows(scored: Sequence[tuple[float, ScoringRow]], sort: str) -> list[ScoringRow]:
-        rows = [row for _, row in scored]
-        by_id = sorted(rows, key=lambda item: item.asset_id)
-        if sort == "created_at_asc":
-            return sorted(by_id, key=lambda item: item.created_at)
-        if sort == "created_at_desc":
-            return sorted(by_id, key=lambda item: item.created_at, reverse=True)
-        score_map = {row.asset_id: score for score, row in scored}
-        by_time = sorted(by_id, key=lambda item: item.created_at, reverse=True)
-        by_time.sort(key=lambda item: -score_map.get(item.asset_id, 0.0))
-        return by_time
-
     def _build_reason(
         self,
         row: AssetRow,
@@ -303,42 +257,6 @@ class SearchService:
             return f"部分语义检索不可用（{'、'.join(notes)}）；补齐模型后可用完整四路检索（cubby models pull）"
         return ""
 
-    def _score_fused(
-        self,
-        conn: sqlite3.Connection,
-        rows_by_id: Mapping[str, ScoringRow],
-        tags_map: Mapping[str, list[str]],
-        query_norm: str,
-        terms: list[str],
-        fused: Mapping[str, float],
-        fulltext_result: FulltextRouteResult,
-        text_scores: Mapping[str, float],
-        visual_scores: Mapping[str, float],
-    ) -> list[tuple[float, ScoringRow]]:
-        bm25 = _bm25_normalized(fulltext_result)
-        usage_counts = count_usage_by_asset(conn)
-        max_usage = max(usage_counts.values(), default=0)
-        now = datetime.now(UTC)
-        scored: list[tuple[float, ScoringRow]] = []
-        for asset_id in fused:
-            row = rows_by_id.get(asset_id)
-            if row is None:
-                continue
-            feature_input = self._feature_input(
-                row,
-                tags_map.get(asset_id, []),
-                query_norm,
-                terms,
-                bm25=bm25,
-                text_scores=text_scores,
-                visual_scores=visual_scores,
-                usage_counts=usage_counts,
-                max_usage=max_usage,
-                now=now,
-            )
-            scored.append((score_candidate(feature_input), row))
-        return scored
-
     def _candidate_scope(
         self, conn: sqlite3.Connection, filter_args: Mapping[str, Any]
     ) -> tuple[set[str] | None, set[str] | None, list[str] | None]:
@@ -367,14 +285,42 @@ class SearchService:
             filter_params=filter_params,
         )
 
-    def _search_with_query(
+    def _build_query_page(
+        self,
+        conn: sqlite3.Connection,
+        ordered: Sequence[ScoringRow],
+        presence: VectorPresence,
+        tags_map: Mapping[str, list[str]],
+        *,
+        query_norm: str,
+        terms: list[str],
+        tag_ids: Sequence[str],
+        fulltext_result: FulltextRouteResult,
+        text_scores: Mapping[str, float],
+        visual_scores: Mapping[str, float],
+        filters: Mapping[str, Any],
+    ) -> tuple[list[dict[str, Any]], int]:
+        page_scores = ordered[filters["offset"] : filters["offset"] + filters["limit"]]
+        page_rows_map = load_assets_by_ids(conn, [row.asset_id for row in page_scores])
+        page = [page_rows_map[row.asset_id] for row in page_scores if row.asset_id in page_rows_map]
+        tag_result, fulltext_page_result = self._page_route_details(
+            page, tag_ids, tags_map, fulltext_result, query_norm, terms
+        )
+        items = [
+            self._search_item(
+                row, tags_map, query_norm, tag_result, fulltext_page_result, text_scores, visual_scores, presence
+            )
+            for row in page
+        ]
+        return items, len(ordered)
+
+    def _collect_signals(
         self,
         conn: sqlite3.Connection,
         filter_args: Mapping[str, Any],
-        filters: Mapping[str, Any],
+        query_norm: str,
         terms: list[str],
-    ) -> tuple[list[dict[str, Any]], int, list[str]]:
-        query_norm = str(filters["query"])
+    ) -> _QuerySignals:
         allowed, excluded, exclude_asset_ids = self._candidate_scope(conn, filter_args)
         ranked_tags = rank_tag_matches(
             conn,
@@ -392,26 +338,49 @@ class SearchService:
         visual_ids, visual_scores, visual_degraded = self._semantic_route(conn, "image", query_norm, allowed, excluded)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_degraded, visual_degraded)
         fused = rrf_fuse({"tag": tag_ids, "fulltext": fulltext_result.ids, "text": text_ids, "visual": visual_ids})
-        scoring_rows = load_scoring_rows(conn, list(fused.keys()))
+        return _QuerySignals(tag_ids, fulltext_result, text_scores, visual_scores, notes, fused)
+
+    def _search_with_query(
+        self,
+        conn: sqlite3.Connection,
+        filter_args: Mapping[str, Any],
+        filters: Mapping[str, Any],
+        terms: list[str],
+    ) -> tuple[list[dict[str, Any]], int, list[str]]:
+        query_norm = str(filters["query"])
+        signals = self._collect_signals(conn, filter_args, query_norm, terms)
+        scoring_rows = load_scoring_rows(conn, list(signals.fused.keys()))
         tags_map = load_tags_for_assets(conn, list(scoring_rows))
-        scored = self._score_fused(
-            conn, scoring_rows, tags_map, query_norm, terms, fused, fulltext_result, text_scores, visual_scores
+        ordered, presence = rank_query_candidates(
+            conn,
+            scoring_rows,
+            tags_map,
+            query_norm=query_norm,
+            terms=terms,
+            sort=str(filters["sort"]),
+            fused=signals.fused,
+            tag_ids=signals.tag_ids,
+            fulltext_result=signals.fulltext_result,
+            text_scores=signals.text_scores,
+            visual_scores=signals.visual_scores,
+            notes=signals.notes,
+            text_model=text_model_name(self.config),
+            image_model=image_model_name(self.config),
         )
-        ordered = self._order_rows(scored, str(filters["sort"]))
-        page_scores = ordered[filters["offset"] : filters["offset"] + filters["limit"]]
-        page_rows_map = load_assets_by_ids(conn, [row.asset_id for row in page_scores])
-        page = [page_rows_map[row.asset_id] for row in page_scores if row.asset_id in page_rows_map]
-        presence = self._page_presence(conn, page)
-        tag_result, fulltext_page_result = self._page_route_details(
-            page, tag_ids, tags_map, fulltext_result, query_norm, terms
+        items, total = self._build_query_page(
+            conn,
+            ordered,
+            presence,
+            tags_map,
+            query_norm=query_norm,
+            terms=terms,
+            tag_ids=signals.tag_ids,
+            fulltext_result=signals.fulltext_result,
+            text_scores=signals.text_scores,
+            visual_scores=signals.visual_scores,
+            filters=filters,
         )
-        items = [
-            self._search_item(
-                row, tags_map, query_norm, tag_result, fulltext_page_result, text_scores, visual_scores, presence
-            )
-            for row in page
-        ]
-        return items, len(ordered), notes
+        return items, total, signals.notes
 
     def _page_route_details(
         self,

@@ -59,7 +59,7 @@
 | `create_asset` | 读写 | 按 03 §7.1 严格校验创建资产，写 FTS 并触发向量任务；返回完整资产与 `vector_status` |
 | `get_asset` | 只读 | 返回单条资产完整字段 + `vector_status`（`text`/`image`：`pending\|ready\|failed\|unavailable`） |
 | `update_asset` | 读写（仅自己创建的资产） | 按 03 §7.2 修改可写字段（支持 `if_revision`）；主机可改任意资产；越权 `FORBIDDEN` |
-| `search_assets` | 只读 | 四路召回 + RRF + 重排（05 §3）；**空查询 + 过滤/分页即资产列表**；返回 `items`、`total`、`match_reason`、`notes`、`zero_hit`、`hint` |
+| `search_assets` | 只读 | 四路召回 + RRF + 相关度准入门槛（05 §3.5）+ 重排（05 §3.4）；**空查询 + 过滤/分页即资产列表**；显式过滤参数始终硬过滤且不被查询文字改写；返回 `items`、`total`（通过门槛的结果数）、`match_reason`、`notes`、`zero_hit`、`hint` |
 | `archive_asset` | 读写（仅自己创建的资产） | 归档（软删除）：`status=archived`，对象与向量保留；主机可归档任意资产 |
 | `restore_asset` | 读写（仅自己创建的资产） | 恢复归档资产为 `active`；主机可恢复任意资产 |
 | `delete_asset` | **仅主机主人（持主人令牌）** | 彻底删除：资产必须已归档且提交 `confirm_asset_id=asset_id`；删除记录、标签、向量、FTS 与对象文件，不可恢复；其他令牌调用返回 `FORBIDDEN`；Web UI 彻底删除走同一逻辑 |

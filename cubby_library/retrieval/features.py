@@ -34,6 +34,8 @@ class FeatureInput:
     text_sim: float | None = None
     visual_sim: float | None = None
     bm25_norm: float | None = None
+    text_temp_missing: bool = False
+    visual_temp_missing: bool = False
     usage_count: int = 0
     max_usage: int = 0
     now: datetime | None = None
@@ -49,21 +51,34 @@ def _term_matches(value: str, term: str) -> bool:
     return bool(value) and (value == term or term in value or value in term)
 
 
+def _match_credit(value: str, term: str) -> float:
+    """按匹配字符占比给分，避免长自然语言里出现一个短标签就拿满分。"""
+    folded_value = value.casefold()
+    folded_term = term.casefold()
+    if not folded_value or not folded_term:
+        return 0.0
+    if folded_value == folded_term:
+        return 1.0
+    if folded_value in folded_term:
+        return len(folded_value) / len(folded_term)
+    if folded_term in folded_value:
+        return len(folded_term) / len(folded_value)
+    return 0.0
+
+
 def tag_coverage(tags: Sequence[str], extra_keywords: Sequence[str], query_norm: str, terms: Sequence[str]) -> float:
-    """查询切词命中 tags(1.0) 与 extra_keywords(0.5) 的加权覆盖比例（大小写折叠匹配）。"""
+    """查询切词命中 tags(1.0) 与 extra_keywords(0.5) 的加权覆盖比例，短词包含按字符占比折算。"""
     del query_norm
     if not terms:
         return 0.0
-    folded_tags = [tag.casefold() for tag in tags if tag]
-    folded_keywords = [keyword.casefold() for keyword in extra_keywords if keyword]
     total = 0.0
     for term in terms:
-        folded_term = term.casefold()
-        if any(folded_term == tag or folded_term in tag or tag in folded_term for tag in folded_tags):
-            total += TAG_WEIGHT
+        tag_credit = max((_match_credit(tag, term) for tag in tags if tag), default=0.0)
+        if tag_credit > 0.0:
+            total += TAG_WEIGHT * tag_credit
             continue
-        if any(folded_term == kw or folded_term in kw or kw in folded_term for kw in folded_keywords):
-            total += KEYWORD_WEIGHT
+        keyword_credit = max((_match_credit(keyword, term) for keyword in extra_keywords if keyword), default=0.0)
+        total += KEYWORD_WEIGHT * keyword_credit
     return clamp01(total / len(terms))
 
 
@@ -141,7 +156,7 @@ def usage_score(usage_count: int, max_usage: int) -> float:
 
 
 def feature_values(data: FeatureInput) -> dict[str, float | None]:
-    """计算全部特征；None 表示该特征缺失（权重将被重新归一化）。"""
+    """计算全部特征；None 表示该特征缺失，计分时区分结构性缺失与临时不可用。"""
     exact_value, _ = exact_match_score(data.caption, data.extra_keywords, data.attributes, data.query_norm)
     return {
         "tag_coverage": tag_coverage(data.tags, data.extra_keywords, data.query_norm, data.terms),
@@ -165,8 +180,16 @@ def feature_values(data: FeatureInput) -> dict[str, float | None]:
 _RERANK_ITEMS = tuple(RERANK_WEIGHTS.items())
 
 
+def _temporary_missing(data: FeatureInput, name: str) -> bool:
+    if name == "text_sim":
+        return data.text_temp_missing
+    if name == "visual_sim":
+        return data.visual_temp_missing
+    return False
+
+
 def score_candidate(data: FeatureInput, weights: Mapping[str, float] | None = None) -> float:
-    """缺失特征按剩余可用特征重新归一化权重后加权求和。"""
+    """结构性缺失按 0 计入分母；仅临时缺失（模型不可用/向量未就绪）排除权重后归一化。"""
     items = _RERANK_ITEMS if weights is None else tuple(weights.items())
     values = feature_values(data)
     weighted = 0.0
@@ -174,7 +197,9 @@ def score_candidate(data: FeatureInput, weights: Mapping[str, float] | None = No
     for name, weight in items:
         value = values.get(name)
         if value is None:
-            continue
+            if _temporary_missing(data, name):
+                continue
+            value = 0.0
         weighted += float(weight) * value
         total_weight += float(weight)
     if total_weight <= 0.0:

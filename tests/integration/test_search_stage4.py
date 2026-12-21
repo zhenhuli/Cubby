@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
@@ -50,6 +51,55 @@ class QueryCountingImage:
     def encode_images(self, images: Sequence[Any]) -> FloatArray:
         self.image_calls += 1
         return self.inner.encode_images(images)
+
+
+class _GateText:
+    model_name = "bge-small-zh-v1.5"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        high = np.array([1.0, 0.0], dtype=np.float32)
+        low = np.array([0.25, math.sqrt(1.0 - 0.25**2)], dtype=np.float32)
+        return np.stack([high if ("橘猫" in text or text == "猫咪") else low for text in texts], axis=0)
+
+
+class _GateImage:
+    model_name = "chinese-clip-vit-b16"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        return _GateText().encode_texts(texts)
+
+    def encode_images(self, images: Sequence[Any]) -> FloatArray:
+        low = np.array([0.25, math.sqrt(1.0 - 0.25**2)], dtype=np.float32)
+        return np.stack([low for _ in images], axis=0)
+
+
+def test_search_query_gate_excludes_low_similarity_candidates(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    encoders = EncoderSet(text=_GateText(), image=_GateImage())
+    with harness(home, encoders=encoders) as (ctx, main, files):
+        create_image(
+            main,
+            files,
+            caption="橘猫窗台",
+            description="这是一段足够长的橘猫窗台静物场景描述文字用于满足长度要求",
+            tags=["宠物"],
+            extra_keywords=[],
+            attributes={},
+        )
+        create_image(
+            main,
+            files,
+            data=image_bytes(color=(20, 40, 220)),
+            caption="蓝色桌面",
+            description="这是一段普通蓝色桌面静物场景描述文字用于满足长度要求内容",
+            tags=["桌面"],
+            extra_keywords=[],
+            attributes={},
+        )
+        assert ctx.services.vectors.wait_idle(5.0)
+        body = tool_ok(main, "search_assets", {"query": "猫咪", "limit": 20})
+        assert body["total"] == 1
+        assert [item["caption"] for item in body["items"]] == ["橘猫窗台"]
 
 
 def test_search_query_case_insensitive_tag_route(tmp_path: Path) -> None:
