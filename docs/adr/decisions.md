@@ -747,3 +747,13 @@
   4. 测试补充：`tests/unit/test_desktop.py` 校验 relay 在 Windows + console Python 时启动 `pythonw` 并透传参数、已是 `pythonw`/非 Windows 不转交，以及 `cli.main(["desktop", ...])` 优先走 relay。
 - 原因：保持 `cubby` 作为 stdout/stderr 终端 CLI 的定位，同时在 Windows 入口层统一消除黑窗，不依赖特定包管理器是否暴露 `gui_scripts`；不改变 `run_desktop` 生命周期、桌面窗口与安全模型。
 - 影响：修改 `cubby_library/interfaces/desktop.py`、`cubby_library/interfaces/cli.py`、`tests/unit/test_desktop.py`、`docs/design/01-AI开发治理.md`、`docs/design/04-接口与WebUI.md`、`docs/design/08-重构计划与文档规范.md`、`docs/install.md`、`README.md`、`CHANGELOG.md`；D-081 的 `cubbyw` 入口保留且与 `cubby desktop` 等价；pipx 安装无需额外暴露步骤即可无黑窗启动；API、数据、依赖不变，不自动 push。
+
+## D-083 登录页说明与健康度页技术详情精简
+- 日期：2026-12-21
+- 背景：用户反馈登录页是面向所有用户的，主机会自动登录、无需输入令牌，因此登录页上的「桌面应用会自动登录本机，无需输入令牌。」对普通用户没有意义；健康度页底部的「技术详情（排查用）」普通用户不看，开发过程也不需要展示在这个页面。
+- 决策：
+  1. 登录页说明文案由「输入访问令牌登录；桌面应用会自动登录本机，无需输入令牌。」改为「输入访问令牌登录。」；保留管理员创建令牌与公共设备提示；桌面窗口启动时通过 `#host-token=` 自动登录的实现不变。
+  2. 健康度页移除底部 `<details>`「技术详情（排查用）」整块（含检索模式、模型名/不可用原因/补齐提示、数据状态、生成时间、本机终端 `cubby models pull all` 命令与「重算向量」按钮）及前端 `runReindex()` 与对应 `.tech-details`/`.tech-command` 样式；状态横幅异常说明改为「部分功能可能受影响，请查看下方运行状态。」；保留面向普通用户的建议处理（开启语义搜索与开启方法弹窗）、三张核心统计卡、分类/标签分布、检索能力与运行状态。
+  3. 后端 `POST /api/vector/reindex` 与相关权限/测试保持不变（API/运维能力，不再由 Web UI 暴露）；`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/install.md` 与测试断言同步更新（移除旧登录说明、`技术详情（排查用）`、`health-reindex`、`runReindex`、`重算向量`）。
+- 原因：按设计心理学减少面向开发者的信息与维护性操作暴露，登录页只表达所有用户都需要的“输入访问令牌”；健康度页聚焦普通用户可理解的状态、建议与统计，技术排查交给日志、CLI/API 与 `cubby doctor`。
+- 影响：修改 `cubby_library/static/index.html`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`docs/install.md`、`CHANGELOG.md`；REST/MCP/CLI 接口、数据、依赖与权限不变，不自动 push。

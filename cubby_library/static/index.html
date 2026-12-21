@@ -348,13 +348,6 @@
   .suggestion-actions { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
   .suggestion-details summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
   .suggestion-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; color: var(--ink-2); font-size: 12.5px; }
-  .tech-details { margin-bottom: 0; }
-  .tech-details summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 6px; }
-  .tech-details summary::-webkit-details-marker { display: none; }
-  .tech-details summary::before { content: "▸"; color: var(--ink-3); }
-  .tech-details[open] summary::before { content: "▾"; }
-  .tech-details-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .tech-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--ink-2); font-size: 12.5px; }
   .inline-link { border: 0; background: transparent; color: var(--accent); padding: 0 0 0 6px; font-size: 12.5px; }
   .inline-link:hover { text-decoration: underline; }
   .scope-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--ink-2); font-size: 12.5px; margin-bottom: 14px; }
@@ -525,7 +518,7 @@
     </div>
     <div class="login-panel">
       <h1>登录</h1>
-      <p class="muted login-lead">输入访问令牌登录；桌面应用会自动登录本机，无需输入令牌。</p>
+      <p class="muted login-lead">输入访问令牌登录。</p>
       <div class="field">
         <label for="login-token">访问令牌</label>
         <input id="login-token" name="token" type="password" autocomplete="off" placeholder="cb_..." required>
@@ -2035,7 +2028,7 @@ function healthBanner(integrity, suggestions) {
   let sub = "素材、索引与存储均正常。";
   if (hasProblems) {
     title = "有需要处理的问题";
-    sub = "部分功能可能受影响，请查看下方运行状态与技术详情。";
+    sub = "部分功能可能受影响，请查看下方运行状态。";
   } else if (suggestions.length) {
     title = "运行正常 · 有 " + suggestions.length + " 条建议";
     sub = "以下建议可按需处理，不影响基本使用。";
@@ -2174,58 +2167,6 @@ function renderHealth(health) {
     ]),
   ]);
   box.appendChild(el("div", { class: "dash-grid" }, [modelPanel, integrityPanel]));
-
-  const techDl = el("dl", { class: "meta-list" });
-  const modeLabelText = String(retrieval.vector_mode || "—") === "on" ? "语义 + 关键词" : "仅关键词";
-  addMetaRow(techDl, "检索模式", modeLabelText);
-  addMetaRow(techDl, "文本模型", (textModel.name || "—") + (textModel.available ? "（可用）" : "（不可用）"));
-  if (!textModel.available) {
-    if (textModel.reason) { addMetaRow(techDl, "文本模型原因", textModel.reason); }
-    if (textModel.hint) { addMetaRow(techDl, "文本模型补齐提示", textModel.hint); }
-  }
-  addMetaRow(techDl, "图像模型", (imageModel.name || "—") + (imageModel.available ? "（可用）" : "（不可用）"));
-  if (!imageModel.available) {
-    if (imageModel.reason) { addMetaRow(techDl, "图像模型原因", imageModel.reason); }
-    if (imageModel.hint) { addMetaRow(techDl, "图像模型补齐提示", imageModel.hint); }
-  }
-  addMetaRow(techDl, "数据状态", String(integrity.database || "—"));
-  addMetaRow(techDl, "发现的问题", issues.length ? issues.join("；") : "无");
-  addMetaRow(techDl, "生成时间", fmtTime(health.generated_at));
-  const techBody = el("div", { class: "tech-details-body" }, [techDl]);
-  if (!semanticReady && isHostUser()) {
-    const commandText = "cubby models pull all";
-    const commandRow = el("div", { class: "tech-command" }, [
-      el("span", { text: "补齐模型命令（本机终端）：" }),
-      el("code", { text: commandText }),
-    ]);
-    const copyBtn = el("button", { type: "button", class: "btn btn-small", text: "复制命令" });
-    copyBtn.addEventListener("click", () => copyText(commandText, "命令已复制", "请手动复制命令"));
-    commandRow.appendChild(copyBtn);
-    techBody.appendChild(commandRow);
-  }
-  if (isHostUser()) {
-    const reindexBtn = el("button", { type: "button", id: "health-reindex", class: "btn btn-small", text: "重算向量" });
-    reindexBtn.addEventListener("click", runReindex);
-    techBody.appendChild(el("div", { class: "tech-command" }, [reindexBtn, el("span", { class: "muted small", text: "仅用于排查索引问题，通常不需要操作" })]));
-  }
-  const techDetails = el("details", { class: "panel tech-details" }, [
-    el("summary", { text: "技术详情（排查用）" }),
-    techBody,
-  ]);
-  box.appendChild(techDetails);
-}
-async function runReindex() {
-  const button = byId("health-reindex");
-  const errorBox = byId("health-error");
-  setHidden(errorBox, true);
-  if (button) { button.disabled = true; }
-  try {
-    const result = await api("POST", "/api/vector/reindex");
-    const notes = (result && result.notes && result.notes.length) ? "；" + result.notes.join("；") : "";
-    showToast("已开始重建语义索引" + notes);
-    await loadHealth();
-  } catch (err) { fillErrorBox(errorBox, err); showToast(errorText(err), true); }
-  finally { if (button) { button.disabled = false; } }
 }
 
 // ---------- 词表 ----------
