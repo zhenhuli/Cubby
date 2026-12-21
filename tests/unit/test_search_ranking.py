@@ -37,7 +37,7 @@ def test_bm25_norm_scales_by_matched_query_term_coverage() -> None:
         {"audio": ["旅行"], "video": ["城市"]},
         ("适合城市旅游", "vlog", "的视频素材"),
     )
-    assert normalized["audio"] == 1 / 3
+    assert normalized["audio"] == 1 / 9
     assert normalized["video"] == 0.0
 
 

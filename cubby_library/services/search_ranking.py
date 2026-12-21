@@ -7,7 +7,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from cubby_library.retrieval.features import FeatureInput, score_candidate
+from cubby_library.retrieval.features import (
+    FeatureInput,
+    fulltext_coverage,
+    score_candidate,
+    visual_semantic_gain,
+)
 from cubby_library.retrieval.gate import admitted_asset_ids, text_relevance_floor, visual_relevance_floor
 from cubby_library.retrieval.routes import FulltextRouteResult
 from cubby_library.storage.assets import ScoringRow
@@ -28,22 +33,19 @@ class ScoringContext:
     text_unavailable: bool
     visual_unavailable: bool
     presence: VectorPresence
+    visual_gain: float
 
 
 def _fulltext_coverage(row: ScoringRow, tags: Sequence[str], terms: Sequence[str]) -> float:
-    if not terms:
-        return 0.0
-    parts = [
-        row.caption,
-        row.description,
-        " ".join(tags),
-        " ".join(row.extra_keywords),
-        row.transcript,
-        " ".join(str(value) for value in row.attributes.values() if value is not None),
-    ]
-    text = " ".join(parts).lower()
-    matched = sum(1 for term in terms if term.lower() in text)
-    return matched / len(terms)
+    return fulltext_coverage(
+        caption=row.caption,
+        description=row.description,
+        tags=tags,
+        extra_keywords=row.extra_keywords,
+        transcript=row.transcript,
+        attributes=row.attributes,
+        terms=terms,
+    )
 
 
 def bm25_normalized(
@@ -66,8 +68,9 @@ def bm25_normalized(
         row = rows.get(asset_id)
         if row is None:
             continue
-        # 只命中长查询里的一个词（如空格分隔出的 vlog）不应拿满额全文加分。
-        result[asset_id] = norm * _fulltext_coverage(row, tags_map.get(asset_id, []), terms)
+        # 只命中长查询里的少量词（如空格分隔出的 vlog）不应拿满额全文加分，按覆盖率平方衰减。
+        coverage = _fulltext_coverage(row, tags_map.get(asset_id, []), terms)
+        result[asset_id] = norm * coverage * coverage
     return result
 
 
@@ -89,6 +92,7 @@ def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) ->
         bm25_norm=ctx.bm25.get(row.asset_id),
         text_temp_missing=ctx.text_unavailable or not has_text,
         visual_temp_missing=ctx.visual_unavailable or (row.media_type != "audio" and not has_image),
+        visual_gain=ctx.visual_gain,
         usage_count=ctx.usage_counts.get(row.asset_id, 0),
         max_usage=ctx.max_usage,
         now=ctx.now,
@@ -107,6 +111,7 @@ def _scoring_context(
     visual_scores: Mapping[str, float],
     notes: Sequence[str],
     presence: VectorPresence,
+    image_model: str,
 ) -> ScoringContext:
     usage_counts = count_usage_by_asset(conn)
     return ScoringContext(
@@ -121,6 +126,7 @@ def _scoring_context(
         text_unavailable="vector: unavailable" in notes,
         visual_unavailable="visual: unavailable" in notes,
         presence=presence,
+        visual_gain=visual_semantic_gain(image_model),
     )
 
 
@@ -159,6 +165,8 @@ def _admitted_fused(
     fused: Mapping[str, float],
     *,
     query_norm: str,
+    terms: Sequence[str],
+    tags_map: Mapping[str, list[str]],
     tag_ids: Sequence[str],
     fulltext_result: FulltextRouteResult,
     text_scores: Mapping[str, float],
@@ -170,6 +178,8 @@ def _admitted_fused(
     admitted = admitted_asset_ids(
         list(scoring_rows.values()),
         query_norm=query_norm,
+        terms=terms,
+        tags_map=tags_map,
         tag_ids=tag_ids,
         fulltext_ids=fulltext_result.ids,
         text_scores=text_scores,
@@ -202,6 +212,8 @@ def rank_query_candidates(
         scoring_rows,
         fused,
         query_norm=query_norm,
+        terms=terms,
+        tags_map=tags_map,
         tag_ids=tag_ids,
         fulltext_result=fulltext_result,
         text_scores=text_scores,
@@ -220,6 +232,7 @@ def rank_query_candidates(
         visual_scores=visual_scores,
         notes=notes,
         presence=presence,
+        image_model=image_model,
     )
     scored = _score_fused(scoring_rows, tags_map, admitted_fused, ctx)
     return _order_rows(scored, sort), presence

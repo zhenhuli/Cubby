@@ -10,10 +10,12 @@ from functools import lru_cache
 from typing import Any
 
 from cubby_library.retrieval.constants import (
+    DEFAULT_VISUAL_SEMANTIC_GAIN,
     FRESHNESS_HALF_LIFE_DAYS,
     KEYWORD_WEIGHT,
     RERANK_WEIGHTS,
     TAG_WEIGHT,
+    VISUAL_SEMANTIC_GAINS,
 )
 
 
@@ -36,6 +38,7 @@ class FeatureInput:
     bm25_norm: float | None = None
     text_temp_missing: bool = False
     visual_temp_missing: bool = False
+    visual_gain: float = 1.0
     usage_count: int = 0
     max_usage: int = 0
     now: datetime | None = None
@@ -82,34 +85,97 @@ def tag_coverage(tags: Sequence[str], extra_keywords: Sequence[str], query_norm:
     return clamp01(total / len(terms))
 
 
+def _field_coverage(value: str, query: str) -> float:
+    """字段与查询的双向包含覆盖率；字段值只是长查询中的短词时按占比折算。"""
+    folded_value = value.strip().casefold()
+    folded_query = query.strip().casefold()
+    if not folded_value or not folded_query:
+        return 0.0
+    if folded_value == folded_query:
+        return 1.0
+    if folded_query in folded_value:
+        return len(folded_query) / len(folded_value)
+    if folded_value in folded_query:
+        return len(folded_value) / len(folded_query)
+    return 0.0
+
+
+def _best_field_match(
+    caption: str,
+    extra_keywords: Sequence[str],
+    attributes: Mapping[str, Any],
+    query_lower: str,
+) -> tuple[float, str | None]:
+    caption_coverage = _field_coverage(caption, query_lower)
+    best = (1.0 if caption_coverage == 1.0 else 0.8 * caption_coverage, "caption" if caption_coverage else None)
+    for keyword in extra_keywords:
+        score = 0.7 * _field_coverage(keyword, query_lower)
+        if score > best[0]:
+            best = (score, "extra_keywords")
+    for value in attributes.values():
+        if isinstance(value, str):
+            score = 0.5 * _field_coverage(value, query_lower)
+            if score > best[0]:
+                best = (score, "attributes")
+    return best if best[0] > 0.0 else (0.0, None)
+
+
 def exact_match_score(
     caption: str,
     extra_keywords: Sequence[str],
     attributes: Mapping[str, Any],
     query_norm: str,
 ) -> tuple[float, str | None]:
-    """返回 (field_exact 分数, 命中字段名)，取最高权重命中。"""
-    if not query_norm:
+    """返回 (field_exact 分数, 命中字段名)；部分包含按字符覆盖率折算，避免短关键词拿满分。"""
+    if not query_norm.strip():
         return 0.0, None
-    query_lower = query_norm.strip().casefold()
-    if not query_lower:
-        return 0.0, None
-    caption_norm = caption.strip().casefold()
-    if caption_norm == query_lower:
-        return 1.0, "caption"
-    if query_lower in caption_norm:
-        return 0.8, "caption"
-    for keyword in extra_keywords:
-        normalized = keyword.strip().casefold()
-        if normalized and (query_lower in normalized or normalized in query_lower):
-            return 0.7, "extra_keywords"
-    for value in attributes.values():
-        if not isinstance(value, str):
-            continue
-        normalized = value.strip().casefold()
-        if normalized and (query_lower in normalized or normalized in query_lower):
-            return 0.5, "attributes"
-    return 0.0, None
+    return _best_field_match(caption, extra_keywords, attributes, query_norm.strip().casefold())
+
+
+def fulltext_coverage(
+    *,
+    caption: str,
+    description: str,
+    tags: Sequence[str],
+    extra_keywords: Sequence[str],
+    transcript: str,
+    attributes: Mapping[str, Any],
+    terms: Sequence[str],
+) -> float:
+    """全文/标签词覆盖查询切词的比例（与 BM25 覆盖率折算共用口径）。"""
+    if not terms:
+        return 0.0
+    parts = [
+        caption,
+        description,
+        " ".join(tags),
+        " ".join(extra_keywords),
+        transcript,
+        " ".join(str(value) for value in attributes.values() if value is not None),
+    ]
+    text = " ".join(parts).lower()
+    matched = sum(1 for term in terms if term.lower() in text)
+    return matched / len(terms)
+
+
+def visual_semantic_gain(model_name: str) -> float:
+    return VISUAL_SEMANTIC_GAINS.get(model_name, DEFAULT_VISUAL_SEMANTIC_GAIN)
+
+
+def semantic_similarity(
+    text_sim: float | None,
+    visual_sim: float | None,
+    visual_gain: float = 1.0,
+) -> float | None:
+    """在统一语义块内取文本与校准后视觉的最强证据，避免图片/视频双计而音频只有文本。"""
+    text = clamp01(text_sim) if text_sim is not None else None
+    visual = clamp01(visual_sim) if visual_sim is not None else None
+    scaled_visual = clamp01(visual * max(0.0, visual_gain)) if visual is not None else None
+    if text is not None and scaled_visual is not None:
+        return max(text, scaled_visual)
+    if text is not None:
+        return text
+    return scaled_visual
 
 
 def quality_score(
@@ -158,10 +224,13 @@ def usage_score(usage_count: int, max_usage: int) -> float:
 def feature_values(data: FeatureInput) -> dict[str, float | None]:
     """计算全部特征；None 表示该特征缺失，计分时区分结构性缺失与临时不可用。"""
     exact_value, _ = exact_match_score(data.caption, data.extra_keywords, data.attributes, data.query_norm)
+    text_value = clamp01(data.text_sim) if data.text_sim is not None else None
+    visual_value = clamp01(data.visual_sim) if data.visual_sim is not None else None
     return {
         "tag_coverage": tag_coverage(data.tags, data.extra_keywords, data.query_norm, data.terms),
-        "text_sim": clamp01(data.text_sim) if data.text_sim is not None else None,
-        "visual_sim": clamp01(data.visual_sim) if data.visual_sim is not None else None,
+        "semantic_sim": semantic_similarity(text_value, visual_value, data.visual_gain),
+        "text_sim": text_value,
+        "visual_sim": visual_value,
         "bm25_norm": clamp01(data.bm25_norm) if data.bm25_norm is not None else None,
         "field_exact": exact_value,
         "quality": quality_score(
@@ -185,6 +254,9 @@ def _temporary_missing(data: FeatureInput, name: str) -> bool:
         return data.text_temp_missing
     if name == "visual_sim":
         return data.visual_temp_missing
+    if name == "semantic_sim":
+        both_absent = data.text_sim is None and data.visual_sim is None
+        return both_absent and (data.text_temp_missing or data.visual_temp_missing)
     return False
 
 

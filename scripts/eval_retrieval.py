@@ -264,6 +264,46 @@ _ASSET_SPECS: list[tuple[str, str, list[str], list[str], dict[str, str], tuple[i
     ),
 ]
 
+# (key, caption, category, tags, extra_keywords, attributes, extra_description)
+_AUDIO_SPECS: list[tuple[str, str, str, list[str], list[str], dict[str, str], str]] = [
+    (
+        "bgm_sunny",
+        "清晨阳光般轻快的钢琴与木吉他",
+        "bgm",
+        ["背景音乐", "轻快", "治愈", "纯音乐"],
+        ["BGM", "钢琴", "木吉他"],
+        {"用途": "背景音乐", "乐器": "钢琴木吉他", "情绪": "轻快"},
+        "轻快温暖的纯音乐，钢琴与木吉他交织，适合旅行、日常记录与治愈系视频配乐。",
+    ),
+    (
+        "bgm_city",
+        "霓虹夜色里的氛围电子律动",
+        "bgm",
+        ["电子", "氛围", "都市", "配乐"],
+        ["科技感", "城市夜景"],
+        {"用途": "背景音乐", "情绪": "氛围", "速度": "中速"},
+        "霓虹都市夜晚氛围的电子律动，合成器铺底，适合科技感与城市夜景画面配乐。",
+    ),
+    (
+        "sfx_keyboard",
+        "笔记本电脑快速键盘敲击声",
+        "sfx",
+        ["键盘", "打字", "办公", "音效"],
+        ["敲键盘", "打字声"],
+        {"声音来源": "键盘", "场景": "办公"},
+        "笔记本电脑键盘快速敲击的音效，节奏清晰，适合办公、编程与文字工作场景。",
+    ),
+    (
+        "sfx_wind",
+        "微风中清脆的风铃声",
+        "sfx",
+        ["风铃", "清脆", "自然", "音效"],
+        ["风铃声", "微风"],
+        {"声音来源": "风铃", "场景": "户外"},
+        "微风拂过屋檐风铃的清脆声响，自然环境音，适合夏日、治愈与户外场景。",
+    ),
+]
+
 # (query, relevant_asset_keys)
 _GOLDEN_QUERIES: list[tuple[str, list[str]]] = [
     ("小猫趴在窗边晒太阳", ["cat_window", "cat_sofa"]),
@@ -282,6 +322,16 @@ _GOLDEN_QUERIES: list[tuple[str, list[str]]] = [
     ("工业机器人机械臂", ["robot"]),
     ("童年欢乐奔跑", ["children"]),
     ("琥珀色玻璃瓶静物", ["glass_bottle"]),
+    ("清晨阳光般治愈的钢琴纯音乐", ["bgm_sunny"]),
+    ("给城市夜景配的科技感电子配乐", ["bgm_city"]),
+    ("笔记本电脑键盘快速敲击声", ["sfx_keyboard"]),
+    ("微风里清脆的风铃声", ["sfx_wind"]),
+]
+
+_GOLDEN_NEGATIVE_QUERIES: list[str] = [
+    "城市马拉松比赛",
+    "火锅店排队",
+    "火星恐龙宇航员",
 ]
 
 
@@ -423,6 +473,10 @@ def _prepare_home(
         try:
             os.symlink(source, destination, target_is_directory=True)
         except OSError:
+            if destination.is_symlink() or destination.is_file():
+                destination.unlink()
+            elif destination.exists():
+                shutil.rmtree(destination, ignore_errors=True)
             shutil.copytree(source, destination)
     return home
 
@@ -449,8 +503,27 @@ def _insert_golden_assets(ctx: Any) -> dict[str, str]:
             "file_hash": hashlib.sha256(data).hexdigest(),
         }
         created = ctx.services.assets.create_asset(principal, payload)
-        asset_id = str(created["asset"]["asset_id"])
-        key_to_id[key] = asset_id
+        key_to_id[key] = str(created["asset"]["asset_id"])
+    for index, spec in enumerate(_AUDIO_SPECS):
+        key, caption, category, tags, extra_keywords, attributes, extra_description = spec
+        data = b"ID3" + bytes(range(64)) + key.encode("utf-8")
+        object_key = f"audios/2026/12/{index + 1:012x}.mp3"
+        store.write_bytes(object_key, data)
+        payload = {
+            "asset_key": object_key,
+            "media_type": "audio",
+            "category": category,
+            "caption": caption,
+            "description": f"{caption}。{DEFAULT_DESCRIPTION}{extra_description}",
+            "tags": tags,
+            "extra_keywords": extra_keywords,
+            "attributes": attributes,
+            "transcript": "",
+            "technical": {"duration": 12.5},
+            "file_hash": hashlib.sha256(data).hexdigest(),
+        }
+        created = ctx.services.assets.create_asset(principal, payload)
+        key_to_id[key] = str(created["asset"]["asset_id"])
     return key_to_id
 
 
@@ -528,13 +601,26 @@ def run_eval(
                     )
             recall_mean = sum(item["recall_at_10"] for item in per_query) / len(per_query)
             mrr = sum(item["reciprocal_rank"] for item in per_query) / len(per_query)
+            negative_hits = 0
+            for query in _GOLDEN_NEGATIVE_QUERIES:
+                result = ctx.services.search.search(principal, {"query": query, "limit": limit})
+                mismatched = result["total"] > 0
+                negative_hits += int(mismatched)
+                if verbose:
+                    print(
+                        f"[负例] {query} → {'误召回 ' + str(result['total']) + ' 条' if mismatched else '零命中'}",
+                        flush=True,
+                    )
+            zero_hit_accuracy = 1.0 - negative_hits / len(_GOLDEN_NEGATIVE_QUERIES)
             elapsed = time.perf_counter() - started
             return {
-                "assets": len(_ASSET_SPECS),
+                "assets": len(_ASSET_SPECS) + len(_AUDIO_SPECS),
                 "queries": len(per_query),
+                "negative_queries": len(_GOLDEN_NEGATIVE_QUERIES),
                 "limit": limit,
                 "recall_at_10": round(recall_mean, 4),
                 "mrr": round(mrr, 4),
+                "zero_hit_accuracy": round(zero_hit_accuracy, 4),
                 "elapsed_seconds": round(elapsed, 2),
                 "ready_vectors": ready,
                 "failed_vectors": failed,
@@ -600,7 +686,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"评测完成：资产 {report['assets']} 条，查询 {report['queries']} 条，"
             f"Recall@{report['limit']}={report['recall_at_10']:.4f}，MRR={report['mrr']:.4f}，"
-            f"耗时 {report['elapsed_seconds']} 秒"
+            f"负例零命中率={report['zero_hit_accuracy']:.4f}，耗时 {report['elapsed_seconds']} 秒"
         )
         print(f"向量就绪：{report['ready_vectors']}；失败：{report['failed_vectors']}")
     return 0

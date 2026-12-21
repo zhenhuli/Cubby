@@ -108,9 +108,14 @@ def test_tag_coverage_and_exact_match() -> None:
     long_query = "适合城市旅游vlog的视频素材"
     assert math.isclose(tag_coverage(["城市"], [], long_query, [long_query]), len("城市") / len(long_query))
     assert exact_match_score("海边 日落", [], {}, "海边 日落") == (1.0, "caption")
-    assert exact_match_score("这里是海边日落风景", [], {}, "海边日落")[0] == 0.8
+    assert exact_match_score("这里是海边日落风景", [], {}, "海边日落")[0] == pytest.approx(
+        0.8 * len("海边日落") / len("这里是海边日落风景")
+    )
     assert exact_match_score("标题", ["海边日落"], {}, "海边日落") == (0.7, "extra_keywords")
-    assert exact_match_score("标题", [], {"地点": "海边日落海岸"}, "海边日落") == (0.5, "attributes")
+    assert exact_match_score("标题", [], {"地点": "海边日落海岸"}, "海边日落")[0] == pytest.approx(0.5 * 4 / 6)
+    assert exact_match_score("标题", ["阳光"], {}, "早上阳光照在海面上")[0] == pytest.approx(
+        0.7 * len("阳光") / len("早上阳光照在海面上")
+    )
     assert exact_match_score("标题", [], {"数量": 3}, "海边") == (0.0, None)
     assert exact_match_score("标题", [], {}, "") == (0.0, None)
     assert exact_match_score("title", ["Sea"], {}, "sea") == (0.7, "extra_keywords")
@@ -192,11 +197,29 @@ def test_feature_values_missing_and_temporary_renormalized_score() -> None:
     )
     values = features.feature_values(data)
     assert values["text_sim"] == 1.0 and values["visual_sim"] == 0.0 and values["bm25_norm"] == 0.4
+    assert values["semantic_sim"] == 1.0
     assert values["field_exact"] == 1.0 and values["quality"] == 1.0
     assert values["freshness"] == 1.0 and values["usage"] == 1.0
 
     missing = features.feature_values(_input(text_sim=None, visual_sim=None, bm25_norm=None))
     assert missing["text_sim"] is None and missing["visual_sim"] is None and missing["bm25_norm"] is None
+    assert missing["semantic_sim"] is None
+    assert features.semantic_similarity(0.584, None) == 0.584
+    assert features.semantic_similarity(None, 0.4, 1.5) == pytest.approx(0.6)
+    assert features.semantic_similarity(0.7, 0.3, 1.5) == 0.7
+    assert features.semantic_similarity(None, None) is None
+    assert features.visual_semantic_gain("chinese-clip-vit-b16") == 1.5
+    assert features.visual_semantic_gain("custom-image") == 1.0
+    visual_only = score_candidate(
+        _input(text_sim=None, visual_sim=0.5, visual_gain=1.5, text_temp_missing=True),
+        {"semantic_sim": 1.0},
+    )
+    assert visual_only == pytest.approx(0.75)
+    both_missing = score_candidate(
+        _input(text_sim=None, visual_sim=None, text_temp_missing=True),
+        {"semantic_sim": 1.0},
+    )
+    assert both_missing == 0.0
     weights = {"text_sim": 1.0, "visual_sim": 1.0}
     assert score_candidate(_input(text_sim=0.8, visual_sim=None), weights) == pytest.approx(0.4)
     temporary = _input(text_sim=0.8, visual_sim=None, visual_temp_missing=True)
@@ -216,6 +239,15 @@ def test_structural_missing_does_not_boost_audio_over_video() -> None:
     video = score_candidate(_input(text_sim=0.531, visual_sim=0.403), weights)
     assert audio == pytest.approx(0.33 * 0.496 / 0.66)
     assert video > audio
+
+
+def test_semantic_block_uses_calibrated_visual_gain_without_double_counting() -> None:
+    piano_audio = score_candidate(_input(text_sim=0.721, visual_sim=None))
+    forest_video = score_candidate(_input(text_sim=0.514, visual_sim=0.419, visual_gain=1.5))
+    assert piano_audio > forest_video
+    city_video = score_candidate(_input(text_sim=0.531, visual_sim=0.403, visual_gain=1.5))
+    city_audio = score_candidate(_input(text_sim=0.584, visual_sim=None))
+    assert city_video > city_audio
 
 
 def test_tokenize_and_tag_route_ordering_and_limit() -> None:
@@ -355,7 +387,7 @@ def test_tag_route_and_exact_match_fold_query_case() -> None:
     assert tag_coverage(["cosplay"], [], "Cosplay", ["Cosplay"]) == 1.0
     assert tag_coverage([], ["cosplay"], "COSPLAY", ["COSPLAY"]) == 0.5
     assert exact_match_score("cosplay", [], {}, "Cosplay") == (1.0, "caption")
-    assert exact_match_score("Cosplay 场景", [], {}, "COSPLAY") == (0.8, "caption")
+    assert exact_match_score("Cosplay 场景", [], {}, "COSPLAY")[0] == pytest.approx(0.8 * 7 / 10)
 
 
 def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path: Any) -> None:

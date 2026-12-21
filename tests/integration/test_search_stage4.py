@@ -6,9 +6,10 @@ import math
 import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 
 from cubby_library.embedding.provider import EncoderSet
@@ -380,3 +381,111 @@ def test_search_does_not_use_raw_sql_outside_storage(tmp_path: Path) -> None:
             assert connection.execute("SELECT COUNT(*) FROM asset_embeddings").fetchone()[0] == 1
         finally:
             connection.close()
+
+
+def _unit_from_cosine(value: float) -> FloatArray:
+    return np.array([value, math.sqrt(max(0.0, 1.0 - value * value))], dtype=np.float32)
+
+
+class _CrossModalText:
+    model_name = "bge-small-zh-v1.5"
+    _QUERY = "清晨钢琴纯音乐"
+    _VALUES: ClassVar[dict[str, float]] = {"音频": 0.72, "视频": 0.514, "图片": 0.512}
+
+    def _vector(self, text: str) -> FloatArray:
+        if text == self._QUERY:
+            return _unit_from_cosine(1.0)
+        for marker, value in self._VALUES.items():
+            if marker in text and self._QUERY in text:
+                return _unit_from_cosine(value)
+        return _unit_from_cosine(0.2)
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        return np.stack([self._vector(text) for text in texts], axis=0).astype(np.float32)
+
+
+class _CrossModalImage:
+    model_name = "chinese-clip-vit-b16"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        return _CrossModalText().encode_texts(texts)
+
+    def encode_images(self, images: Sequence[Any]) -> FloatArray:
+        return np.stack([_unit_from_cosine(0.419) for _ in images], axis=0).astype(np.float32)
+
+
+def test_cross_modal_semantic_ranking_does_not_double_count_visual(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    encoders = EncoderSet(text=_CrossModalText(), image=_CrossModalImage())
+    with harness(home, encoders=encoders) as (ctx, main, files):
+        create_audio(
+            main,
+            files,
+            "bgm",
+            caption="音频 清晨钢琴纯音乐",
+            tags=["素材", "测试"],
+            extra_keywords=["备注"],
+            attributes={"说明": "测试"},
+        )
+        create_video(
+            main,
+            files,
+            preview_bytes=image_bytes("JPEG", color=(220, 80, 40)),
+            caption="视频 清晨钢琴纯音乐",
+            tags=["素材", "测试"],
+            extra_keywords=["备注"],
+            attributes={"说明": "测试"},
+        )
+        create_image(
+            main,
+            files,
+            data=image_bytes(color=(220, 80, 40)),
+            caption="图片 清晨钢琴纯音乐",
+            tags=["素材", "测试"],
+            extra_keywords=["备注"],
+            attributes={"说明": "测试"},
+        )
+        assert ctx.services.vectors.wait_idle(5.0)
+        result = tool_ok(main, "search_assets", {"query": "清晨钢琴纯音乐"})
+        assert result["total"] == 3
+        assert result["items"][0]["media_type"] == "audio"
+        assert result["items"][0]["match_reason"]["visual_sim"] is None
+        assert result["items"][1]["match_reason"]["visual_sim"] == pytest.approx(0.419, abs=1e-3)
+
+
+class _WeakLexicalText:
+    model_name = "bge-small-zh-v1.5"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        return np.stack(
+            [_unit_from_cosine(1.0 if text == "城市马拉松比赛" else 0.3) for text in texts],
+            axis=0,
+        ).astype(np.float32)
+
+
+class _WeakLexicalImage:
+    model_name = "chinese-clip-vit-b16"
+
+    def encode_texts(self, texts: Sequence[str]) -> FloatArray:
+        return _WeakLexicalText().encode_texts(texts)
+
+    def encode_images(self, images: Sequence[Any]) -> FloatArray:
+        return np.stack([_unit_from_cosine(0.3) for _ in images], axis=0).astype(np.float32)
+
+
+def test_partial_tag_match_does_not_bypass_semantic_gate(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    encoders = EncoderSet(text=_WeakLexicalText(), image=_WeakLexicalImage())
+    with harness(home, encoders=encoders) as (ctx, main, files):
+        create_image(
+            main,
+            files,
+            caption="城市街道夜景",
+            description="这是一段足够长的城市街道夜景描述文字用于满足长度要求内容",
+            tags=["城市", "街景"],
+            extra_keywords=["夜景"],
+            attributes={"场景": "街道"},
+        )
+        assert ctx.services.vectors.wait_idle(5.0)
+        result = tool_ok(main, "search_assets", {"query": "城市马拉松比赛"})
+        assert result["total"] == 0 and result["zero_hit"] is True

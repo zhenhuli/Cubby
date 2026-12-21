@@ -690,3 +690,15 @@
 - 验证：新增 `tests/unit/test_search_ranking.py` 覆盖“多词只命中一个词按 1/3 折算”和“单词命中保持原 min-max”；真实模型评测集 Recall@10 / MRR 保持 1.00；正式库冒烟带空格与无空格查询首位均为视频《雨夜霓虹街道的车流与灯影》，显式 `media_type=audio` 过滤行为不变。
 - 原因：全文路 BM25 只衡量候选内部相对好坏，不衡量查询覆盖程度；空格切词后一个高频英文词不应压过整句语义与视觉证据。按覆盖率折算是与 `tag_coverage` 同口径的最小修正，不引入关键词规则或自动过滤。
 - 影响：修改 `cubby_library/storage/assets.py`（`ScoringRow.description` 与 `_SCORING_COLUMNS`）、`cubby_library/services/search_ranking.py`（`bm25_normalized`、`_fulltext_coverage`、`_scoring_context`）、`docs/design/05-检索与向量.md`、`CHANGELOG.md`；新增 `tests/unit/test_search_ranking.py`；不改接口、权重、门槛与前端。
+
+## D-078 跨模态语义计价、词法覆盖折算与准入门槛收紧（语义精确匹配）
+- 日期：2026-12-21
+- 背景：D-077 后用户要求继续提升语义匹配的精确召回，同时保持“媒体类型、分类、标签只作为显式硬过滤，绝不依据查询文字自动改写筛选条件”。正式库副本 47 条正向查询 + 20 条难负例审计发现：① 图片/视频同时获得文本与视觉加分而音频只有文本，导致强文本匹配的音频常被泛视觉相似度压过；② `field_exact` 对长查询中包含短关键词（如“阳光”）仍给 0.7 高权；③ 标签/全文路任意局部命中即可绕过语义门槛，长查询被短标签“城市”带入无关资产。
+- 决策：
+  1. 重排权重改为 `tag_coverage 0.17 / semantic_sim 0.51 / bm25_norm 0.06 / field_exact 0.14 / quality 0.05 / freshness 0.04 / usage 0.03`（合计 1.00）；`semantic_sim` 将可用模态合成为一个语义块：图片/视频取 `max(text_sim, visual_gain(模型) × visual_sim)`，仅文本的音频取 `text_sim`，`clamp` 到 0–1；视觉校准系数按模型配置于 `VISUAL_SEMANTIC_GAINS`（`chinese-clip-vit-b16` 1.5，默认 1.0）。`match_reason` 保留原始 `text_sim` / `visual_sim`，不改变接口字段；语义块只要文本或视觉任一模态可用即计分，避免文本模型降级时误丢弃视觉证据。
+  2. `field_exact` 的包含命中改为按双向字符覆盖率折算：`caption` 等于查询 1.0，其余 `caption 0.8 × 覆盖率`、`extra_keywords 0.7 × 覆盖率`、`attributes 0.5 × 覆盖率`，取最高；`bm25_norm` 的查询词覆盖率由线性改为平方，进一步降低长查询只命中单个短词的全文加分。
+  3. 准入门槛收紧：新增 `LEXICAL_COVERAGE_FLOOR = 0.5`，只有精确字段分数达标，或标签/全文路命中且对应覆盖率达标才可词法豁免；否则必须 `text_sim ≥` 文本模型阈值或 `visual_sim ≥` 视觉模型阈值才准入。按模型校准默认阈值更新为 `bge-small-zh-v1.5` 文本 0.422、`chinese-clip-vit-b16` 视觉 0.43；`admitted_asset_ids` 接收 `terms` / `tags_map` 复用统一覆盖率口径。
+  4. 不引入关键词规则或媒体类型推断；Web UI、MCP、API、CLI 共用同一检索服务，显式过滤参数不被查询文字自动改写。
+  5. 测试与评测：新增/更新 `tests/unit/test_retrieval_stage4.py`（精确字段覆盖折算、语义块与视觉校准、视觉单项可用计分）、`tests/unit/test_retrieval_gate.py`（弱局部词法命中拒绝、覆盖率边界）、`tests/unit/test_search_ranking.py`（BM25 覆盖率平方）与 `tests/integration/test_search_stage4.py`（跨模态音频优先、局部标签不能绕过门槛）。`scripts/eval_retrieval.py` 扩展为 26 条素材（22 图 + 4 音频）/ 20 条正向查询 + 3 条负例并输出 `zero_hit_accuracy`，同时修正 Windows 下模型目录符号链接失败后的拷贝清理。真实模型评测结果：Recall@10=1.0000、MRR=1.0000、负例零命中率=1.0000（text 26 / image 22 向量就绪，0 失败）。正式库副本冒烟：16 条正向查询 Top1 均为相关素材（含 `清晨阳光治愈的钢琴纯音乐`、`敲击笔记本电脑键盘的打字声`、`城市夜景科技感电子配乐`、`适合城市旅游 vlog 的视频素材` 等），6 条无关查询（含 `城市马拉松比赛`、`城市地铁站早高峰`、`火锅店排队`）全部零命中。
+- 原因：模态缺失不应让音频在语义主排序中系统性吃亏，但简单把视觉分与文本分相加会让视觉噪声压过更强文本证据；按模型校准后在统一语义块内取最强证据更公平且可解释。词法信号必须按查询覆盖率折算并在准入层同口径收紧，否则长问句中的短标签/短关键词会制造假阳性。语义与词法仍只影响排序和准入，不改变显式硬过滤边界。
+- 影响：修改 `cubby_library/retrieval/{constants,features,gate}.py`、`cubby_library/services/search_ranking.py`、`cubby_library/interfaces/mcp/tool_definitions.py`、`scripts/eval_retrieval.py`、上述测试、`docs/design/05-检索与向量.md`、`contracts/guides/search.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 字段、依赖、前端页面与显式过滤契约，不自动 push。
