@@ -714,3 +714,14 @@
   5. 测试与文档：`tests/integration/test_web_ui_stage5.py` 增加页面结构顺序、已移除按钮、清空保留排序与侧栏身份显隐断言；同步 `docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md` 与 `CHANGELOG.md`。
 - 原因：按设计心理学让控件层级映射“先硬过滤、后语义搜索”的决策顺序，减少重复按钮与清空入口（一致性、满意即止）；本机身份下「本机」提示无信息量且与模式切换并列干扰焦点，局域网协作者则需要身份与权限来确认当前视角。
 - 影响：修改 `cubby_library/static/index.html`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`CHANGELOG.md`；不改后端接口、筛选参数、数据库结构、依赖与 CSP 红线，不自动 push。
+
+## D-080 运行模式弹窗重排与局域网访问地址精简
+- 日期：2026-12-21
+- 背景：用户反馈局域网模式弹窗列出三个地址（`172.28.96.1`、`192.168.1.15`、`28.0.0.1`）中只有 `192.168.1.15` 是真实可用局域网地址；原弹窗使用单选模式选择 + 底部确认按钮，另有“切换到本机模式后……”警告句与仅在目标为局域网时显示“同事访问地址”，认知负担偏高。用户要求只列真实地址、上面显示当前模式、下面显示可切换模式及「切换到此模式」按钮、保留重连提示句并移除警告句，将「同事访问地址」改名为「局域网内访问地址」且只在当前模式为局域网模式时显示。
+- 决策：
+  1. `lan_addresses()` 不再返回全部 `gethostbyname_ex` 结果，而是只接受 RFC1918 私网 IPv4，按 `192.168.0.0/16` → `10.0.0.0/8` → `172.16.0.0/12` 优先级取排名最高的一个地址；过滤 `28.0.0.1`（FlClash TUN）等非私网地址，并在本机选择 `192.168.1.15` 而非 Hyper-V 的 `172.28.96.1`。CLI `_lan_addresses()` 改为委托同一实现，保持 Web UI 与启动提示一致。`ServerModeController.snapshot()` 的 `lan_urls` 最多返回 1 个地址，`public_url` 逻辑不变。
+  2. `renderModeModal()` 重写为「当前模式」卡片（显示模式名与描述；仅当 `info.mode === "lan"` 时附「局域网内访问地址」及复制按钮）与「可切换的模式」卡片（显示另一模式名称、描述和「切换到此模式」按钮），底部固定提示「切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。」；移除单选输入、取消按钮、目标模式地址块与“切换到本机模式后……”警告句。切换中按钮禁用并显示「正在切换…」，切换失败仍在弹窗顶部显示原因，成功由既有轮询自动刷新；不支持切换时按钮禁用并显示「暂不支持切换」。
+  3. 删除前端无效的 `state.modeChoice` 相关逻辑。
+  4. 测试与文档：更新 `tests/unit/test_server_runtime.py`（地址过滤与优先级）、`tests/integration/test_web_ui_stage5.py`（新弹窗文案、旧地址标签与警告句移除、当前模式条件结构），同步 `docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md` 与 `CHANGELOG.md`。
+- 原因：按设计心理学让用户先看到“现在是什么”，再看“可以切到什么”，提供单一明确动作（识别优先于回忆、减少选择与阅读负担）；地址与切换结果强相关，只在局域网模式已生效时展示，避免把尚未监听或无效的虚拟网卡地址暴露给普通用户。
+- 影响：修改 `cubby_library/interfaces/server_runtime.py`、`cubby_library/interfaces/cli.py`、`cubby_library/static/index.html`、`tests/unit/test_server_runtime.py`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`CHANGELOG.md`；API 路径与字段不变，`lan_urls` 列表长度由多地址收敛为最多 1 个，不改数据库、依赖与 CSP，不自动 push。

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import os
 import socket
@@ -44,18 +45,44 @@ def host_for_mode(mode: str) -> str:
     raise CubbyError("INVALID_ARGUMENT", "运行模式无效", hint="mode 只能是 local 或 lan")
 
 
+_LAN_NETWORKS = (
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+)
+
+
+def _lan_rank(ip: str) -> int | None:
+    """只接受常见私网 IPv4，并按 192.168 / 10 / 172.16 顺序优先选择真实局域网地址。"""
+    try:
+        address = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return None
+    for rank, network in enumerate(_LAN_NETWORKS):
+        if address in network:
+            return rank
+    return None
+
+
 def lan_addresses() -> list[str]:
-    """列出本机可用于局域网访问的 IPv4 地址（失败时返回空列表）。"""
-    addresses: list[str] = []
+    """列出最可能用于局域网访问的单个 IPv4 地址（失败时返回空列表）。"""
     try:
         _hostname, _aliases, ips = socket.gethostbyname_ex(socket.gethostname())
     except OSError:
-        return addresses
+        return []
+    candidates: list[tuple[int, str]] = []
+    seen: set[str] = set()
     for ip in ips:
-        if ip.startswith("127.") or ip.startswith("169.254.") or ip in addresses:
+        if ip in seen:
             continue
-        addresses.append(ip)
-    return addresses
+        seen.add(ip)
+        rank = _lan_rank(ip)
+        if rank is not None:
+            candidates.append((rank, ip))
+    if not candidates:
+        return []
+    candidates.sort(key=lambda item: item[0])
+    return [candidates[0][1]]
 
 
 def public_url(public_host: str | None) -> str | None:

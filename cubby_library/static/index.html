@@ -104,12 +104,15 @@
   .mode-dot.lan { background: var(--info); }
   .mode-name { font-weight: 650; }
   .mode-caret { margin-left: auto; color: var(--ink-3); font-size: 10px; }
-  .mode-options { display: grid; gap: 8px; }
-  .mode-option { display: flex; gap: 9px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; cursor: pointer; background: #FCFBF8; }
-  .mode-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-  .mode-option input { margin-top: 3px; }
+  .mode-sections { display: flex; flex-direction: column; gap: 14px; }
+  .mode-section { display: flex; flex-direction: column; gap: 6px; }
+  .mode-section-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+  .mode-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: #FCFBF8; }
+  .mode-card.current { align-items: flex-start; border-color: var(--line-strong); background: var(--surface); }
+  .mode-card-info { display: flex; flex-direction: column; min-width: 180px; flex: 1; }
   .mode-option-title { font-weight: 650; display: block; }
   .mode-option-desc { color: var(--ink-2); font-size: 12px; line-height: 1.55; display: block; margin-top: 2px; }
+  .mode-card .btn { flex: none; }
   .url-list { display: flex; flex-direction: column; gap: 6px; }
   .url-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; background: var(--surface-2); border-radius: 8px; }
   .url-row code { background: transparent; padding: 0; font-size: 12px; }
@@ -1011,55 +1014,59 @@ function renderModeModal() {
   const info = state.modeInfo;
   if (!info) { return; }
   const pending = Boolean(info.pending_mode);
-  const target = pending ? info.pending_mode : (state.modeChoice || info.mode);
+  const currentMode = info.mode === "lan" ? "lan" : "local";
+  const defs = {
+    local: { title: "本机模式", desc: "只有这台电脑可以访问素材库，局域网里的其他设备无法连接。" },
+    lan: { title: "局域网模式", desc: "同一局域网里的同事可以通过访问地址使用素材库，打开后需要用访问令牌登录。" },
+  };
+  const switchMode = pending ? (info.pending_mode === "local" ? "local" : "lan") : (currentMode === "lan" ? "local" : "lan");
+  const currentDef = defs[currentMode];
+  const switchDef = defs[switchMode];
   const body = [];
   const errorBox = el("div", { class: "error-box", hidden: true });
   if (info.last_error) { errorBox.textContent = info.last_error; setHidden(errorBox, false); }
   body.push(errorBox);
-  const options = el("div", { class: "mode-options", role: "radiogroup", "aria-label": "运行模式" });
-  const defs = [
-    { value: "local", title: "本机模式", desc: "只有这台电脑可以访问素材库，局域网里的其他设备无法连接。" },
-    { value: "lan", title: "局域网模式", desc: "同一局域网里的同事可以通过下面的地址访问；打开后需要用访问令牌登录。" },
-  ];
-  for (const def of defs) {
-    const input = el("input", {
-      type: "radio", name: "run-mode", value: def.value, checked: target === def.value, disabled: pending,
-    });
-    input.addEventListener("change", () => { state.modeChoice = def.value; renderModeModal(); });
-    const label = el("label", { class: "mode-option" }, [
-      input,
-      el("span", null, [
-        el("span", { class: "mode-option-title", text: def.title }),
-        el("span", { class: "mode-option-desc", text: def.desc }),
+  const currentSection = el("div", { class: "mode-section" }, [
+    el("div", { class: "mode-section-label", text: "当前模式" }),
+    el("div", { class: "mode-card current" }, [
+      el("div", { class: "mode-card-info" }, [
+        el("span", { class: "mode-option-title", text: currentDef.title }),
+        el("span", { class: "mode-option-desc", text: currentDef.desc }),
       ]),
-    ]);
-    options.appendChild(label);
-  }
-  body.push(options);
-  if (target === "lan") {
-    body.push(el("div", { class: "field" }, [
-      el("label", { text: "同事访问地址" }),
+    ]),
+  ]);
+  if (currentMode === "lan") {
+    currentSection.appendChild(el("div", { class: "field" }, [
+      el("label", { text: "局域网内访问地址" }),
       modeUrlRows(info),
     ]));
-  } else {
-    body.push(el("p", { class: "small muted", text: "切换到本机模式后，局域网地址会立即无法访问。若正在通过局域网地址使用，请在运行 Cubby 的这台电脑上继续操作。" }));
   }
-  if (pending) {
-    body.push(el("p", { class: "small muted", text: "正在切换运行模式，服务会短暂断开几秒并自动重连…" }));
-  } else {
-    body.push(el("p", { class: "small muted", text: "切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。" }));
+  const switchDesc = info.switchable === false ? (switchDef.desc + " 当前运行方式暂不支持在界面中切换。") : switchDef.desc;
+  const switchBtn = el("button", {
+    type: "button",
+    class: "btn btn-primary",
+    text: pending ? "正在切换…" : (info.switchable === false ? "暂不支持切换" : "切换到此模式"),
+    disabled: pending || info.switchable === false,
+  });
+  if (!pending && info.switchable !== false) {
+    const remoteLocal = switchMode === "local" && !isLocalOrigin();
+    switchBtn.addEventListener("click", () => submitModeSwitch(switchMode, remoteLocal));
   }
-  const cancelBtn = el("button", { type: "button", class: "btn", text: "取消", disabled: pending });
-  cancelBtn.addEventListener("click", closeModal);
-  const remoteLocal = target === "local" && !isLocalOrigin();
-  const confirmLabel = pending ? "正在切换…" : (target === info.mode ? "关闭" : "切换到此模式");
-  const confirmBtn = el("button", { type: "button", class: "btn btn-primary", text: confirmLabel, disabled: pending });
-  if (!pending && target === info.mode) {
-    confirmBtn.addEventListener("click", closeModal);
-  } else if (!pending) {
-    confirmBtn.addEventListener("click", () => submitModeSwitch(target, remoteLocal));
-  }
-  openModal({ title: "运行模式", body: body, footer: [cancelBtn, confirmBtn], closable: !pending, size: "mode", kind: "mode" });
+  const switchSection = el("div", { class: "mode-section" }, [
+    el("div", { class: "mode-section-label", text: "可切换的模式" }),
+    el("div", { class: "mode-card" }, [
+      el("div", { class: "mode-card-info" }, [
+        el("span", { class: "mode-option-title", text: switchDef.title }),
+        el("span", { class: "mode-option-desc", text: switchDesc }),
+      ]),
+      switchBtn,
+    ]),
+  ]);
+  body.push(el("div", { class: "mode-sections" }, [currentSection, switchSection]));
+  body.push(el("p", { class: "small muted", text: "切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。" }));
+  const closeBtn = el("button", { type: "button", class: "btn", text: "关闭", disabled: pending });
+  closeBtn.addEventListener("click", closeModal);
+  openModal({ title: "运行模式", body: body, footer: [closeBtn], closable: !pending, size: "mode", kind: "mode" });
 }
 async function submitModeSwitch(mode, remoteLocal) {
   const errorBox = byId("modal-body").querySelector(".error-box");
@@ -1110,9 +1117,7 @@ async function pollModeSwitch(target, startedAt) {
 }
 async function handleModeSwitchClick() {
   if (!isHostUser()) { return; }
-  state.modeChoice = null;
   try { state.modeInfo = await api("GET", "/api/server/mode"); } catch (err) { showToast(errorText(err), true); return; }
-  if (state.modeInfo.pending_mode) { state.modeChoice = state.modeInfo.pending_mode; }
   renderModeModal();
 }
 function showShell() {

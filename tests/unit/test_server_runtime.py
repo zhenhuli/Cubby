@@ -66,9 +66,28 @@ def test_mode_and_host_mapping_and_urls(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(
         "cubby_library.interfaces.server_runtime.socket.gethostbyname_ex",
-        lambda _name: ("host", [], ["127.0.0.1", "169.254.1.1", "192.168.1.9", "192.168.1.9", "10.0.0.2"]),
+        lambda _name: (
+            "host",
+            [],
+            ["127.0.0.1", "169.254.1.1", "28.0.0.1", "172.28.96.1", "10.0.0.2", "192.168.1.15", "192.168.1.15"],
+        ),
     )
-    assert lan_addresses() == ["192.168.1.9", "10.0.0.2"]
+    assert lan_addresses() == ["192.168.1.15"]
+    monkeypatch.setattr(
+        "cubby_library.interfaces.server_runtime.socket.gethostbyname_ex",
+        lambda _name: ("host", [], ["172.28.96.1", "10.0.0.2"]),
+    )
+    assert lan_addresses() == ["10.0.0.2"]
+    monkeypatch.setattr(
+        "cubby_library.interfaces.server_runtime.socket.gethostbyname_ex",
+        lambda _name: ("host", [], ["172.28.96.1"]),
+    )
+    assert lan_addresses() == ["172.28.96.1"]
+    monkeypatch.setattr(
+        "cubby_library.interfaces.server_runtime.socket.gethostbyname_ex",
+        lambda _name: ("host", [], ["28.0.0.1", "169.254.1.1", "not-an-ip"]),
+    )
+    assert lan_addresses() == []
 
     def _fail(_name: str) -> Any:
         raise OSError("no resolver")

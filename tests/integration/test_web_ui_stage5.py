@@ -69,6 +69,11 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "分组与标签",
             "别名映射",
             "禁用词",
+            "当前模式",
+            "可切换的模式",
+            "切换到此模式",
+            "局域网内访问地址",
+            "切换过程中页面会短暂重连；桌面窗口和已保存的令牌不受影响。",
         ]
         for text in required_texts:
             assert text in html, text
@@ -94,6 +99,9 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         for removed in (
             'id="search-submit"',
             'id="filter-reset"',
+            "同事访问地址",
+            "切换到本机模式后，局域网地址会立即无法访问",
+            'name: "run-mode"',
             'id="filter-tags"',
             'id="filter-exclude-tags"',
             'id="toggle-more-filters"',
@@ -130,6 +138,8 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         assert "state.filters.sort = sort;" in html
         assert 'setHidden(byId("who"), Boolean(session.is_host))' in html
         assert 'byId("identity").textContent = session.is_host ? ""' in html
+        assert 'if (currentMode === "lan")' in html
+        assert 'text: "当前模式"' in html and 'text: "可切换的模式"' in html
         assert "/mcp-config" in html and "mcpServers" in html
         assert "令牌明文默认隐藏" in html and "仅在本机页可见" not in html
         # 详情/列表异步请求带序号防旧响应覆盖；字段错误定位不拼接 CSS 选择器

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import socket
 import sys
 import threading
 import time
@@ -24,7 +23,7 @@ from cubby_library.interfaces.cli_remote import run_download, run_upload
 from cubby_library.interfaces.context import build_context
 from cubby_library.interfaces.file_channel import create_file_app
 from cubby_library.interfaces.rest.app import create_app
-from cubby_library.interfaces.server_runtime import ServerModeController, ServerRuntime
+from cubby_library.interfaces.server_runtime import ServerModeController, ServerRuntime, lan_addresses
 from cubby_library.runtime import ensure_home, resolve_home
 
 _HOME_HELP = "数据目录（默认使用 cubby home set 保存的目录；未设置则报错）"
@@ -226,17 +225,8 @@ def host_login_url(url: str, host_secret: str) -> str:
 
 
 def _lan_addresses() -> list[str]:
-    """列出本机可用于局域网访问的 IPv4 地址（失败时返回空列表）。"""
-    addresses: list[str] = []
-    try:
-        _hostname, _aliases, ips = socket.gethostbyname_ex(socket.gethostname())
-    except OSError:
-        return addresses
-    for ip in ips:
-        if ip.startswith("127.") or ip.startswith("169.254.") or ip in addresses:
-            continue
-        addresses.append(ip)
-    return addresses
+    """列出用于局域网访问的主 IPv4 地址（与 Web UI 模式弹窗共用同一实现）。"""
+    return lan_addresses()
 
 
 def _schedule_browser(url: str, delay: float = 0.8) -> threading.Timer:
