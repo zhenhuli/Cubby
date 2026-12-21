@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -333,3 +333,36 @@ def run_desktop(args: argparse.Namespace) -> int:
         return _run_session(context, effective, browser)
     finally:
         context.close()
+
+
+def _gui_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="cubbyw", add_help=False)
+    parser.add_argument("--home", default=None)
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--file-port", dest="file_port", type=int, default=None)
+    return parser
+
+
+def gui_main(argv: Sequence[str] | None = None) -> int:
+    """无控制台桌面入口（Windows `cubbyw.exe` 由 GUI 子系统启动，不弹黑窗）。"""
+    _ensure_standard_streams()
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "desktop":
+        raw = raw[1:]
+    if any(item in ("-h", "--help") for item in raw):
+        help_text = (
+            "cubbyw 用于无控制台启动桌面应用。\n"
+            "用法：cubbyw [--home 目录] [--host 地址] [--port 端口] [--file-port 端口]\n"
+            "其他命令请使用 cubby。"
+        )
+        show_message(APP_TITLE, help_text)
+        return 0
+    try:
+        args = _gui_parser().parse_args(raw)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+        if code != 0:
+            show_message(APP_TITLE, "启动参数无效。支持：--home、--host、--port、--file-port。", error=True)
+        return code
+    return run_desktop(args)

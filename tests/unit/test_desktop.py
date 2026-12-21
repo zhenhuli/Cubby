@@ -8,6 +8,7 @@ import io
 import os
 import subprocess
 import sys
+import tomllib
 import types
 from pathlib import Path
 from typing import Any
@@ -465,6 +466,36 @@ def test_run_desktop_keyboard_interrupt_terminates_browser(monkeypatch: pytest.M
     assert desktop.run_desktop(state["args"]) == 130
     assert state["proc"].terminated is True
     assert log[-4:] == ["terminate", "stop:main", "stop:file", "context.close"]
+
+
+def test_pyproject_declares_windowless_gui_entry() -> None:
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert data["project"]["scripts"]["cubby"] == "cubby_library.interfaces.cli:main"
+    assert data["project"]["gui-scripts"]["cubbyw"] == "cubby_library.interfaces.desktop:gui_main"
+
+
+def test_gui_main_runs_desktop_with_or_without_subcommand(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[argparse.Namespace] = []
+    monkeypatch.setattr(desktop, "run_desktop", lambda args: captured.append(args) or 0)
+    assert desktop.gui_main([]) == 0
+    assert (
+        desktop.gui_main(["desktop", "--home", "/tmp/h", "--host", "0.0.0.0", "--port", "9000", "--file-port", "9001"])
+        == 0
+    )
+    assert captured[0].home is None and captured[0].host is None and captured[0].port is None
+    assert captured[1] == argparse.Namespace(home="/tmp/h", host="0.0.0.0", port=9000, file_port=9001)
+
+
+def test_gui_main_help_and_invalid_args_show_messages(monkeypatch: pytest.MonkeyPatch) -> None:
+    messages: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(
+        desktop, "show_message", lambda title, message, error=False: messages.append((title, message, error))
+    )
+    monkeypatch.setattr(desktop, "run_desktop", lambda _args: 0)
+    assert desktop.gui_main(["--help"]) == 0
+    assert messages[0][0] == "Cubby" and "cubbyw" in messages[0][1] and messages[0][2] is False
+    assert desktop.gui_main(["--port", "bad"]) == 2
+    assert messages[1][0] == "Cubby" and "参数无效" in messages[1][1] and messages[1][2] is True
 
 
 def test_ensure_standard_streams_fills_missing_pythonw_streams(monkeypatch: pytest.MonkeyPatch) -> None:

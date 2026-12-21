@@ -725,3 +725,14 @@
   4. 测试与文档：更新 `tests/unit/test_server_runtime.py`（地址过滤与优先级）、`tests/integration/test_web_ui_stage5.py`（新弹窗文案、旧地址标签与警告句移除、当前模式条件结构），同步 `docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md` 与 `CHANGELOG.md`。
 - 原因：按设计心理学让用户先看到“现在是什么”，再看“可以切到什么”，提供单一明确动作（识别优先于回忆、减少选择与阅读负担）；地址与切换结果强相关，只在局域网模式已生效时展示，避免把尚未监听或无效的虚拟网卡地址暴露给普通用户。
 - 影响：修改 `cubby_library/interfaces/server_runtime.py`、`cubby_library/interfaces/cli.py`、`cubby_library/static/index.html`、`tests/unit/test_server_runtime.py`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`CHANGELOG.md`；API 路径与字段不变，`lan_urls` 列表长度由多地址收敛为最多 1 个，不改数据库、依赖与 CSP，不自动 push。
+
+## D-081 Windows 无黑窗桌面入口与启动规则
+- 日期：2026-12-21
+- 背景：用户反馈启动时出现持久的 `cubby.exe` 黑色控制台窗口，要求所有操作命令尽量不显示黑窗，并把“该写到代码里的写代码里、该写到规则的写到规则”。根因是 `cubby` 是 console-script 入口，桌面快捷方式/自动化以 `Start-Process` 或非终端方式启动时会分配并保留控制台；仅靠人工改用 `pythonw` 启动不可持续。
+- 决策：
+  1. 在 `pyproject.toml` 增加 `[project.gui-scripts] cubbyw = "cubby_library.interfaces.desktop:gui_main"`，由 setuptools/pipx 在 Windows 生成 GUI 子系统 `cubbyw.exe`（无控制台窗口，宿主为 `pythonw`）；`cubby desktop` 保留给终端调试与兼容。
+  2. `desktop.gui_main(argv=None)` 解析 `--home/--host/--port/--file-port`，同时兼容前置子命令 `desktop`（`cubbyw` 与 `cubbyw desktop` 等价），补齐 `pythonw` 下的空标准流，复用既有 `run_desktop` 会话与 Tk 错误提示；`--help` 与参数错误通过 `show_message` 消息框提示，避免无控制台时静默退出。
+  3. 项目治理规则写入 `docs/design/01-AI开发治理.md` 硬约束 #5：Windows 桌面/后台常驻启动必须使用无控制台入口（`cubbyw` / `pythonw -m cubby_library desktop`）或隐藏窗口方式（`Start-Process -WindowStyle Hidden` / `CREATE_NO_WINDOW`），AI 自动化不得以 `cubby.exe desktop` 等方式弹出黑色控制台窗；前台交互 CLI（`cubby serve`、`cubby doctor` 等）除外。安装文档、README、`docs/design/04` 与 `docs/design/08` 同步入口说明。
+  4. 测试补充：`tests/unit/test_desktop.py` 校验 `pyproject.toml` 的 `cubby` / `cubbyw` 入口、`gui_main` 无参/带 `desktop` 参数解析，以及 `--help`/非法参数消息框提示。
+- 原因：`cubby` 承担 `serve`/`upload`/`download`/`doctor` 等需要 stdout/stderr 的终端命令，不能改为 GUI 子系统；参考 `python.exe` / `pythonw.exe` 惯例新增独立 GUI 入口可零闪窗启动桌面应用，不新增依赖、不改变桌面生命周期与安全边界。
+- 影响：修改 `pyproject.toml`、`cubby_library/interfaces/desktop.py`、`tests/unit/test_desktop.py`、`docs/design/01-AI开发治理.md`、`docs/design/04-接口与WebUI.md`、`docs/design/08-重构计划与文档规范.md`、`docs/install.md`、`README.md`、`CHANGELOG.md`；重新安装（pipx `--force`）后新增 `cubbyw` 命令；API、数据、依赖与 CSP 不变，不自动 push。

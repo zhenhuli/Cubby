@@ -67,6 +67,7 @@ macOS 示例：`cubby home set ~/CubbyData`。
 ### 2.4 启动与停止
 
 - **桌面应用模式**：`cubby desktop`。启动后出现独立的 Cubby 应用窗口（本机 Edge/Chrome 应用窗口模式），关闭窗口即停止服务和文件通道，最小化到任务栏时服务继续运行；已有一个 Cubby 在本机同端口运行时只提示不重复启动。
+  - **Windows 无黑窗启动**：优先使用 GUI 入口 `cubbyw`（等价于 `cubbyw desktop` / `cubby desktop`，不带控制台窗口，直接启动桌面应用）；也可用 `pythonw -m cubby_library desktop`，或在自动化脚本中用 `Start-Process -WindowStyle Hidden` / `CREATE_NO_WINDOW` 启动。`cubby desktop` 保留给终端内调试；不要在桌面快捷方式、计划任务或 AI 自动化中直接以 `cubby.exe desktop` 弹出黑色控制台窗。
   - 窗口固定访问 `http://127.0.0.1:8765/#host-token=<主人令牌>`，启动时用 URL fragment 中的主人令牌换取会话 Cookie 自动登录主人身份并清除地址栏 hash（fragment 不进入请求日志与 Referer）。
   - 手动在普通浏览器打开 `http://127.0.0.1:8765/` 未登录会显示登录页，粘贴令牌页「本机主人」卡片中的令牌即可登录。
   - 是否对局域网开放由配置 `server.host`（或 `--host`）决定，设为 `0.0.0.0` 后局域网同事通过 `http://<主机IP>:8765/`（令牌登录）与 `/mcp`（Bearer 令牌）访问。
@@ -119,6 +120,7 @@ macOS 示例：`cubby home set ~/CubbyData`。
 | 依赖安装慢 | 给 pipx 加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"` |
 | 端口被占用 / 同端口已有一个 Cubby | 用 `--port`、`--file-port` 或配置 `server.port` / `server.file_port` 换端口；`cubby desktop` 检测到同端口已运行只提示不重复启动 |
 | `cubby desktop` 无法启动窗口 | 确认本机有可用的 Edge 或 Chrome；或改用 `cubby serve --no-browser` 后手动在浏览器打开 |
+| Windows 启动桌面应用出现黑色控制台窗 | 改用 `cubbyw`（无控制台 GUI 入口）或 `pythonw -m cubby_library desktop`；AI/脚本自动化使用隐藏窗口方式，不要直接启动 `cubby.exe desktop` |
 | 局域网同事打不开页面 | 确认以 `--host 0.0.0.0` 启动或 `server.host` 已设为 `0.0.0.0`，并检查系统防火墙是否放行 8765 / 8766 |
 
 ## 5. 评测与性能基准脚本

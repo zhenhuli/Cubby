@@ -6,6 +6,7 @@
 
 ### Added
 
+- **Windows 无黑窗桌面入口（D-081）**：新增 GUI 子系统脚本入口 `cubbyw`（`[project.gui-scripts]` → `cubby_library.interfaces.desktop:gui_main`，由 `pythonw` 宿主执行，等价于 `cubby desktop`，不显示 `cubby.exe` 黑色控制台窗）；参数 `--home/--host/--port/--file-port` 与 `cubby desktop` 一致，参数错误与 `--help` 用系统消息框提示。
 - 运行模式与在线切换：新增仅本机内置令牌可用的 `GET/POST /api/server/mode` 与 `/api/config.mode`；Web UI 侧栏底部显示「本机模式 / 局域网模式」，本机身份可打开弹窗查看地址并在线切换，主服务与文件通道同步重新监听并持久化 `config/cubby.json`，切换中防并发、失败自动回滚并返回中文原因（D-075）。
 - MCP 新增 `update_vocabulary` 词表维护工具与 `vocabulary` 指南（MCP 工具共 13 个）。
 - 内置「本机」主人令牌与令牌页「本机主人」卡片：可复制本机 MCP 配置、重置；令牌明文默认隐藏，仅在创建/重置时一次性展示（D-074）。

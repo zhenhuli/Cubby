@@ -42,6 +42,9 @@ dev = [
 [project.scripts]
 cubby = "cubby_library.interfaces.cli:main"
 
+[project.gui-scripts]
+cubbyw = "cubby_library.interfaces.desktop:gui_main"
+
 [project.urls]
 Homepage = "https://github.com/zhenhuli/Cubby"
 Repository = "https://github.com/zhenhuli/Cubby"
