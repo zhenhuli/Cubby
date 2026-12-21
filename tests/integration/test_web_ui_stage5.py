@@ -75,6 +75,7 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         # 新交互骨架：轻量筛选 + 标签弹窗、模式切换入口、一次性令牌明文弹窗、词表多标签页
         for element_id in (
             "mode-switch",
+            "who",
             "search-form",
             "search-mode",
             "media-type-tabs",
@@ -91,6 +92,8 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
         ):
             assert f'id="{element_id}"' in html, element_id
         for removed in (
+            'id="search-submit"',
+            'id="filter-reset"',
             'id="filter-tags"',
             'id="filter-exclude-tags"',
             'id="toggle-more-filters"',
@@ -106,6 +109,27 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "token-name-input",
         ):
             assert removed not in html, removed
+        # 素材库信息层级：硬筛选在上、语义搜索在下；搜索/重置按钮移除，清空入口保留排序并更新空状态文案
+        page_start = html.index('id="page-library"')
+        page_end = html.index('id="page-detail"')
+        library_html = html[page_start:page_end]
+        order_ids = (
+            "media-type-tabs",
+            "category-tabs",
+            "status-filter",
+            "filter-sort",
+            "tag-suggest",
+            "search-form",
+            "filter-q",
+            "search-mode",
+            "active-filters",
+        )
+        positions = [library_html.index(f'id="{element_id}"') for element_id in order_ids]
+        assert positions == sorted(positions)
+        assert "点击「清除全部」" in html and "点击「重置」" not in html
+        assert "state.filters.sort = sort;" in html
+        assert 'setHidden(byId("who"), Boolean(session.is_host))' in html
+        assert 'byId("identity").textContent = session.is_host ? ""' in html
         assert "/mcp-config" in html and "mcpServers" in html
         assert "令牌明文默认隐藏" in html and "仅在本机页可见" not in html
         # 详情/列表异步请求带序号防旧响应覆盖；字段错误定位不拼接 CSS 选择器

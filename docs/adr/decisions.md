@@ -702,3 +702,15 @@
   5. 测试与评测：新增/更新 `tests/unit/test_retrieval_stage4.py`（精确字段覆盖折算、语义块与视觉校准、视觉单项可用计分）、`tests/unit/test_retrieval_gate.py`（弱局部词法命中拒绝、覆盖率边界）、`tests/unit/test_search_ranking.py`（BM25 覆盖率平方）与 `tests/integration/test_search_stage4.py`（跨模态音频优先、局部标签不能绕过门槛）。`scripts/eval_retrieval.py` 扩展为 26 条素材（22 图 + 4 音频）/ 20 条正向查询 + 3 条负例并输出 `zero_hit_accuracy`，同时修正 Windows 下模型目录符号链接失败后的拷贝清理。真实模型评测结果：Recall@10=1.0000、MRR=1.0000、负例零命中率=1.0000（text 26 / image 22 向量就绪，0 失败）。正式库副本冒烟：16 条正向查询 Top1 均为相关素材（含 `清晨阳光治愈的钢琴纯音乐`、`敲击笔记本电脑键盘的打字声`、`城市夜景科技感电子配乐`、`适合城市旅游 vlog 的视频素材` 等），6 条无关查询（含 `城市马拉松比赛`、`城市地铁站早高峰`、`火锅店排队`）全部零命中。
 - 原因：模态缺失不应让音频在语义主排序中系统性吃亏，但简单把视觉分与文本分相加会让视觉噪声压过更强文本证据；按模型校准后在统一语义块内取最强证据更公平且可解释。词法信号必须按查询覆盖率折算并在准入层同口径收紧，否则长问句中的短标签/短关键词会制造假阳性。语义与词法仍只影响排序和准入，不改变显式硬过滤边界。
 - 影响：修改 `cubby_library/retrieval/{constants,features,gate}.py`、`cubby_library/services/search_ranking.py`、`cubby_library/interfaces/mcp/tool_definitions.py`、`scripts/eval_retrieval.py`、上述测试、`docs/design/05-检索与向量.md`、`contracts/guides/search.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 字段、依赖、前端页面与显式过滤契约，不自动 push。
+
+## D-079 素材库筛选层级调整与侧栏身份精简
+- 日期：2026-12-21
+- 背景：用户提出素材库的媒体类型、分类、标签属于硬筛选，应位于语义搜索之上；输入即搜已生效后「搜索」按钮冗余，已选条件 chips 已有「清除全部」后「重置」按钮冗余。同时反馈本机身份左下角只应显示运行模式切换，不再显示「本机」提示；局域网其他用户仍显示名称与权限。
+- 决策：
+  1. 素材库页信息顺序调整为「硬筛选区（媒体类型 / 内容分类 / 状态 / 排序）→ 常用标签 → 搜索框 → 语义搜索状态提示 → 已选条件 chips → 结果」，让用户先限定范围再描述内容。
+  2. 移除 `#search-submit` 与 `#filter-reset`：搜索框继续保留输入 320ms 防抖自动搜索、回车提交（`#search-form` submit）与 `type=search` 原生清空，已选条件中的「搜索：xxx」chip 也可单项移除。
+  3. `resetFilters()` 作为「清除全部」的唯一实现：清空 `q/media_type/category/tags/status` 等筛选条件并重置分页，但保留用户当前排序 `sort`；空状态提示文案由「点击「重置」」改为「点击「清除全部」」。
+  4. 侧栏底部 `#who` 仅对非本机身份显示（`只读 · 令牌名` / `读写 · 令牌名`）；本机身份隐藏身份提示与退出登录，只保留运行模式切换入口；局域网其他用户的身份、退出登录与只读运行模式展示保持不变。
+  5. 测试与文档：`tests/integration/test_web_ui_stage5.py` 增加页面结构顺序、已移除按钮、清空保留排序与侧栏身份显隐断言；同步 `docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md` 与 `CHANGELOG.md`。
+- 原因：按设计心理学让控件层级映射“先硬过滤、后语义搜索”的决策顺序，减少重复按钮与清空入口（一致性、满意即止）；本机身份下「本机」提示无信息量且与模式切换并列干扰焦点，局域网协作者则需要身份与权限来确认当前视角。
+- 影响：修改 `cubby_library/static/index.html`、`tests/integration/test_web_ui_stage5.py`、`docs/design/04-接口与WebUI.md`、`docs/design/07-工程质量与验收.md`、`CHANGELOG.md`；不改后端接口、筛选参数、数据库结构、依赖与 CSP 红线，不自动 push。

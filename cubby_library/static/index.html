@@ -572,7 +572,7 @@
     </nav>
     <div class="side-foot">
       <button id="mode-switch" type="button" class="mode-switch" aria-haspopup="dialog" title="查看运行模式"></button>
-      <div class="who">
+      <div id="who" class="who">
         <span class="who-dot" aria-hidden="true"></span>
         <div id="identity" class="who-name"></div>
       </div>
@@ -596,15 +596,6 @@
           </div>
         </div>
       </div>
-      <form id="search-form" class="search-bar">
-        <div class="search-input-wrap">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          <input id="filter-q" type="search" maxlength="1000" placeholder="描述你想要的画面、用途或关键词" aria-label="搜索素材">
-        </div>
-        <button type="submit" id="search-submit" class="btn btn-primary">搜索</button>
-        <button type="button" id="filter-reset" class="btn btn-ghost">重置</button>
-      </form>
-      <div id="search-mode" class="search-mode" hidden></div>
       <div class="library-controls">
         <div class="segmented" id="media-type-tabs" role="group" aria-label="媒体类型">
           <button type="button" class="seg-btn active" data-media="">全部</button>
@@ -630,6 +621,13 @@
         </div>
       </div>
       <div id="tag-suggest" class="tag-suggest" hidden></div>
+      <form id="search-form" class="search-bar">
+        <div class="search-input-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="filter-q" type="search" maxlength="1000" placeholder="描述你想要的画面、用途或关键词" aria-label="搜索素材">
+        </div>
+      </form>
+      <div id="search-mode" class="search-mode" hidden></div>
       <div id="active-filters" class="active-filters" hidden></div>
       <div id="library-meta" class="meta"></div>
       <div id="library-notes" class="notes" hidden></div>
@@ -1121,7 +1119,8 @@ function showShell() {
   setHidden(byId("login-view"), true);
   setHidden(byId("shell"), false);
   const session = state.session;
-  byId("identity").textContent = session.is_host ? "本机" : ((session.permission === "read" ? "只读" : "读写") + " · " + session.name);
+  setHidden(byId("who"), Boolean(session.is_host));
+  byId("identity").textContent = session.is_host ? "" : ((session.permission === "read" ? "只读" : "读写") + " · " + session.name);
   setHidden(byId("logout-btn"), Boolean(session.is_host));
   renderModeSwitch();
   if (session.is_host) { loadModeInfo(); }
@@ -1312,7 +1311,9 @@ function applyLibraryFilters() {
   loadLibrary();
 }
 function resetFilters() {
+  const sort = state.filters.sort;
   state.filters = defaultFilters();
+  state.filters.sort = sort;
   syncLibraryControls();
   loadLibrary();
 }
@@ -1562,7 +1563,7 @@ function renderLibrary() {
   hintBox.textContent = "";
   resultBox.className = state.view === "list" ? "list" : "grid";
   if (!data.items || data.items.length === 0) {
-    const desc = hasActiveFilters() ? "试试减少筛选条件、换个说法搜索，或点击「重置」。" : "这里还没有素材，可以通过命令行或 AI 助手添加。";
+    const desc = hasActiveFilters() ? "试试减少筛选条件、换个说法搜索，或点击「清除全部」。" : "这里还没有素材，可以通过命令行或 AI 助手添加。";
     resultBox.appendChild(emptyBox("没有找到匹配的素材", desc));
   }
   for (const asset of (data.items || [])) {
@@ -3227,7 +3228,6 @@ function bindEvents() {
       }
     }
   });
-  byId("filter-reset").addEventListener("click", resetFilters);
   for (const button of document.querySelectorAll("#media-type-tabs .seg-btn")) {
     button.addEventListener("click", () => setMediaType(button.dataset.media || ""));
   }
