@@ -51,14 +51,41 @@ def _mode_float(value: Any, default: float) -> float:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
 
 
+def _report_model_name(report: dict[str, Any], slot: str, floors: Any) -> str:
+    models = report.get("models") or {}
+    slot_info = models.get(slot) if isinstance(models, dict) else None
+    if isinstance(slot_info, dict) and isinstance(slot_info.get("name"), str) and slot_info["name"]:
+        return str(slot_info["name"])
+    if isinstance(floors, dict) and len(floors) == 1:
+        return str(next(iter(floors)))
+    return ""
+
+
 def _current_settings(report: dict[str, Any]) -> dict[str, Any]:
     snapshot = report.get("config_snapshot") or {}
+    text_floors = snapshot.get("text_relevance_floors")
+    visual_floors = snapshot.get("visual_relevance_floors")
     gains = snapshot.get("visual_semantic_gains") or {}
-    current_gain = next(iter(gains.values())) if isinstance(gains, dict) and gains else 1.0
+    text_model = _report_model_name(report, "text", text_floors)
+    image_model = _report_model_name(report, "image", visual_floors)
     weights = snapshot.get("rerank_weights") or dict(RERANK_WEIGHTS)
+    text_floor = (
+        text_floors.get(text_model)
+        if isinstance(text_floors, dict) and text_model in text_floors
+        else snapshot.get("default_text_relevance_floor")
+    )
+    visual_floor = (
+        visual_floors.get(image_model)
+        if isinstance(visual_floors, dict) and image_model in visual_floors
+        else snapshot.get("default_visual_relevance_floor")
+    )
+    if isinstance(gains, dict) and image_model in gains:
+        current_gain = gains[image_model]
+    else:
+        current_gain = next(iter(gains.values())) if isinstance(gains, dict) and gains else 1.0
     return {
-        "text_floor": _mode_float(snapshot.get("default_text_relevance_floor"), DEFAULT_TEXT_RELEVANCE_FLOOR),
-        "visual_floor": _mode_float(snapshot.get("default_visual_relevance_floor"), DEFAULT_VISUAL_RELEVANCE_FLOOR),
+        "text_floor": _mode_float(text_floor, DEFAULT_TEXT_RELEVANCE_FLOOR),
+        "visual_floor": _mode_float(visual_floor, DEFAULT_VISUAL_RELEVANCE_FLOOR),
         "lexical_floor": _mode_float(snapshot.get("lexical_coverage_floor"), LEXICAL_COVERAGE_FLOOR),
         "visual_gain": float(current_gain),
         "weights": {str(key): float(value) for key, value in weights.items()},

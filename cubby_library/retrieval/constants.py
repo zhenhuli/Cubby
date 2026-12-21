@@ -28,10 +28,11 @@ DEFAULT_VISUAL_SEMANTIC_GAIN = 1.0
 
 # 相关度准入门槛：按向量模型分别校准，未列出的模型使用保守默认值（切换模型后应跑评测集复核）。
 # 2026-12-21（D-085）经合成集 30 条 + 真实库 draft 集复核：文本门槛 0.422 → 0.48，压掉同海域/同乐器类近域误召回。
-TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.48}
-VISUAL_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.43}
-DEFAULT_TEXT_RELEVANCE_FLOOR = 0.48
-DEFAULT_VISUAL_RELEVANCE_FLOOR = 0.43
+# 2026-12-21（D-086）加入真实库近域负例（鸟叫/蝉鸣/爵士乐/雨伞雨声）复核：文本 0.48 → 0.51、视觉 0.43 → 0.44。
+TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.51}
+VISUAL_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.44}
+DEFAULT_TEXT_RELEVANCE_FLOOR = 0.51
+DEFAULT_VISUAL_RELEVANCE_FLOOR = 0.44
 
 # 词法豁免（标签/全文/精确字段）需达到的查询覆盖率，避免长查询里单个短词或标签绕过语义门槛。
 LEXICAL_COVERAGE_FLOOR = 0.5

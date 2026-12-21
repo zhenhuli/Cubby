@@ -4,8 +4,7 @@
   "dataset_sha256": "96003fe169c6f215399fe85470d2e70c47b570afccfb42795b36fb0380e66ea4",
   "top10": {
     "q_cat_window": [
-      "cat_window",
-      "cat_sofa"
+      "cat_window"
     ],
     "q_sea_sunset": [
       "video_sea_sunrise",
@@ -20,8 +19,7 @@
       "robot"
     ],
     "q_leaf": [
-      "green_leaf",
-      "forest"
+      "green_leaf"
     ],
     "q_guitar": [
       "guitar",
@@ -37,13 +35,13 @@
       "sea_sunset",
       "sea_night",
       "video_sea_sunrise",
-      "glass_bottle",
       "sea_day",
-      "coffee",
       "thunder",
       "yellow_umbrella",
       "rain_street",
-      "city_night"
+      "city_night",
+      "cat_window",
+      "voice_coast"
     ],
     "q_rain_city": [
       "rain_street",
@@ -65,12 +63,7 @@
     "q_tech_bg": [
       "tech_ai",
       "red_silk",
-      "coffee",
-      "glass_bottle",
-      "bgm_city",
-      "video_sea_sunrise",
-      "bgm_soft",
-      "voice_coast"
+      "bgm_city"
     ],
     "q_thunder": [
       "thunder",
@@ -86,28 +79,21 @@
       "video_sea_sunrise",
       "sea_night",
       "forest",
-      "video_oldtown_alley",
-      "bgm_soft"
+      "bgm_city"
     ],
     "q_forest_stream": [
       "video_forest_stream",
       "forest",
       "sea_sunset",
-      "video_oldtown_alley",
       "sfx_wind",
-      "video_sea_sunrise",
-      "sea_day",
-      "bgm_sunny",
-      "voice_coast"
+      "bgm_sunny"
     ],
     "q_sea_sunrise": [
       "video_sea_sunrise",
       "glass_bottle",
       "sea_day",
       "sea_sunset",
-      "sea_night",
-      "voice_coast",
-      "mountain"
+      "sea_night"
     ],
     "q_bgm_city": [
       "bgm_city",
@@ -116,32 +102,28 @@
       "rain_street",
       "thunder",
       "yellow_umbrella",
-      "sea_night",
-      "bgm_soft"
+      "sea_night"
     ],
     "q_voice_coast": [
-      "voice_coast",
-      "sea_night",
-      "video_forest_stream"
+      "voice_coast"
     ],
     "q_keyboard": [
       "sfx_keyboard"
     ],
     "q_wind_chime": [
-      "sfx_wind",
-      "forest"
+      "sfx_wind"
     ],
     "q_bgm_vlog": [
       "bgm_soft",
       "bgm_sunny",
       "sea_day",
       "red_silk",
-      "rain_street",
       "tech_ai",
       "video_sea_sunrise",
       "video_forest_stream",
       "yellow_umbrella",
-      "thunder"
+      "thunder",
+      "sea_sunset"
     ],
     "q_oldtown": [
       "video_oldtown_alley",

@@ -204,7 +204,23 @@ def _report_fixture() -> dict[str, Any]:
 
 def test_calibration_helpers_and_export_failures(tmp_path: Path) -> None:
     current = calibrate_retrieval._current_settings({})
-    assert current["text_floor"] == 0.48 and current["visual_floor"] == 0.43
+    assert current["text_floor"] == 0.51 and current["visual_floor"] == 0.44
+    model_report = {
+        "models": {"text": {"name": "my-text"}, "image": {"name": "my-image"}},
+        "config_snapshot": {
+            "text_relevance_floors": {"my-text": 0.77},
+            "visual_relevance_floors": {"my-image": 0.66},
+            "visual_semantic_gains": {"my-image": 2.0},
+            "default_text_relevance_floor": 0.1,
+            "default_visual_relevance_floor": 0.2,
+        },
+    }
+    resolved = calibrate_retrieval._current_settings(model_report)
+    assert resolved["text_floor"] == 0.77 and resolved["visual_floor"] == 0.66 and resolved["visual_gain"] == 2.0
+    inferred = calibrate_retrieval._current_settings(
+        {"config_snapshot": {"text_relevance_floors": {"only-model": 0.73}, "visual_semantic_gains": {}}}
+    )
+    assert inferred["text_floor"] == 0.73 and inferred["visual_gain"] == 1.0
     assert calibrate_retrieval._parse_floats("0.5, 0.4,0.5,", [0.1]) == [0.4, 0.5]
     assert calibrate_retrieval._parse_floats("", [0.2]) == [0.2]
 

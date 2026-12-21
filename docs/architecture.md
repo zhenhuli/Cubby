@@ -79,5 +79,5 @@ services/     应用服务：资产、检索、治理、传输、向量状态（
 - `cubby_library/`：唯一 Python 包（分层见上）
 - `contracts/schema/`、`contracts/guides/`：契约与 Agent 指南单一真源
 - `docs/`：文档（`README.md` 文档地图、`architecture.md`、`install.md`、`design/01`–`08` 设计规格、`adr/decisions.md` 决策记录；见 [README.md](README.md)）
-- `scripts/`：`verify.py` 门禁；`bench.py`、`eval_retrieval.py` 独立评测
+- `scripts/`：`verify.py` 门禁；`bench.py` 性能基准；`eval_retrieval.py`、`eval_kit/`、`eval_tagging.py`、`build_eval_set.py`、`calibrate_retrieval.py` 检索/打标评测与校准
 - `tests/`：unit / integration / contract / security / journeys / concurrency / faults
