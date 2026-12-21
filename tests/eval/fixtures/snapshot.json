@@ -22,8 +22,7 @@
       "green_leaf"
     ],
     "q_guitar": [
-      "guitar",
-      "bgm_sunny"
+      "guitar"
     ],
     "q_bottle": [
       "glass_bottle"
@@ -35,18 +34,11 @@
       "sea_sunset",
       "sea_night",
       "video_sea_sunrise",
-      "sea_day",
-      "thunder",
-      "yellow_umbrella",
-      "rain_street",
-      "city_night",
-      "cat_window",
-      "voice_coast"
+      "thunder"
     ],
     "q_rain_city": [
       "video_city_rain",
       "rain_street",
-      "city_night",
       "yellow_umbrella",
       "thunder"
     ],
@@ -61,14 +53,11 @@
       "cat_window"
     ],
     "q_tech_bg": [
-      "tech_ai",
-      "red_silk",
-      "bgm_city"
+      "tech_ai"
     ],
     "q_thunder": [
       "thunder",
-      "rain_street",
-      "video_city_rain"
+      "rain_street"
     ],
     "q_vlog_city_night": [
       "city_night",
@@ -78,22 +67,17 @@
       "video_sea_sunrise",
       "glass_bottle",
       "sea_night",
-      "bgm_city",
-      "forest"
+      "bgm_city"
     ],
     "q_forest_stream": [
       "video_forest_stream",
-      "forest",
-      "sea_sunset",
-      "sfx_wind",
-      "bgm_sunny"
+      "forest"
     ],
     "q_sea_sunrise": [
       "video_sea_sunrise",
       "glass_bottle",
       "sea_day",
-      "sea_sunset",
-      "sea_night"
+      "sea_sunset"
     ],
     "q_bgm_city": [
       "bgm_city",
@@ -101,8 +85,7 @@
       "city_night",
       "rain_street",
       "thunder",
-      "yellow_umbrella",
-      "sea_night"
+      "yellow_umbrella"
     ],
     "q_voice_coast": [
       "voice_coast"
@@ -116,18 +99,13 @@
     "q_bgm_vlog": [
       "bgm_sunny",
       "bgm_soft",
-      "sea_day",
-      "red_silk",
-      "tech_ai",
-      "video_sea_sunrise",
       "video_forest_stream",
       "yellow_umbrella",
       "thunder",
-      "sea_sunset"
+      "video_oldtown_alley"
     ],
     "q_oldtown": [
-      "video_oldtown_alley",
-      "video_forest_stream"
+      "video_oldtown_alley"
     ],
     "n_rocket": [],
     "n_whale": [],

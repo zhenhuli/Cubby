@@ -22,6 +22,7 @@ from cubby_library.retrieval.constants import (  # noqa: E402
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
     LEXICAL_COVERAGE_FLOOR,
     RERANK_WEIGHTS,
+    SEMANTIC_RELATIVE_CUTOFF,
 )
 from cubby_library.retrieval.features import semantic_similarity  # noqa: E402
 from scripts.eval_kit.dataset import QueryCase, read_json, write_json, write_jsonl  # noqa: E402
@@ -156,15 +157,18 @@ def _build_combos(args: argparse.Namespace, current: dict[str, Any]) -> list[Com
     return combos
 
 
+def _lexically_admitted(gate: dict[str, Any], lexical: float) -> bool:
+    return (
+        float(gate.get("field_exact") or 0.0) >= lexical
+        or bool(gate.get("tag_route_hit") and float(gate.get("tag_coverage") or 0.0) >= lexical)
+        or bool(gate.get("fulltext_route_hit") and float(gate.get("fulltext_coverage") or 0.0) >= lexical)
+    )
+
+
 def _admitted_with(gate: dict[str, Any] | None, combo: Combo) -> bool:
     if not gate:
         return False
-    lexical = combo.lexical_floor
-    if float(gate.get("field_exact") or 0.0) >= lexical:
-        return True
-    if gate.get("tag_route_hit") and float(gate.get("tag_coverage") or 0.0) >= lexical:
-        return True
-    if gate.get("fulltext_route_hit") and float(gate.get("fulltext_coverage") or 0.0) >= lexical:
+    if _lexically_admitted(gate, combo.lexical_floor):
         return True
     text_sim = gate.get("text_sim")
     if isinstance(text_sim, (int, float)) and float(text_sim) >= combo.text_floor:
@@ -217,10 +221,27 @@ def _query_case(case: dict[str, Any]) -> QueryCase:
 def _simulate_item(entry: dict[str, Any], combo: Combo) -> dict[str, Any]:
     case_dict = entry["case"]
     diagnostics = entry.get("diagnostics") or {}
-    scored: list[tuple[float, dict[str, Any]]] = []
+    admitted: list[tuple[float, dict[str, Any], float | None]] = []
     for candidate in (diagnostics.get("candidates") or {}).values():
-        if _admitted_with(candidate.get("gate"), combo):
-            scored.append((_score_candidate(candidate, combo), candidate))
+        gate = candidate.get("gate")
+        if not isinstance(gate, dict) or not _admitted_with(gate, combo):
+            continue
+        features = candidate.get("features") or {}
+        values = features.get("values") or {}
+        semantic = semantic_similarity(values.get("text_sim"), values.get("visual_sim"), combo.visual_gain)
+        admitted.append((_score_candidate(candidate, combo), candidate, semantic))
+    top_semantic = max((semantic for _score, _candidate, semantic in admitted if semantic is not None), default=None)
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for score, candidate, semantic in admitted:
+        gate = candidate.get("gate") or {}
+        if (
+            not _lexically_admitted(gate, combo.lexical_floor)
+            and semantic is not None
+            and top_semantic
+            and semantic < top_semantic * SEMANTIC_RELATIVE_CUTOFF
+        ):
+            continue
+        scored.append((score, candidate))
     ordered = sorted(scored, key=lambda pair: str(pair[1].get("asset_id", "")))
     ordered.sort(key=lambda pair: str(pair[1].get("created_at", "")), reverse=True)
     ordered.sort(key=lambda pair: pair[0], reverse=True)

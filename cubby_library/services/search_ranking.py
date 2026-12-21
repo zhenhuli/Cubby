@@ -14,12 +14,13 @@ from cubby_library.retrieval.features import (
     explain_candidate,
     fulltext_coverage,
     score_candidate,
+    semantic_similarity,
     visual_semantic_gain,
 )
 from cubby_library.retrieval.gate import (
     AdmissionEvidence,
     admission_evidence,
-    admitted_asset_ids,
+    semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
 )
@@ -193,19 +194,50 @@ def _admitted_fused(
     image_model: str,
 ) -> tuple[dict[str, float], VectorPresence]:
     presence = load_presence_for_assets(conn, list(scoring_rows), text_model=text_model, image_model=image_model)
-    admitted = admitted_asset_ids(
-        list(scoring_rows.values()),
+    evidence_map = _gate_evidence_map(
+        scoring_rows,
+        tags_map,
         query_norm=query_norm,
         terms=terms,
-        tags_map=tags_map,
         tag_ids=tag_ids,
-        fulltext_ids=fulltext_result.ids,
+        fulltext_result=fulltext_result,
         text_scores=text_scores,
         visual_scores=visual_scores,
-        text_floor=text_relevance_floor(text_model),
-        visual_floor=visual_relevance_floor(image_model),
+        text_model=text_model,
+        image_model=image_model,
     )
-    return {asset_id: score for asset_id, score in fused.items() if asset_id in admitted}, presence
+    admitted: dict[str, float] = {}
+    semantic_by_id: dict[str, float | None] = {}
+    visual_gain = visual_semantic_gain(image_model)
+    for asset_id, score in fused.items():
+        row = scoring_rows.get(asset_id)
+        evidence = evidence_map.get(asset_id)
+        if row is None or evidence is None or not evidence.admitted:
+            continue
+        admitted[asset_id] = score
+        semantic_by_id[asset_id] = semantic_similarity(
+            text_scores.get(asset_id),
+            visual_scores.get(asset_id),
+            visual_gain,
+        )
+    return _relative_cutoff_fused(admitted, evidence_map, semantic_by_id), presence
+
+
+def _relative_cutoff_fused(
+    admitted: Mapping[str, float],
+    evidence_map: Mapping[str, AdmissionEvidence],
+    semantic_by_id: Mapping[str, float | None],
+) -> dict[str, float]:
+    top_semantic = max((value for value in semantic_by_id.values() if value is not None), default=None)
+    return {
+        asset_id: score
+        for asset_id, score in admitted.items()
+        if semantic_cutoff_allows(
+            evidence_map[asset_id].matched_by if asset_id in evidence_map else None,
+            semantic_by_id.get(asset_id),
+            top_semantic,
+        )
+    }
 
 
 def _gate_evidence_map(
@@ -316,6 +348,9 @@ def _explain_ranking(
         route_ids=inputs.route_ids,
     )
     final_ranks = {row.asset_id: index for index, row in enumerate(ordered, 1)}
+    relative_cutoff_ids = {
+        asset_id for asset_id, evidence in evidence_map.items() if evidence.admitted and asset_id not in admitted_fused
+    }
     return build_ranking_diagnostics(
         query_norm=inputs.query_norm,
         terms=inputs.terms,
@@ -326,6 +361,7 @@ def _explain_ranking(
         evidence_map=evidence_map,
         details=details,
         final_ranks=final_ranks,
+        relative_cutoff_ids=relative_cutoff_ids,
     )
 
 

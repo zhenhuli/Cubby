@@ -6,7 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from cubby_library.retrieval import constants
-from cubby_library.retrieval.gate import admitted_asset_ids, text_relevance_floor, visual_relevance_floor
+from cubby_library.retrieval.gate import (
+    admitted_asset_ids,
+    semantic_cutoff_allows,
+    text_relevance_floor,
+    visual_relevance_floor,
+)
 from cubby_library.storage.assets import ScoringRow
 
 
@@ -115,3 +120,12 @@ def test_gate_rejects_weak_partial_lexical_hits() -> None:
         visual_scores={"short_keyword": 0.3},
     )
     assert long_query_admitted == set()
+
+
+def test_semantic_cutoff_keeps_lexical_exempt_and_prunes_weak_semantic() -> None:
+    assert semantic_cutoff_allows("tag_coverage", 0.1, 0.9) is True
+    assert semantic_cutoff_allows("fulltext_coverage", None, 0.9) is True
+    assert semantic_cutoff_allows("field_exact", 0.1, 0.9) is True
+    assert semantic_cutoff_allows("text_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF, 0.9) is True
+    assert semantic_cutoff_allows("text_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF - 1e-6, 0.9) is False
+    assert semantic_cutoff_allows("visual_sim", None, 0.9) is True

@@ -35,8 +35,10 @@ def build_ranking_diagnostics(
     evidence_map: Mapping[str, AdmissionEvidence],
     details: Mapping[str, CandidateScore],
     final_ranks: Mapping[str, int],
+    relative_cutoff_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """把四路名次、准入门槛证据与重排分解拼成可序列化诊断对象。"""
+    relative_ids = relative_cutoff_ids or set()
     candidates: dict[str, Any] = {}
     for asset_id in sorted(scoring_rows):
         row = scoring_rows[asset_id]
@@ -52,6 +54,7 @@ def build_ranking_diagnostics(
             },
             "gate": evidence.to_dict() if evidence is not None else None,
             "admitted": asset_id in admitted_ids,
+            "relative_cutoff_excluded": asset_id in relative_ids,
             "final_rank": final_ranks.get(asset_id),
             "features": detail.to_dict() if detail is not None else None,
         }

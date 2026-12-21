@@ -37,6 +37,11 @@ DEFAULT_VISUAL_RELEVANCE_FLOOR = 0.44
 # 词法豁免（标签/全文/精确字段）需达到的查询覆盖率，避免长查询里单个短词或标签绕过语义门槛。
 LEXICAL_COVERAGE_FLOOR = 0.5
 
+# 相对语义截断（D-088）：仅靠语义准入的候选，其语义相似度需达到本次候选最高语义相似度的该比例；
+# 精确字段/标签/全文覆盖达到门槛的词法命中不受相对截断影响。
+SEMANTIC_RELATIVE_CUTOFF = 0.83
+LEXICAL_ADMISSION_RULES: frozenset[str] = frozenset({"field_exact", "tag_coverage", "fulltext_coverage"})
+
 FRESHNESS_HALF_LIFE_DAYS = 30.0
 TAG_WEIGHT = 1.0
 KEYWORD_WEIGHT = 0.5

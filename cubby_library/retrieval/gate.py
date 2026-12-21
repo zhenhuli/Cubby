@@ -9,7 +9,9 @@ from typing import Any
 from cubby_library.retrieval.constants import (
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
+    LEXICAL_ADMISSION_RULES,
     LEXICAL_COVERAGE_FLOOR,
+    SEMANTIC_RELATIVE_CUTOFF,
     TEXT_RELEVANCE_FLOORS,
     VISUAL_RELEVANCE_FLOORS,
 )
@@ -151,6 +153,20 @@ def admission_evidence(
         visual_floor=visual_floor,
         lexical_floor=lexical_floor,
     )
+
+
+def semantic_cutoff_allows(
+    matched_by: str | None,
+    semantic: float | None,
+    top_semantic: float | None,
+    ratio: float = SEMANTIC_RELATIVE_CUTOFF,
+) -> bool:
+    """词法豁免候选始终保留；仅语义准入候选需达到本次最高语义相似度的相对比例。"""
+    if matched_by in LEXICAL_ADMISSION_RULES:
+        return True
+    if semantic is None or top_semantic is None or top_semantic <= 0.0:
+        return True
+    return semantic >= top_semantic * ratio
 
 
 def admitted_asset_ids(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from cubby_library.retrieval.constants import SEMANTIC_RELATIVE_CUTOFF
 from scripts.eval_kit.dataset import QueryCase
 
 _FILTER_KEYS = ("media_type", "category", "tags", "exclude_tags", "status", "duration_min", "duration_max")
@@ -96,6 +97,11 @@ def _positive_attribution(
         return ("not_in_candidate_pool", f"目标未进入四路融合候选池（候选 {diagnostics.get('candidate_count', 0)} 条）")
     if not candidate.get("admitted"):
         gate = candidate.get("gate") or {}
+        if candidate.get("relative_cutoff_excluded"):
+            return (
+                "gate_rejected",
+                f"相对语义截断：仅靠语义准入且语义相似度低于本次最高语义相似度的 {SEMANTIC_RELATIVE_CUTOFF:.0%}",
+            )
         return ("gate_rejected", _gate_detail(gate))
     rank = candidate.get("final_rank")
     features = candidate.get("features") or {}
