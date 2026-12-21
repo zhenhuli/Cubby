@@ -63,7 +63,7 @@ Cubby 主服务（8765）
    cubby desktop
    ```
 
-   Windows 推荐改用无控制台入口 `cubbyw`（等价于 `cubby desktop`，不会弹出黑色 `cubby.exe` 控制台窗）；也可用 `pythonw -m cubby_library desktop`。
+   Windows 上 `cubby desktop` 会自动转交 `pythonw` 无控制台运行并立即返回终端，不会保留黑色 `cubby.exe` 控制台窗；标准 `pip install` 还会生成等价 GUI 入口 `cubbyw`（pipx 安装直接用 `cubby desktop` 即可）。
 
 5. 窗口自动以主人身份登录。进入「令牌管理」页，在「本机主人」卡片点**复制 MCP 配置**发给你的 Agent；局域网同事用各自的只读/读写令牌卡片复制。
 
@@ -96,8 +96,8 @@ Cubby 主服务（8765）
 
 | 命令 | 作用 |
 | --- | --- |
-| `cubby desktop` | 桌面应用模式：打开应用窗口并启动服务，关闭窗口即停止服务 |
-| `cubbyw` | Windows 无控制台桌面入口：等价于 `cubby desktop`，不弹黑色控制台窗 |
+| `cubby desktop` | 桌面应用模式：打开应用窗口并启动服务，关闭窗口即停止服务（Windows 自动转交 `pythonw` 无控制台运行） |
+| `cubbyw` | 标准安装生成的 Windows GUI 入口：等价于 `cubby desktop`，不弹黑色控制台窗（pipx 下直接使用 `cubby desktop`） |
 | `cubby serve` | 前台启动服务（`--host`、`--port`、`--file-port`、`--no-browser` 等） |
 | `cubby home set <目录>` / `cubby home show [--json]` | 设置 / 查看当前环境的数据目录指针 |
 | `cubby models pull [text\|image\|all\|<模型名>] [--from <目录>]` | 拉取或从本地目录复制检索模型（内置名或自定义模型名均可） |

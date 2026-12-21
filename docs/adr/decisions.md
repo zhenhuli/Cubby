@@ -736,3 +736,14 @@
   4. 测试补充：`tests/unit/test_desktop.py` 校验 `pyproject.toml` 的 `cubby` / `cubbyw` 入口、`gui_main` 无参/带 `desktop` 参数解析，以及 `--help`/非法参数消息框提示。
 - 原因：`cubby` 承担 `serve`/`upload`/`download`/`doctor` 等需要 stdout/stderr 的终端命令，不能改为 GUI 子系统；参考 `python.exe` / `pythonw.exe` 惯例新增独立 GUI 入口可零闪窗启动桌面应用，不新增依赖、不改变桌面生命周期与安全边界。
 - 影响：修改 `pyproject.toml`、`cubby_library/interfaces/desktop.py`、`tests/unit/test_desktop.py`、`docs/design/01-AI开发治理.md`、`docs/design/04-接口与WebUI.md`、`docs/design/08-重构计划与文档规范.md`、`docs/install.md`、`README.md`、`CHANGELOG.md`；重新安装（pipx `--force`）后新增 `cubbyw` 命令；API、数据、依赖与 CSP 不变，不自动 push。
+
+## D-082 `cubby desktop` Windows 自动转交 `pythonw`（修复 pipx 不暴露 gui-scripts）
+- 日期：2026-12-21
+- 背景：D-081 新增的 `[project.gui-scripts] cubbyw` 在标准 venv 安装下会生成 `.venv\Scripts\cubbyw.exe`（PE 子系统 2，无控制台），但实测本机 pipx 1.21.8 只暴露 `console_scripts` 到 `.local\bin`，`pipx expose cubby-library` 返回 already exposed 且不会生成 `cubbyw.exe`；pipx 用户执行 `cubby desktop` 仍会保留黑色控制台进程。因此仅依赖 `cubbyw` 不能覆盖当前正式安装方式。
+- 决策：
+  1. `desktop.py` 新增 `pythonw_executable()` 与 `relay_desktop_to_pythonw(args)`：Windows 且当前 `sys.executable` 不是 `pythonw.exe` 时，查找同目录 `pythonw.exe`，以 `CREATE_NO_WINDOW` 启动 `pythonw -m cubby_library desktop` 并透传 `--home/--host/--port/--file-port`，成功转交返回 `True`；当前已是 `pythonw` 或非 Windows 返回 `False` 走原逻辑。
+  2. `cli.main()` 的 `desktop` 分支先调用 `relay_desktop_to_pythonw(args)`，转交成功返回 0；因此 pipx 安装的 `cubby.exe desktop` 会立即释放控制台并由 `pythonw` 后台承载桌面窗口，标准 venv 的 `cubbyw.exe` 仍保持 GUI 子系统零闪窗入口。
+  3. 项目治理规则 `docs/design/01` 与安装文档、README、设计文档同步改为：Windows 自动化使用隐藏窗口方式；`cubby desktop` 在 Windows 自动转交 `pythonw`；标准安装额外提供 `cubbyw`，pipx 场景直接使用 `cubby desktop` 即可。
+  4. 测试补充：`tests/unit/test_desktop.py` 校验 relay 在 Windows + console Python 时启动 `pythonw` 并透传参数、已是 `pythonw`/非 Windows 不转交，以及 `cli.main(["desktop", ...])` 优先走 relay。
+- 原因：保持 `cubby` 作为 stdout/stderr 终端 CLI 的定位，同时在 Windows 入口层统一消除黑窗，不依赖特定包管理器是否暴露 `gui_scripts`；不改变 `run_desktop` 生命周期、桌面窗口与安全模型。
+- 影响：修改 `cubby_library/interfaces/desktop.py`、`cubby_library/interfaces/cli.py`、`tests/unit/test_desktop.py`、`docs/design/01-AI开发治理.md`、`docs/design/04-接口与WebUI.md`、`docs/design/08-重构计划与文档规范.md`、`docs/install.md`、`README.md`、`CHANGELOG.md`；D-081 的 `cubbyw` 入口保留且与 `cubby desktop` 等价；pipx 安装无需额外暴露步骤即可无黑窗启动；API、数据、依赖不变，不自动 push。

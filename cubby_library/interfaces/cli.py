@@ -318,8 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "serve":
             return run_serve(args)
         if args.command == "desktop":
-            from cubby_library.interfaces.desktop import run_desktop
+            from cubby_library.interfaces.desktop import relay_desktop_to_pythonw, run_desktop
 
+            if relay_desktop_to_pythonw(args):
+                return 0
             return run_desktop(args)
         if args.command == "home":
             return run_home_set(args) if args.home_command == "set" else run_home_show(args)

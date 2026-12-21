@@ -305,6 +305,32 @@ def _run_session(context: AppContext, effective: Config, browser: Path) -> int:
             runtime.stop()
 
 
+def pythonw_executable() -> Path | None:
+    """返回同目录的 Windows GUI 解释器 pythonw；非 Windows 或当前已是 pythonw 时返回 None。"""
+    if os.name != "nt":
+        return None
+    executable = Path(sys.executable)
+    if executable.name.lower() == "pythonw.exe":
+        return None
+    candidate = executable.with_name("pythonw.exe")
+    return candidate if candidate.is_file() else None
+
+
+def relay_desktop_to_pythonw(args: argparse.Namespace) -> bool:
+    """Windows 上由终端 entry point 转交 pythonw 无控制台运行桌面应用；已转交返回 True。"""
+    pythonw = pythonw_executable()
+    if pythonw is None:
+        return False
+    argv = [str(pythonw), "-m", "cubby_library", "desktop"]
+    for flag, attr in (("--home", "home"), ("--host", "host"), ("--port", "port"), ("--file-port", "file_port")):
+        value: object = getattr(args, attr, None)
+        if value is not None:
+            argv.extend([flag, str(value)])
+    kwargs: dict[str, Any] = {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
+    subprocess.Popen(argv, **kwargs)
+    return True
+
+
 def run_desktop(args: argparse.Namespace) -> int:
     """`cubby desktop`：桌面应用模式入口，关闭应用窗口即停止本机服务。"""
     _ensure_standard_streams()

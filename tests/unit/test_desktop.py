@@ -498,6 +498,43 @@ def test_gui_main_help_and_invalid_args_show_messages(monkeypatch: pytest.Monkey
     assert messages[1][0] == "Cubby" and "参数无效" in messages[1][1] and messages[1][2] is True
 
 
+def test_pythonw_relay_for_windows_desktop_entry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    spawned: list[tuple[list[str], dict[str, Any]]] = []
+
+    class _FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            spawned.append((cmd, kwargs))
+
+    monkeypatch.setattr(desktop.subprocess, "Popen", _FakePopen)
+    monkeypatch.setattr(desktop.os, "name", "nt")
+    exe = tmp_path / "python.exe"
+    _ = exe.write_text("", encoding="utf-8")
+    _ = (tmp_path / "pythonw.exe").write_text("", encoding="utf-8")
+    monkeypatch.setattr(desktop.sys, "executable", str(exe))
+    args = argparse.Namespace(home="/tmp/h", host="0.0.0.0", port=9000, file_port=9001)
+    assert desktop.relay_desktop_to_pythonw(args) is True
+    cmd, kwargs = spawned[0]
+    assert cmd[:4] == [str(tmp_path / "pythonw.exe"), "-m", "cubby_library", "desktop"]
+    assert cmd[4:] == ["--home", "/tmp/h", "--host", "0.0.0.0", "--port", "9000", "--file-port", "9001"]
+    assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    monkeypatch.setattr(desktop.sys, "executable", str(tmp_path / "pythonw.exe"))
+    assert desktop.relay_desktop_to_pythonw(args) is False
+    monkeypatch.setattr(desktop.os, "name", "posix")
+    monkeypatch.setattr(desktop.sys, "executable", str(exe))
+    assert desktop.relay_desktop_to_pythonw(args) is False
+
+
+def test_cli_desktop_prefers_pythonw_relay(monkeypatch: pytest.MonkeyPatch) -> None:
+    called: list[str] = []
+    monkeypatch.setattr(desktop, "relay_desktop_to_pythonw", lambda _args: True)
+    monkeypatch.setattr(desktop, "run_desktop", lambda _args: called.append("run") or 0)
+    assert cli.main(["desktop", "--port", "9000"]) == 0
+    assert called == []
+    monkeypatch.setattr(desktop, "relay_desktop_to_pythonw", lambda _args: False)
+    assert cli.main(["desktop", "--port", "9000"]) == 0
+    assert called == ["run"]
+
+
 def test_ensure_standard_streams_fills_missing_pythonw_streams(monkeypatch: pytest.MonkeyPatch) -> None:
     kept = io.StringIO()
     monkeypatch.setattr(desktop.sys, "stdout", None)
@@ -518,6 +555,7 @@ def test_run_desktop_reports_unexpected_error(monkeypatch: pytest.MonkeyPatch, t
 
 def test_cli_desktop_dispatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     received: list[argparse.Namespace] = []
+    monkeypatch.setattr(desktop, "relay_desktop_to_pythonw", lambda _args: False)
     monkeypatch.setattr(desktop, "run_desktop", lambda args: (received.append(args), 0)[1])
     code = cli.main(
         [
