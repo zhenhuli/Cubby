@@ -459,3 +459,26 @@ def test_report_markdown_baseline_and_summary(tmp_path: Path) -> None:
     assert report._fmt(None) == "-" and report._fmt(1.23456) == "1.2346"
     empty_md = report.render_markdown({"groups": {}, "failures": [], "filters": {"cases": 0, "leaks": []}})
     assert "未配置基线" in empty_md and "未启用快照对比" in empty_md and "无失败用例" in empty_md
+
+
+def test_real_eval_workdir_copies_vocabulary(tmp_path: Path) -> None:
+    from scripts.eval_kit.runner import EvalOptions, _prepare_workdir
+
+    library_home = tmp_path / "library"
+    (library_home / "data").mkdir(parents=True)
+    (library_home / "config").mkdir(parents=True)
+    (library_home / "data" / "library.db").write_bytes(b"db")
+    vocabulary = {"version": 3, "groups": [], "aliases": {"白兔": "兔子"}, "forbidden": []}
+    (library_home / "config" / "vocabulary.json").write_text(__import__("json").dumps(vocabulary), encoding="utf-8")
+    options = EvalOptions(
+        mode="real",
+        models_from=tmp_path,
+        queries_path=tmp_path / "queries.jsonl",
+        library_home=library_home,
+    )
+    temp, home = _prepare_workdir(options)
+    try:
+        assert (home / "data" / "library.db").read_bytes() == b"db"
+        assert __import__("json").loads((home / "config" / "vocabulary.json").read_text(encoding="utf-8")) == vocabulary
+    finally:
+        temp.cleanup()

@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from cubby_library.auth.principal import host_principal
 from cubby_library.embedding.provider import EncoderSet
 from tests.fake_encoders import FakeImageEncoder, FakeTextEncoder
 from tests.helpers import (
@@ -489,3 +490,67 @@ def test_partial_tag_match_does_not_bypass_semantic_gate(tmp_path: Path) -> None
         assert ctx.services.vectors.wait_idle(5.0)
         result = tool_ok(main, "search_assets", {"query": "城市马拉松比赛"})
         assert result["total"] == 0 and result["zero_hit"] is True
+
+
+def test_vocabulary_alias_rewrites_query_but_not_hard_filters(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
+        asset = create_image(
+            main,
+            files,
+            caption="窗台上的橘猫",
+            description="这是一段足够长的窗台橘猫静物场景描述文字用于满足长度要求",
+            tags=["橘猫", "室内"],
+            extra_keywords=[],
+            attributes={},
+        )["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        assert tool_ok(main, "search_assets", {"query": "毛孩子"})["total"] == 0
+        saved = main.put(
+            "/api/vocabulary",
+            json={"version": 1, "groups": [], "aliases": {"毛孩子": "橘猫"}, "forbidden": []},
+        )
+        assert saved.status_code == 200
+
+        result, diagnostics = ctx.services.search.search_with_diagnostics(host_principal(), {"query": "毛孩子"})
+        assert result["total"] == 1
+        assert result["items"][0]["asset_id"] == asset["asset_id"]
+        assert result["items"][0]["match_reason"]["text_sim"] == 1.0
+        assert "tag" in result["items"][0]["match_reason"]["routes"]
+        assert diagnostics["query"] == "橘猫"
+        assert diagnostics["original_query"] == "毛孩子"
+        assert diagnostics["applied_aliases"] == {"毛孩子": "橘猫"}
+
+        # 硬过滤保持精确匹配，不参与别名改写；查询文字改写后仍可与硬过滤同时生效。
+        assert tool_ok(main, "search_assets", {"query": "毛孩子", "tags": ["毛孩子"]})["total"] == 0
+        filtered = tool_ok(main, "search_assets", {"query": "毛孩子", "tags": ["橘猫"]})
+        assert filtered["total"] == 1 and filtered["items"][0]["asset_id"] == asset["asset_id"]
+
+        # 词表更新后下一次检索立即生效，无需重启。
+        assert (
+            main.put(
+                "/api/vocabulary",
+                json={"version": 2, "groups": [], "aliases": {}, "forbidden": []},
+            ).status_code
+            == 200
+        )
+        assert tool_ok(main, "search_assets", {"query": "毛孩子"})["total"] == 0
+
+
+def test_corrupted_vocabulary_does_not_break_search(tmp_path: Path) -> None:
+    home = make_home(tmp_path)
+    with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
+        asset = create_image(
+            main,
+            files,
+            caption="窗台上的橘猫",
+            description="这是一段足够长的窗台橘猫静物场景描述文字用于满足长度要求",
+            tags=["橘猫", "室内"],
+            extra_keywords=[],
+            attributes={},
+        )["asset"]
+        assert ctx.services.vectors.wait_idle(5.0)
+        (home / "config").mkdir(parents=True, exist_ok=True)
+        (home / "config" / "vocabulary.json").write_text("{bad json", encoding="utf-8")
+        result = tool_ok(main, "search_assets", {"query": "橘猫"})
+        assert result["total"] == 1 and result["items"][0]["asset_id"] == asset["asset_id"]

@@ -17,6 +17,8 @@ from cubby_library.config import Config
 from cubby_library.embedding.encoders import encode_query
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
+from cubby_library.errors import CubbyError
+from cubby_library.retrieval.aliases import apply_vocabulary_aliases
 from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
 from cubby_library.retrieval.features import clamp01, exact_match_score
 from cubby_library.retrieval.routes import (
@@ -47,7 +49,7 @@ from cubby_library.storage.assets import (
 from cubby_library.storage.db import connect, transaction
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import record_usage
-from cubby_library.validation import normalize_tags, normalize_text, validate_schema
+from cubby_library.validation import load_vocabulary, normalize_tags, normalize_text, validate_schema
 from cubby_library.validation.common import field_error, raise_invalid
 
 
@@ -184,6 +186,17 @@ class SearchService:
             text_failed=text_failed,
             image_failed=image_failed,
         )
+
+    def _query_aliases(self) -> dict[str, str]:
+        """读取词表别名；词表是可选增强，损坏时按空词表降级，不阻断检索。"""
+        try:
+            vocabulary = load_vocabulary(self.home)
+        except CubbyError:
+            return {}
+        aliases = vocabulary.get("aliases")
+        if not isinstance(aliases, dict):
+            return {}
+        return {str(key): str(value) for key, value in aliases.items()}
 
     def _semantic_route(
         self,
@@ -493,11 +506,17 @@ class SearchService:
                 result = self._list_result(page_rows, page_tags, filters, page_presence, total)
                 diagnostics = empty_query_diagnostics()
             else:
-                query_norm = str(filters["query"])
+                original_query = str(filters["query"])
+                rewrite = apply_vocabulary_aliases(original_query, self._query_aliases())
+                query_norm = rewrite.query
+                effective_filters = {**filters, "query": query_norm}
                 terms = tokenize_query(query_norm, load_query_lexicon(conn, query_norm))
                 items, total, notes, diagnostics = self._search_with_query(
-                    conn, filter_args, filters, terms, explain=explain
+                    conn, filter_args, effective_filters, terms, explain=explain
                 )
+                if explain:
+                    diagnostics["original_query"] = original_query
+                    diagnostics["applied_aliases"] = rewrite.applied
                 result = {
                     "items": items,
                     "total": total,

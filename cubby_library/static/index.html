@@ -2360,7 +2360,7 @@ function renderVocabBody(focusSelector) {
   } else if (state.vocabTab === "aliases") {
     const items = draft.aliases.map((pair, index) => ({ pair, index })).filter((entry) => matches(entry.pair[0]) || matches(entry.pair[1]));
     if (!draft.aliases.length) {
-      panel.appendChild(el("p", { class: "vocab-empty", text: "还没有别名映射。别名可以把常见叫法对应到规范词，例如把「猫咪」对应到「猫」；不设置也不影响使用。" }));
+      panel.appendChild(el("p", { class: "vocab-empty", text: "还没有别名映射。别名可以把常见叫法对应到规范词，例如把「猫咪」对应到「猫」；AI 打标和搜索时都会参考，不设置也不影响使用。" }));
     } else if (!items.length) {
       panel.appendChild(el("p", { class: "vocab-empty", text: "没有匹配“" + state.vocabSearch + "”的别名或规范词。" }));
     }
@@ -2396,7 +2396,7 @@ function renderVocabBody(focusSelector) {
       renderVocabBody('.vocab-row[data-alias-index="' + (draft.aliases.length - 1) + '"] input');
     });
     panel.appendChild(el("div", { class: "vocab-add-row" }, [addAliasBtn]));
-    panel.appendChild(el("p", { class: "vocab-footer-note", text: "共 " + draft.aliases.length + " 条别名映射。AI 打标时会优先使用规范词，不设置也不影响使用。" }));
+    panel.appendChild(el("p", { class: "vocab-footer-note", text: "共 " + draft.aliases.length + " 条别名映射。AI 打标时会优先使用规范词，搜索时也会把查询中的别名对应到规范词；不设置也不影响使用。" }));
   } else {
     const visible = draft.forbidden.map((word, index) => ({ word, index })).filter((entry) => matches(entry.word));
     const chipsBox = el("div", { class: "vocab-chips" });

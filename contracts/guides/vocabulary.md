@@ -2,7 +2,7 @@
 
 > 摘要：主机主人持内置「本机」主人令牌，通过 MCP 维护词表：get_contract(section="vocabulary") 读取当前词表 → 修改 → update_vocabulary 整体写回，版本自动递增并写审计。
 
-词表是 Agent 打标与自查的参考，不是入库硬规则：不拦截词表外标签、不自动改写标签或折叠别名、不拦截 `forbidden`（见 02 §6）。词表内容由主机主人交给 Agent 维护，不靠人手填；只有持有内置「本机」主人令牌的调用方可以修改（令牌页「本机主人」卡片可复制带 Bearer 令牌的 MCP 配置），其他只读/读写令牌（含局域网令牌）调用 `update_vocabulary` 均返回 `FORBIDDEN`（`details.reason="host_only"`）。
+词表供 Agent 打标与检索参考，不是入库硬规则：不拦截词表外标签、不自动改写标签或折叠别名、不拦截 `forbidden`（见 02 §6）。其中 `aliases` 还会在检索自由文本查询时生效：按最长匹配把查询里的别名改写为规范词，再用于四路召回与相关度门槛；只改写查询文字，不改写 `media_type` / `category` / `tags` 等硬过滤参数，也不改写入库数据（词表为空或未配置别名时不影响检索）。词表内容由主机主人交给 Agent 维护，不靠人手填；只有持有内置「本机」主人令牌的调用方可以修改（令牌页「本机主人」卡片可复制带 Bearer 令牌的 MCP 配置），其他只读/读写令牌（含局域网令牌）调用 `update_vocabulary` 均返回 `FORBIDDEN`（`details.reason="host_only"`）。
 
 ## 1. 读取当前词表
 
@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | `version` | integer | 必填，≥1；回传刚读取到的版本即可，服务端忽略其值并按当前版本 + 1 递增，返回值中的 `version` 才是生效版本 |
 | `groups` | array | 最多 100 个分组；每项 `{"name": 分组名, "tags": [标签...]}`，`name` 1–60 字，`tags` 最多 200 个、每个 1–40 字；同一标签只能出现在一个分组（规范化去重后比较，重复报 `groups.tags` / `duplicate`） |
-| `aliases` | object | 最多 500 条 `{"别名": "规范词"}`；键与值各 1–40 字；别名不得指向另一个别名（单层映射，否则报 `aliases` / `invalid`）；规范化后重复报 `aliases` / `duplicate` |
+| `aliases` | object | 最多 500 条 `{"别名": "规范词"}`；键与值各 1–40 字；别名不得指向另一个别名（单层映射，否则报 `aliases` / `invalid`）；规范化后重复报 `aliases` / `duplicate`；检索时按最长匹配把自由文本查询中的别名改写为规范词 |
 | `forbidden` | array | 最多 500 个字符串，每个 1–40 字；仅作 Agent 自查参考，入库不拦截 |
 
 - 所有文本按 NFKC、大小写与空白规范化（与标签规则一致）；空值、超长、重复、未知字段都会返回 `INVALID_ARGUMENT`。

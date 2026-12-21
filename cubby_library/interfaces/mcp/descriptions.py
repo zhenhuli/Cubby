@@ -7,7 +7,7 @@ INSTRUCTIONS = "\n".join(
         "Cubby MCP 使用说明（必读）：",
         "",
         "1. 入库或查询前先调用 get_contract（section=all 或分别取 guides/schemas/vocabulary）；"
-        "词表仅供打标参考，入库不拦截、不自动改标签。",
+        "词表供打标与检索参考，入库不拦截、不自动改标签；检索时按 aliases 改写自由文本查询，不改写硬过滤。",
         "2. 标准入库顺序：find_duplicate（传 file_hash）→ get_upload_url（purpose=asset；"
         "视频再传 purpose=preview 封面，可选 purpose=proxy）→ 对返回的 upload_url 发 HTTP PUT 上传文件 → "
         "create_asset 提交元数据与对象 key → "

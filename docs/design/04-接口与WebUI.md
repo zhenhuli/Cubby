@@ -73,7 +73,7 @@
 目标：Agent 即使没有外部 Skill，仅凭 MCP 握手 `instructions`、工具描述、`get_contract` 指南和校验错误提示，也能完成高质量语义填写与入库。
 
 - **服务端 `instructions`（`initialize` 返回，精炼约 ≤3KB）**：包含以下必读要点：
-  1. 入库/查询前先调 `get_contract`（`section=all` 或分别取 guides/schemas/vocabulary）；词表仅供打标参考，不拦截、不自动改标签；
+  1. 入库/查询前先调 `get_contract`（`section=all` 或分别取 guides/schemas/vocabulary）；词表供打标与检索参考，不拦截、不自动改标签；检索时按 `aliases` 改写自由文本查询，不改写硬过滤；
   2. 入库顺序：`find_duplicate` → `get_upload_url`（asset/preview/proxy）→ HTTP PUT 文件 → `create_asset` → `get_asset` 检查 `vector_status` 或用 `search_assets` 验证；
   3. 硬规则：`caption/description/tags` 必填与长度限制；视频必传 `preview_key` 与 `technical(duration,width,height)`；音频必传 `duration` 且 `voice` 必传 `transcript`；图片 `preview_key` 与 `transcript` 必须为空；禁止伪造 `asset_key`/哈希；
   4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。`caption` 具体一句话；`tags` 3–8 个短分类词；`extra_keywords` 放同义词/品牌/细节；`attributes` 用稳定键值；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；

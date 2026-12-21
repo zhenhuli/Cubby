@@ -845,3 +845,15 @@
   5. **结论**：保持 D-085–D-089 的检索逻辑、门槛、权重与快照不变；已知改写缺口继续保留在真实库评测报告中作为监控项。后续若需进一步解决，应评估独立 cross-encoder 重排模型（新增模型下载、延迟预算与模型卡配置需单独立项确认）或由用户维护词表别名进行可选查询扩展；本轮不修改代码、依赖、门槛与测试。
 - 原因：多种轻量文本变换都在抬高改写正向的同时抬高近域难负例，无法在现有 bi-encoder 语义分数上获得稳定可分边界；继续叠加局部规则会把单个评测用例过拟合进检索链路，违背 D-089 “评测驱动、不过拟合词表/硬编码改写”的原则。
 - 影响：仅更新 `docs/design/05-检索与向量.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改代码、依赖、门槛、权重、快照、接口与前端，不自动 push；真实库评测集与报告继续在仓库外维护。
+
+## D-092 词表别名参与查询侧重写，保持现有检索架构
+- 日期：2026-12-21
+- 背景：D-091 留下“用户维护词表别名进行可选查询扩展”的后续方向；随后对 `bge-reranker-base` 量化版做离线重排实验，287.5 MB 体积与约 1.2 秒/查询 CPU 延迟只换来 1 条 `should_hit`，且无法区分剩余难正负例，用户明确不考虑重排模型、改为在现有 bi-encoder + 词法门控基础上优化。
+- 决策：
+  1. **查询侧别名改写**：新增 `cubby_library/retrieval/aliases.py` 的 `apply_vocabulary_aliases(query, aliases)`：按最长别名优先、自左向右扫描，把自由文本查询中的别名替换为 `config/vocabulary.json` 中的规范词；单层映射不二次扫描、ASCII 别名要求整词边界、未命中文本保留原样、重复命中去重记录 `applied`。
+  2. **检索链路接入**：`SearchService` 每次查询读取当前词表（不缓存旧版本，Web UI/MCP 更新后立即生效）；别名改写发生在规范化之后、切词与四路召回之前，改写后的查询统一用于标签路、全文路、文本/图像语义编码与相关度准入门槛，并作为诊断 `query`；诊断额外记录 `original_query` 与 `applied_aliases`。`media_type` / `category` / `tags` 等硬过滤参数、入库数据、用量记录中的用户原始查询均不改写；词表为空或损坏时按原查询降级检索（健康度仍负责展示词表配置错误）。
+  3. **评测支持**：`eval_kit.runner._prepare_workdir()` 在 real 模式复制来源数据库时，如来源 `library_home/config/vocabulary.json` 存在则同步复制到临时 home；fixture 模式与无词表库行为完全不变，便于直接对比“无词表/有词表”评测结果。词表别名属于用户维护数据，不在仓库硬编码或写入评测 fixture。
+  4. **测试与文案**：新增 `tests/unit/test_query_aliases.py`（最长匹配、ASCII 边界、大小写、单层不二次扫描、重复与空输入）与集成测试（别名命中标签/向量路、硬过滤不被改写、词表更新即时生效、损坏词表不阻断检索）；评测 workdir 复制测试；同步 MCP instructions、检索/词表指南、Web UI 词表页说明及 02/03/04/05 设计文档。
+  5. **验证结果**：合成集 30 条查询指标与快照不变（Hit@5=1.0000、Recall@10=1.0000、MRR@10=0.9792、nDCG@10=0.9746、负例通过率=1.0000）；真实库 64 条在无词表时指标不变（Hit@5=0.9767、Recall@10=0.9690、MRR@10=0.9767、nDCG@10=0.9739、负例通过率=1.0000）。在仓库外隔离副本配置一组通用别名的测试词表后，同一真实库 64 条查询达到 Hit@5=1.0000、Recall@10=1.0000、MRR@10=1.0000、nDCG@10=0.9989、负例通过率=1.0000（原有两条改写缺口均被覆盖、21 条负例零回归，`exit=0`）；该测试词表不进入仓库或正式库。
+- 原因：词表别名是用户显式维护的业务知识，改写确定、可解释、零新增模型与依赖；把别名放到语义编码与词法召回前统一生效，能让用户侧口语别名与素材规范词对齐，同时不改动硬过滤与入库数据，能解决 D-091 中靠模型变换难以稳定分开的改写召回缺口。
+- 影响：新增 `cubby_library/retrieval/aliases.py`、`tests/unit/test_query_aliases.py`；修改 `cubby_library/services/search.py`、`scripts/eval_kit/runner.py`、`cubby_library/interfaces/mcp/descriptions.py`、`cubby_library/static/index.html`、`tests/integration/test_search_stage4.py`、`tests/unit/test_eval_kit_core.py`、`contracts/guides/search.md`、`contracts/guides/vocabulary.md`、`docs/design/02-产品定位与范围.md`、`docs/design/03-资产模型与数据契约.md`、`docs/design/04-接口与WebUI.md`、`docs/design/05-检索与向量.md`、`docs/adr/decisions.md`、`CHANGELOG.md`；不改数据库 Schema、REST/MCP 公开响应结构、模型、门槛、权重、依赖与快照，不自动 push；真实库评测集与报告仍在仓库外维护。

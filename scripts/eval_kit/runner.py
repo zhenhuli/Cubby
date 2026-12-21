@@ -161,6 +161,10 @@ def _prepare_workdir(options: EvalOptions) -> tuple[tempfile.TemporaryDirectory[
             raise FileNotFoundError(f"未找到素材库数据库：{source_db}")
         (home / "data").mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_db, home / "data" / "library.db")
+        source_vocabulary = options.library_home / "config" / "vocabulary.json"
+        if source_vocabulary.is_file():
+            (home / "config").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_vocabulary, home / "config" / "vocabulary.json")
     return temp, home
 
 
