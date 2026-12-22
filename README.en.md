@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -11,7 +11,7 @@ English | [中文](README.md)
 
 ## Features
 
-- **Agent-first (MCP)**: 13 MCP tools over `streamable-http`. Agents fetch the contract (`get_contract`), deduplicate, upload, create, search and download on their own; rejected fields come back with per-field hints the agent can fix without a human or reading the source.
+- **Agent-first (MCP)**: 14 MCP tools over `streamable-http`. Agents fetch the contract (`get_contract`), deduplicate, upload, create, search and download on their own; rejected fields come back with per-field hints the agent can fix without a human or reading the source.
 - **Strict ingest validation**: required `caption` / `description` / `tags` with length limits; videos require a cover frame plus duration/size, `voice` audio requires a transcript. Incomplete metadata is rejected up front so everything stored is actually searchable. Content-addressed deduplication keeps one copy per file.
 - **Four-route hybrid search**: tags + SQLite FTS5 full text + Chinese text semantics (`bge-small-zh-v1.5`) + image semantics (Chinese-CLIP, text-to-image and text-to-video-cover), fused with RRF and reranked. Every hit explains why it matched; missing models or pending vectors degrade gracefully with a note.
 - **LAN sharing and permissions**: multiple read-only / read-write tokens plus a built-in local-owner token. Read-write tokens can only edit assets they created; deleting archives first and purging needs the owner plus a second confirmation. One click “Copy MCP config” on the token page.
@@ -23,7 +23,7 @@ English | [中文](README.md)
 Requires Python 3.11+.
 
 ```text
-pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.1.0/cubby_library-0.1.0-py3-none-any.whl
+pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.2.0/cubby_library-0.2.0-py3-none-any.whl
 cubby home set ~/CubbyData
 cubby models pull
 cubby desktop

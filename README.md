@@ -2,7 +2,7 @@
 
 中文 | [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -38,10 +38,10 @@ Cubby 主服务（8765）
 1. 安装（推荐 pipx 独立环境，命令全局可用且不污染系统 Python）：
 
    ```text
-   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.1.0/cubby_library-0.1.0-py3-none-any.whl
+   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.2.0/cubby_library-0.2.0-py3-none-any.whl
    ```
 
-   没有 pipx 先安装：Windows 执行 `py -m pip install --user pipx`，macOS 执行 `brew install pipx`，然后 `pipx ensurepath` 并重开终端。网络慢时在安装命令末尾加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"`。也可下载 Release 的 `Cubby-0.1.0.zip` 源码包安装（`pipx install <解压目录>`）。
+   没有 pipx 先安装：Windows 执行 `py -m pip install --user pipx`，macOS 执行 `brew install pipx`，然后 `pipx ensurepath` 并重开终端。网络慢时在安装命令末尾加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"`。也可下载 Release 的 `Cubby-0.2.0.zip` 源码包安装（`pipx install <解压目录>`）。
 
 2. 指定数据目录（必须且只需一次）：
 

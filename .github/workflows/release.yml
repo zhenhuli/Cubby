@@ -80,7 +80,7 @@ jobs:
               required = {
                   prefix + "README.md",
                   prefix + "pyproject.toml",
-                  prefix + "docs/decisions.md",
+                  prefix + "docs/adr/decisions.md",
                   prefix + "contracts/schema/config.json",
                   prefix + "cubby_library/interfaces/cli.py",
                   prefix + "tests/unit/test_runtime.py",

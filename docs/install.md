@@ -1,6 +1,6 @@
 # Cubby 安装与运维
 
-> 适用版本：v0.1.0。本文是 [README](https://github.com/zhenhuli/Cubby/blob/main/README.md)「快速开始」的展开版：正式安装、数据目录、模型拉取、启停、局域网开放、开发模式、排障与评测脚本。设计规则见 `docs/01`–`08`。
+> 适用版本：v0.2.0。本文是 [README](https://github.com/zhenhuli/Cubby/blob/main/README.md)「快速开始」的展开版：正式安装、数据目录、模型拉取、启停、局域网开放、开发模式、排障与评测脚本。设计规则见 `docs/01`–`08`。
 
 ## 1. 环境要求
 
@@ -22,12 +22,12 @@
 2. 安装 Release 中的 wheel：
 
    ```text
-   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.1.0/cubby_library-0.1.0-py3-none-any.whl
+   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.2.0/cubby_library-0.2.0-py3-none-any.whl
    ```
 
    也可以先下载 wheel 后执行 `pipx install <本地 wheel 路径>`。网络慢时在命令末尾加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"` 加速依赖安装。
    不建议使用全局 `python -m pip install <wheel>`；如需手动隔离，可自行创建独立 venv 并在其中 `python -m pip install <wheel 路径或 URL>`。
-3. 也可以用 Release 源码 zip 正式安装：下载 `Cubby-0.1.0.zip`（完整源码快照，内容与仓库跟踪文件一致），解压后用 `pipx install <解压目录>`（或自行创建独立 venv 后在其根目录 `python -m pip install .`）安装；安装完成后源码目录可以删除，运行数据仍在 `cubby home set` 指定的正式环境数据目录。
+3. 也可以用 Release 源码 zip 正式安装：下载 `Cubby-0.2.0.zip`（完整源码快照，内容与仓库跟踪文件一致），解压后用 `pipx install <解压目录>`（或自行创建独立 venv 后在其根目录 `python -m pip install .`）安装；安装完成后源码目录可以删除，运行数据仍在 `cubby home set` 指定的正式环境数据目录。
 4. 升级：`pipx install --force <新 wheel 的 URL 或路径>` 覆盖安装新版本，会自动沿用之前保存的数据目录。
 5. 卸载：`pipx uninstall cubby-library`。卸载不会删除数据目录与已保存的目录指针（`home.json`），需要时手动删除。
 
@@ -90,7 +90,7 @@ macOS 示例：`cubby home set ~/CubbyData`。
 
 开发环境使用仓库内 `.venv` 以 editable 方式安装源码，并通过开发终端脚本同时激活 `.venv` 和设置 `CUBBY_ENV=dev`。普通终端里的 `cubby` 仍指向正式安装；进入开发终端后 `cubby` 指向仓库源码，两边可同时运行。
 
-1. **获取源码**：`git clone https://github.com/zhenhuli/Cubby.git`，或下载 Release 的 `Cubby-0.1.0.zip`（与仓库一致，包含 `docs/`、`tests/`、`scripts/`，不含 `.git`、模型权重与运行数据）并解压。
+1. **获取源码**：`git clone https://github.com/zhenhuli/Cubby.git`，或下载 Release 的 `Cubby-0.2.0.zip`（与仓库一致，包含 `docs/`、`tests/`、`scripts/`，不含 `.git`、模型权重与运行数据）并解压。
 2. **初始化开发环境**（在源码根目录）：
    - Windows PowerShell：`.\scripts\setup-dev.ps1`
    - macOS/Linux：`bash scripts/setup-dev.sh`

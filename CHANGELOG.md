@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - **泛化召回改善（D-096）**：强化入库契约与 MCP 指令，新增泛化检索视角（主体上位类别、同义词/口语词/英文词、场景、动作、用途）和机器人/科技类示例，要求入库后按大类别/子类/场景动作/用途口语四类查询自测；`create_asset`、重复入库与 `update_asset` 响应顶层新增非阻断 `quality_warnings`（描述偏短、标签少于 3 个、缺 `extra_keywords` 或 `attributes`，不改变严格校验）；文本查询零命中时新增独立 `weak_items`（最多 5 条，`text_sim ≥0.47` 或 `visual_sim ≥0.42` 的被拒候选，按重排总分降序），不计入 `items`/`total`/`zero_hit`、不改变评测与负例口径，Web UI 以虚线「弱相关参考」分区展示；传图搜图不做弱兜底（`weak_items` 恒为空）。不改数据库 Schema、依赖、模型、MCP 工具或严格门槛/权重。
@@ -80,5 +82,6 @@
 - 桌面应用模式 `cubby desktop`、模型按需拉取 `cubby models pull` 与缺模型自动降级。
 - 50,000 资产性能基线达标；Windows 与 macOS 发布候选验收通过。
 
-[Unreleased]: https://github.com/zhenhuli/Cubby/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zhenhuli/Cubby/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zhenhuli/Cubby/releases/tag/v0.2.0
 [0.1.0]: https://github.com/zhenhuli/Cubby/releases/tag/v0.1.0
