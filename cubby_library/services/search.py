@@ -211,8 +211,15 @@ class SearchService:
             "exact": exact,
         }
 
-    def _hint(self, total: int, notes: list[str]) -> str:
+    def _hint(self, total: int, notes: list[str], weak_count: int = 0) -> str:
         both = "vector: unavailable" in notes and "visual: unavailable" in notes
+        if total == 0 and weak_count > 0:
+            base = "未找到精确匹配；以下为弱相关参考，可核对素材、补充描述或换个说法后重试"
+            if both:
+                return base + "（向量模型不可用，当前仅使用标签与全文检索）"
+            if notes:
+                return base + f"（部分语义检索不可用：{'、'.join(notes)}）"
+            return base
         if total == 0:
             if both:
                 return (
@@ -263,6 +270,7 @@ class SearchService:
         self,
         conn: sqlite3.Connection,
         ordered: Sequence[ScoringRow],
+        weak_rows: Sequence[ScoringRow],
         presence: VectorPresence,
         tags_map: Mapping[str, list[str]],
         *,
@@ -273,20 +281,61 @@ class SearchService:
         text_scores: Mapping[str, float],
         visual_scores: Mapping[str, float],
         filters: Mapping[str, Any],
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
         page_scores = ordered[filters["offset"] : filters["offset"] + filters["limit"]]
-        page_rows_map = load_assets_by_ids(conn, [row.asset_id for row in page_scores])
-        page = [page_rows_map[row.asset_id] for row in page_scores if row.asset_id in page_rows_map]
+        items = self._items_for_rows(
+            conn,
+            page_scores,
+            tags_map,
+            query_norm=query_norm,
+            terms=terms,
+            tag_ids=tag_ids,
+            fulltext_result=fulltext_result,
+            text_scores=text_scores,
+            visual_scores=visual_scores,
+            presence=presence,
+        )
+        weak_items = self._items_for_rows(
+            conn,
+            weak_rows,
+            tags_map,
+            query_norm=query_norm,
+            terms=terms,
+            tag_ids=tag_ids,
+            fulltext_result=fulltext_result,
+            text_scores=text_scores,
+            visual_scores=visual_scores,
+            presence=presence,
+        )
+        return items, len(ordered), weak_items
+
+    def _items_for_rows(
+        self,
+        conn: sqlite3.Connection,
+        rows: Sequence[ScoringRow],
+        tags_map: Mapping[str, list[str]],
+        *,
+        query_norm: str,
+        terms: list[str],
+        tag_ids: Sequence[str],
+        fulltext_result: FulltextRouteResult,
+        text_scores: Mapping[str, float],
+        visual_scores: Mapping[str, float],
+        presence: VectorPresence,
+    ) -> list[dict[str, Any]]:
+        if not rows:
+            return []
+        rows_map = load_assets_by_ids(conn, [row.asset_id for row in rows])
+        page = [rows_map[row.asset_id] for row in rows if row.asset_id in rows_map]
         tag_result, fulltext_page_result = self._page_route_details(
             page, tag_ids, tags_map, fulltext_result, query_norm, terms
         )
-        items = [
+        return [
             self._search_item(
                 row, tags_map, query_norm, tag_result, fulltext_page_result, text_scores, visual_scores, presence
             )
             for row in page
         ]
-        return items, len(ordered)
 
     def _collect_signals(
         self,
@@ -331,7 +380,7 @@ class SearchService:
         terms: list[str],
         *,
         explain: bool = False,
-    ) -> tuple[list[dict[str, Any]], int, list[str], dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]], list[str], dict[str, Any]]:
         query_norm = str(filters["query"])
         signals = self._collect_signals(conn, filter_args, query_norm, terms)
         scoring_rows = load_scoring_rows(conn, list(signals.fused.keys()))
@@ -356,10 +405,39 @@ class SearchService:
             image_model=image_model_name(self.config),
             route_ids=route_ids,
         )
-        ordered, presence, diagnostics = rank_query_candidates(conn, scoring_rows, tags_map, inputs, explain=explain)
-        items, total = self._build_query_page(
+        ordered, presence, diagnostics, weak_rows = rank_query_candidates(
+            conn, scoring_rows, tags_map, inputs, explain=explain
+        )
+        items, total, weak_items = self._query_page(
             conn,
             ordered,
+            weak_rows if not ordered else [],
+            presence,
+            tags_map,
+            signals,
+            query_norm,
+            terms,
+            filters,
+        )
+        final_diagnostics = diagnostics if diagnostics is not None else empty_query_diagnostics(query_norm, terms)
+        return items, total, weak_items, signals.notes, final_diagnostics
+
+    def _query_page(
+        self,
+        conn: sqlite3.Connection,
+        ordered: Sequence[ScoringRow],
+        weak_rows: Sequence[ScoringRow],
+        presence: VectorPresence,
+        tags_map: Mapping[str, list[str]],
+        signals: _QuerySignals,
+        query_norm: str,
+        terms: list[str],
+        filters: Mapping[str, Any],
+    ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
+        return self._build_query_page(
+            conn,
+            ordered,
+            weak_rows,
             presence,
             tags_map,
             query_norm=query_norm,
@@ -370,8 +448,6 @@ class SearchService:
             visual_scores=signals.visual_scores,
             filters=filters,
         )
-        final_diagnostics = diagnostics if diagnostics is not None else empty_query_diagnostics(query_norm, terms)
-        return items, total, signals.notes, final_diagnostics
 
     def _page_route_details(
         self,
@@ -455,7 +531,7 @@ class SearchService:
                 query_norm = rewrite.query
                 effective_filters = {**filters, "query": query_norm}
                 terms = tokenize_query(query_norm, load_query_lexicon(conn, query_norm))
-                items, total, notes, diagnostics = self._search_with_query(
+                items, total, weak_items, notes, diagnostics = self._search_with_query(
                     conn, filter_args, effective_filters, terms, explain=explain
                 )
                 if explain:
@@ -468,7 +544,8 @@ class SearchService:
                     "offset": filters["offset"],
                     "notes": notes,
                     "zero_hit": total == 0,
-                    "hint": self._hint(total, notes),
+                    "hint": self._hint(total, notes, len(weak_items)),
+                    "weak_items": weak_items,
                 }
             with transaction(conn):
                 record_usage(

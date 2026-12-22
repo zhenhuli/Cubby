@@ -34,7 +34,7 @@
 2. 调 MCP `find_duplicate`（传 `file_hash`）：命中则直接结束或获取既有资产（`duplicate=true`），不再上传。
 3. 未命中：调 `get_upload_url` 取得签名上传 URL 与 `object_key`；`PUT` 文件到 8766。
 4. 封面/代理上传：视频必传 `purpose=preview` 封面（Agent 抽帧中最有代表性的一帧）；音频可传 `purpose=preview` 封面（展示用）；浏览器无法播放或播放压力大时可选传 `purpose=proxy`；分别走同样流程上传得到 `preview_key` / `proxy_key`。
-5. 调 MCP `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，命中既有资产则返回既有资产（`duplicate=true, idempotent=true`）并清理本次上传且未被引用的对象；命中归档资产时同样返回并在 `notes` 标 `duplicate_archived`（不自动恢复，可 `restore_asset` 后再 `update_asset`，或由主机主人在 Web UI 彻底删除后重传）；成功后触发向量任务。对新建资产，响应顶层带 `near_duplicates` 数组（精确重复时为空），列出同媒体类型中感知哈希汉明距离 ≤12 的既有图片/视频（最多 5 条，含 `asset_id`、`caption`、`media_type`、`status`、`distance`、`similarity`），仅提示不阻止创建，也不自动合并。
+5. 调 MCP `create_asset` 提交元数据与对象 key；库端复算 `file_hash`，命中既有资产则返回既有资产（`duplicate=true, idempotent=true`）并清理本次上传且未被引用的对象；命中归档资产时同样返回并在 `notes` 标 `duplicate_archived`（不自动恢复，可 `restore_asset` 后再 `update_asset`，或由主机主人在 Web UI 彻底删除后重传）；成功后触发向量任务。对新建资产，响应顶层带 `near_duplicates` 数组（精确重复时为空），列出同媒体类型中感知哈希汉明距离 ≤12 的既有图片/视频（最多 5 条，含 `asset_id`、`caption`、`media_type`、`status`、`distance`、`similarity`），仅提示不阻止创建，也不自动合并。创建、重复与修改响应顶层均带 `quality_warnings`（非阻断，见 03 §7.1）：提示描述偏短、标签少于 3 个、缺少 `extra_keywords` 或 `attributes`。
 6. 下载：调 MCP `get_download_url`（`variant=original|preview|proxy`）取签名 `GET /download/<token>` 地址，或由 `cubby download` 完成。
 7. 彻底删除仅主机主人可执行：先将资产归档，再通过 MCP `delete_asset`（携带内置「本机」主人令牌）或 Web UI（REST `POST /api/assets/{asset_id}/purge`，仅主机主人）提交 `confirm_asset_id` 二次确认后彻底删除；其他令牌调用均返回 `FORBIDDEN`。
 
@@ -56,11 +56,11 @@
 | `find_duplicate` | 只读 | 按 `file_hash` / `asset_key` 查重（仅精确匹配），返回命中资产（含 `status` 与 `asset_id`），不写库 |
 | `get_upload_url` | 读写 | 申请 `purpose=asset\|preview\|proxy` 的限时上传 URL 与对象 key；需写权限 |
 | `get_download_url` | 只读 | 按 `variant=original\|preview\|proxy` 申请限时下载 URL；需读权限 |
-| `create_asset` | 读写 | 按 03 §7.1 严格校验创建资产，写 FTS、感知哈希并触发向量任务；返回完整资产、`vector_status` 与顶层 `near_duplicates`（最多 5 条感知哈希近重复提示，不阻止创建） |
+| `create_asset` | 读写 | 按 03 §7.1 严格校验创建资产，写 FTS、感知哈希并触发向量任务；返回完整资产、`vector_status` 与顶层 `near_duplicates`（最多 5 条感知哈希近重复提示，不阻止创建）、`quality_warnings`（泛化检索质量软提示，非阻断） |
 | `get_asset` | 只读 | 返回单条资产完整字段 + `vector_status`（`text`/`image`：`pending\|ready\|failed\|unavailable`） |
-| `update_asset` | 读写（仅自己创建的资产） | 按 03 §7.2 修改可写字段（支持 `if_revision`）；主机可改任意资产；越权 `FORBIDDEN` |
-| `search_assets` | 只读 | 四路召回 + RRF + 相关度准入门槛（05 §3.5）+ 重排（05 §3.4）；**空查询 + 过滤/分页即资产列表**；显式过滤参数始终硬过滤且不被查询文字改写；返回 `items`、`total`（通过门槛的结果数）、`match_reason`、`notes`、`zero_hit`、`hint` |
-| `search_by_image` | 只读 | 传图搜图（05 §3.7，D-095）：`image_key` 必填，指向先用 `get_upload_url(purpose=preview, mime=image/*)` 上传的查询图片（`previews/` key，≤10 MB、≤4000 万像素，JPEG/PNG/WebP）；查询图不入库。支持与 `search_assets` 相同的硬过滤与 `limit/offset`，不支持 `query`/`sort`；用图像模型视觉塔编码查询图，与库内图片/视频封面图像向量做余弦相似度，门槛默认 `chinese-clip-vit-b16` 0.90，结果固定按相似度降序；音频不参与；返回结构同 `search_assets`，`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；模型不可用/编码失败返回零命中与 `visual: unavailable`。不写库（仅记用量），查询图片对象按孤儿宽限期回收 |
+| `update_asset` | 读写（仅自己创建的资产） | 按 03 §7.2 修改可写字段（支持 `if_revision`）；返回更新后资产并附带顶层 `quality_warnings` 软提示；主机可改任意资产；越权 `FORBIDDEN` |
+| `search_assets` | 只读 | 四路召回 + RRF + 相关度准入门槛（05 §3.5）+ 重排（05 §3.4）；**空查询 + 过滤/分页即资产列表**；显式过滤参数始终硬过滤且不被查询文字改写；返回 `items`、`total`（通过门槛的结果数）、`match_reason`、`notes`、`zero_hit`、`hint`、`weak_items`（零命中弱相关参考，最多 5 条，不计入 `total`/`zero_hit`） |
+| `search_by_image` | 只读 | 传图搜图（05 §3.7，D-095）：`image_key` 必填，指向先用 `get_upload_url(purpose=preview, mime=image/*)` 上传的查询图片（`previews/` key，≤10 MB、≤4000 万像素，JPEG/PNG/WebP）；查询图不入库。支持与 `search_assets` 相同的硬过滤与 `limit/offset`，不支持 `query`/`sort`；用图像模型视觉塔编码查询图，与库内图片/视频封面图像向量做余弦相似度，门槛默认 `chinese-clip-vit-b16` 0.90，结果固定按相似度降序；音频不参与；返回结构同 `search_assets`（`weak_items` 恒为空数组），`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；模型不可用/编码失败返回零命中与 `visual: unavailable`。不写库（仅记用量），查询图片对象按孤儿宽限期回收 |
 | `archive_asset` | 读写（仅自己创建的资产） | 归档（软删除）：`status=archived`，对象与向量保留；主机可归档任意资产 |
 | `restore_asset` | 读写（仅自己创建的资产） | 恢复归档资产为 `active`；主机可恢复任意资产 |
 | `delete_asset` | **仅主机主人（持主人令牌）** | 彻底删除：资产必须已归档且提交 `confirm_asset_id=asset_id`；删除记录、标签、向量、FTS 与对象文件，不可恢复；其他令牌调用返回 `FORBIDDEN`；Web UI 彻底删除走同一逻辑 |
@@ -75,16 +75,17 @@
 
 - **服务端 `instructions`（`initialize` 返回，精炼约 ≤3KB）**：包含以下必读要点：
   1. 入库/查询前先调 `get_contract`（`section=all` 或分别取 guides/schemas/vocabulary）；词表供打标与检索参考，不拦截、不自动改标签；检索时按 `aliases` 改写自由文本查询，不改写硬过滤；
-  2. 入库顺序：`find_duplicate` → `get_upload_url`（asset/preview/proxy）→ HTTP PUT 文件 → `create_asset` → `get_asset` 检查 `vector_status` 或用 `search_assets` 验证；传图搜图先 `get_upload_url(purpose=preview, mime=image/*)` 上传查询图，再 `search_by_image(image_key)`；
+  2. 入库顺序：`find_duplicate` → `get_upload_url`（asset/preview/proxy）→ HTTP PUT 文件 → `create_asset` → `get_asset` 检查 `vector_status` 并按大类别/子类/场景动作/用途口语四类查询自测；传图搜图先 `get_upload_url(purpose=preview, mime=image/*)` 上传查询图，再 `search_by_image(image_key)`；`quality_warnings` 为泛化检索质量软提示，非阻断，按 `code` 补齐字段；
   3. 硬规则：`caption/description/tags` 必填与长度限制；视频必传 `preview_key` 与 `technical(duration,width,height)`；音频必传 `duration` 且 `voice` 必传 `transcript`；图片 `preview_key` 与 `transcript` 必须为空；禁止伪造 `asset_key`/哈希；
-  4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。`caption` 具体一句话；`tags` 3–8 个短分类词；`extra_keywords` 放同义词/品牌/细节；`attributes` 用稳定键值；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；
+  4. 语义填写目标与标准：`description` 的目标不是还原原片，而是让 Agent 检索后做剪辑时**无需再抽帧或重新识别就能判断素材是什么、怎么拍、能怎么用**。首段约 100–200 字为检索摘要（主体 + 核心动作/状态 + 场景 + 关键属性 + 景别/风格/用途，进入文本向量）；后段补剪辑可用性信息（景别、构图、运镜、光线/色调、动作与时间变化、画面文字/水印/遮挡、声音类型、适合的段落/用途/情绪）及必要细节；只写看得见/听得到的事实，不编造不可见信息。**泛化检索视角（D-096）**：词表只是业务参考，入库时须覆盖主体（具体词 + 上位类别 + 同义词/口语词 + 常见英文词）、场景、动作、用途与用户可能的口语说法；`caption` 具体一句话；`tags` 3–8 个短分类词（大类 + 子类 + 场景）；`extra_keywords` 放同义词/上位词/口语词/英文词/细节并重要词放前；`attributes` 用稳定键记录主体/场景/动作/景别/用途；`transcript` 保留原话；避免“素材/视频/好看”等空泛词；
   5. 校验失败按 `details.errors[]` 逐字段修正后重试，不重复提交同一非法 payload；命中归档资产返回 `duplicate_archived` 时不自动复活（按 03 §7.1 处理）。
-  6. 词表维护（仅主机主人）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，修改后调用 `update_vocabulary` 完整提交 `version`/`groups`/`aliases`/`forbidden`（整体替换，未提交条目会被移除），服务端递增版本并写审计 `vocabulary.update`；规则与流程见 `vocabulary` 指南。
+  6. 检索结果与零命中：`search_assets` 文本查询零命中时 `weak_items`（最多 5 条、不计入 `total`/`zero_hit`）只是被门槛拒绝的弱相关参考，不是正常命中；可据此提示补充描述或换词；传图搜图不做弱兜底。
+  7. 词表维护（仅主机主人）：先 `get_contract(section=vocabulary)` 读取当前词表与版本，修改后调用 `update_vocabulary` 完整提交 `version`/`groups`/`aliases`/`forbidden`（整体替换，未提交条目会被移除），服务端递增版本并写审计 `vocabulary.update`；规则与流程见 `vocabulary` 指南。
 - **工具自描述（`tools/list`）**：每个工具写清用途、权限、关键参数含义与约束、副作用（是否写库/申请上传/删除）、典型错误；参数 description 与 JSON Schema 均带约束和示例；只读/读写/仅主机在描述中写明。
 - **`get_contract` 指南（单一真源 `contracts/guides/*.md`）**：
-  - `ingest`（必读）：完整入库流程逐步说明；逐字段用途、必填、上下限、填写标准与正反例；按图片、视频、音频（bgm/voice/sfx）分别给出推荐字段组合与示例；**`description` 两层写法（首段检索摘要 + 后续剪辑可用性细节）与“检索后无需抽帧/重新检测即可判断素材内容与用法”的填写目标**；视频封面帧选择（最有代表性一帧，音频可选展示封面）；词表参考用法（分组、规范标签、别名、禁用词仅供自查）；`technical` 来源；错误码与修正闭环；重复与归档重复处理；入库后用 `get_asset` / `search_assets` 验证的方法。
-  - `search`：自然语言与标签/过滤写法、传图搜图、空查询列表与分页、`match_reason`/`notes`/`zero_hit` 解读、各检索路适用场景、下载流程。
-  - `inspect`：主机巡检流程（`search_assets` 空查询翻页 → `get_asset` → 人确认 → `update_asset`）。
+  - `ingest`（必读）：完整入库流程逐步说明；逐字段用途、必填、上下限、填写标准与正反例；泛化检索写法与机器人/科技类模板（D-096）；按图片、视频、音频（bgm/voice/sfx）分别给出推荐字段组合与示例；**`description` 两层写法（首段检索摘要 + 后续剪辑可用性细节）与“检索后无需抽帧/重新检测即可判断素材内容与用法”的填写目标**；视频封面帧选择（最有代表性一帧，音频可选展示封面）；词表参考用法（分组、规范标签、别名、禁用词仅供自查）；`technical` 来源；错误码与修正闭环；重复与归档重复处理；`quality_warnings` 软提示与入库后四类泛化查询自测方法。
+  - `search`：自然语言与标签/过滤写法、传图搜图、空查询列表与分页、`match_reason`/`notes`/`zero_hit`/`weak_items` 解读、各检索路适用场景、下载流程。
+  - `inspect`：主机巡检流程（`search_assets` 空查询翻页 → `get_asset` 与泛化查询自测 → 人确认 → `update_asset` 并查看 `quality_warnings`）。
   - `vocabulary`：主机词表维护——`get_contract(section=vocabulary)` 读取当前词表 → 修改 → `update_vocabulary` 整体写回（字段上限、唯一性与单层别名校验、示例、错误处理、版本递增与审计）。
   - `get_contract` 支持 `section=guides`、`names=[...]` 限定；`section=all` 返回指南名称与摘要，不返回全文以控制上下文；指南、Schema、词表均带版本号。
 - **校验错误可操作**：`details.errors[]` 逐字段返回 `{field, code, message, hint}`，`hint` 写清期望（长度范围、缺失字段示例、该 `media_type`/`category` 的必填项）；错误顶层附 `guide`（入库为 `ingest`、词表为 `vocabulary`、检索为 `search`）与 `contract_hint`；禁止返回堆栈或含糊的“参数错误”。
@@ -150,7 +151,7 @@
 | 页面 / 区域 | 可见范围 | 内容与交互 |
 | --- | --- | --- |
 | 登录页 | 未登录时（含手动打开的 127.0.0.1） | 双栏品牌卡片：左栏品牌 logo 与名称、标题「把好素材，收进格子里。」说明与四色收纳格装饰（窄屏隐藏），右栏令牌输入与登录按钮（`POST /api/login`），文案说明「输入访问令牌登录。」与「令牌由管理员在「令牌管理」中创建；请勿在公共设备上保存。」；失败显示统一错误与限流提示；桌面/自动打开浏览器带 `#host-token=` fragment 时跳过登录页自动登录，失败提示重新启动桌面窗口 |
-| 素材库（主页） | 所有登录用户 | 自上而下为硬筛选区、搜索区、已选条件与结果：媒体类型分段（全部/图片/视频/音频）、内容分类（仅在视频（视频片段/原始素材）或音频（背景音乐/语音/音效）时出现为分段按钮，切到图片/全部自动清除分类）、状态（活跃素材/已归档）与排序（有关键词时提供「相关度」，无搜索词时为创建时间倒序）；「常用标签」取 Top 8 快捷 chips，另有「更多标签…」弹窗可搜索全部标签并点击即时切换；其下为搜索框（输入即搜带防抖，回车立即搜索，可清空；不提供「搜索」与「重置」按钮）、「以图搜图」按钮（点击选择本地 JPEG/PNG/WebP 图片，≤10 MB；选中后显示查询图片缩略图与文件名 chip，可单项清除；查询期间排序下拉禁用并固定按画面相似度排序，命中卡片显示画面相似度百分比，输入文字或「清除全部」会退出传图搜图；不把查询图片上传入库）与语义搜索状态提示（语义搜索已开启 / 当前为关键词搜索；本机身份可点「去开启语义搜索」跳到健康度）；已选条件 chips 常显并支持单项移除与「清除全部」（清空关键词、查询图片与全部筛选条件、保留当前排序），作为唯一清空入口；单一 `filters` 状态（`q/media_type/category/tags/status/sort/limit/offset`）加 `imageQuery`（本地文件、blob 预览地址、文件名），不再提供归属、批次、时长、排除标签等面向开发者的筛选；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标与命中摘要（不再显示内部归属）；后端降级时显示面向普通用户的提示，不暴露 `vector:` 原因或 CLI 命令；零命中显示「没有找到匹配的素材」与后端 `hint` 的可读说明并引导点击「清除全部」 |
+| 素材库（主页） | 所有登录用户 | 自上而下为硬筛选区、搜索区、已选条件与结果：媒体类型分段（全部/图片/视频/音频）、内容分类（仅在视频（视频片段/原始素材）或音频（背景音乐/语音/音效）时出现为分段按钮，切到图片/全部自动清除分类）、状态（活跃素材/已归档）与排序（有关键词时提供「相关度」，无搜索词时为创建时间倒序）；「常用标签」取 Top 8 快捷 chips，另有「更多标签…」弹窗可搜索全部标签并点击即时切换；其下为搜索框（输入即搜带防抖，回车立即搜索，可清空；不提供「搜索」与「重置」按钮）、「以图搜图」按钮（点击选择本地 JPEG/PNG/WebP 图片，≤10 MB；选中后显示查询图片缩略图与文件名 chip，可单项清除；查询期间排序下拉禁用并固定按画面相似度排序，命中卡片显示画面相似度百分比，输入文字或「清除全部」会退出传图搜图；不把查询图片上传入库）与语义搜索状态提示（语义搜索已开启 / 当前为关键词搜索；本机身份可点「去开启语义搜索」跳到健康度）；已选条件 chips 常显并支持单项移除与「清除全部」（清空关键词、查询图片与全部筛选条件、保留当前排序），作为唯一清空入口；单一 `filters` 状态（`q/media_type/category/tags/status/sort/limit/offset`）加 `imageQuery`（本地文件、blob 预览地址、文件名），不再提供归属、批次、时长、排除标签等面向开发者的筛选；网格/列表视图切换；卡片：图片用原图、视频用 `preview`（无则占位）、音频用封面或默认图标，附媒体类型角标、归档角标与命中摘要（不再显示内部归属）；后端降级时显示面向普通用户的提示，不暴露 `vector:` 原因或 CLI 命令；零命中显示「没有找到匹配的素材」与后端 `hint` 的可读说明并引导点击「清除全部」；若响应存在 `weak_items`，在零命中下方显示「弱相关参考（未通过正常匹配门槛，不计入结果总数）」分区，以虚线卡片/列表行展示并保留命中摘要与详情入口 |
 | 素材详情 | 所有登录用户 | 顶部返回链接、状态标签与媒体类型/分类，操作按钮（编辑 / 收起编辑、归档、恢复、下载原文件）；左栏媒体舞台与播放器（`/api/assets/{id}/media`，支持 Range；有 `proxy` 时可切换原文件/轻量播放版），已归档且本机身份时显示「彻底删除」危险区（需输入素材标题确认，请求仍提交 `confirm_asset_id`）；右栏卡片：概览（标题、描述、标签、内容分类、补充关键词、上传者、时间、批次仅在存在时显示，不显示修订号与内部 ID）、相似素材（存在感知哈希近重复时显示，列出标题、媒体类型/归档状态与相似度，点击切换到对应素材）、属性（非空才显示）、文件信息（尺寸/时长/大小/格式/原文件名）、逐字稿（非空，折叠）、折叠「详细信息（ID、索引与存储）」（素材 ID、数据版本、文本/图像索引状态、校验、存储位置等排查信息）；编辑态主字段为标题/描述/标签/补充关键词/内容分类，「更多字段（属性、批次）」与逐字稿分别放在可折叠区域；`vector_status` 仅在详细信息中以就绪/处理中/失败/未启用展示，不阻断浏览 |
 | 归档视图 | 所有登录用户 | 不单独建页，素材库状态筛选切到“已归档”即可；写令牌可恢复自己创建的资产，本机身份可恢复/彻底删除任意归档资产 |
 | 健康度 / 总览 | 所有登录用户可看健康度；开启说明仅本机身份 | 页头「刷新」；顶部状态横幅（运行正常 / 有 N 条建议 / 有需要处理的问题，附更新时间）；「建议处理」仅一条面向普通用户的「启用语义搜索」（文本模型、图像模型任一不可用或向量关闭时出现），本机身份点「开启方法」打开弹窗复制 `cubby models pull all`，非本机提示「需要管理员开启」；三张统计卡：素材总数（含活跃/归档与媒体类型分布）、占用空间、语义搜索（已开启/未开启）；分类与标签分布；检索能力卡（仅可用且覆盖总数 >0 时显示文本/用文字搜图覆盖进度条）；运行状态（素材数据、视频封面完整性）；不显示「技术详情」折叠区与「重算向量」按钮（`POST /api/vector/reindex` 保留为 API/运维能力）；主界面不出现 MCP 工具名、HTTP 方法、令牌术语或内部版本号 |

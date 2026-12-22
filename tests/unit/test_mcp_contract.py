@@ -300,7 +300,7 @@ def test_guide_schema_examples_validate() -> None:
     root = _Path(__file__).resolve().parents[2]
     text = (root / "contracts" / "guides" / "ingest.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```json asset_create\n(.*?)```", text, flags=re.S)
-    assert len(blocks) == 5
+    assert len(blocks) == 6
     for block in blocks:
         payload = json.loads(block)
         validate_schema("asset_create.json", payload)

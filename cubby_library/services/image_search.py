@@ -147,6 +147,7 @@ class ImageSearchService:
             "notes": list(notes or []),
             "zero_hit": True,
             "hint": _HINTS[reason],
+            "weak_items": [],
         }
 
     def _record(self, conn: sqlite3.Connection, principal: Principal, result: Mapping[str, Any]) -> None:
@@ -230,6 +231,7 @@ class ImageSearchService:
             "notes": [],
             "zero_hit": False,
             "hint": "",
+            "weak_items": [],
         }
 
     def _run(self, principal: Principal, data: bytes, mime: str, payload: Mapping[str, Any]) -> dict[str, Any]:

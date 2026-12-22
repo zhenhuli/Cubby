@@ -12,12 +12,16 @@ from cubby_library.retrieval.constants import (
     DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
+    DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR,
+    DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR,
     IMAGE_QUERY_RELEVANCE_FLOORS,
     LEXICAL_ADMISSION_RULES,
     LEXICAL_COVERAGE_FLOOR,
     SEMANTIC_RELATIVE_CUTOFF,
     TEXT_RELEVANCE_FLOORS,
     VISUAL_RELEVANCE_FLOORS,
+    WEAK_TEXT_RELEVANCE_FLOORS,
+    WEAK_VISUAL_RELEVANCE_FLOORS,
 )
 from cubby_library.retrieval.features import exact_match_score, fulltext_coverage, tag_coverage
 from cubby_library.storage.assets import ScoringRow
@@ -73,6 +77,14 @@ def audio_text_relevance_floor(model_name: str) -> float:
 
 def visual_relevance_floor(model_name: str) -> float:
     return VISUAL_RELEVANCE_FLOORS.get(model_name, DEFAULT_VISUAL_RELEVANCE_FLOOR)
+
+
+def weak_text_relevance_floor(model_name: str) -> float:
+    return WEAK_TEXT_RELEVANCE_FLOORS.get(model_name, DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR)
+
+
+def weak_visual_relevance_floor(model_name: str) -> float:
+    return WEAK_VISUAL_RELEVANCE_FLOORS.get(model_name, DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR)
 
 
 def image_query_relevance_floor(model_name: str) -> float:

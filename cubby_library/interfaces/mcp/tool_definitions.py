@@ -193,7 +193,10 @@ def _create_asset_tool() -> dict[str, Any]:
         "owner 由令牌名称自动写入。asset_key 必须来自 get_upload_url 且文件已上传；"
         "库端复算 file_hash，重复内容返回既有资产（duplicate=true, idempotent=true；"
         "归档资产 notes 含 duplicate_archived，不自动恢复）；新建图片/视频响应顶层 near_duplicates"
-        " 返回同媒体类型感知哈希近重复提示（最多 5 条，不阻止创建，需与精确重复区分）；视频必须提供 preview_key 与"
+        " 返回同媒体类型感知哈希近重复提示（最多 5 条，不阻止创建，需与精确重复区分）；响应顶层 quality_warnings"
+        " 是泛化检索质量软提示（描述偏短、标签少于 3 个、缺 extra_keywords/attributes，"
+        "非阻断，按 code 补齐后可 update_asset）；"
+        "入库后按大类别/子类/场景动作/用途口语四类查询自测。视频必须提供 preview_key 与"
         " technical{duration,width,height}；音频提供 category 与 technical{duration}，voice 还需 transcript；"
         "图片不接受 technical/preview_key/proxy_key/transcript。字段错误返回 INVALID_ARGUMENT 与 details.errors。",
         _contract_schema("asset_create.json"),
@@ -227,6 +230,7 @@ def _update_asset_tool() -> dict[str, Any]:
         "【权限：读写（仅自己创建的资产，主机可改任意资产）】按 asset_update.json 修改可写字段"
         "（category/caption/description/tags/extra_keywords/attributes/transcript/batch_id/preview_key/proxy_key），"
         "支持 if_revision 乐观锁（冲突返回 REVISION_CONFLICT 与 details.current_revision）；"
+        "响应为更新后资产并附带顶层 quality_warnings 软提示（非阻断，按提示补齐泛化检索字段）；"
         "未知或不可变字段返回 INVALID_ARGUMENT；越权返回 FORBIDDEN（details.reason=not_owner/read_only）。",
         _update_asset_schema(),
     )
@@ -243,7 +247,8 @@ def _search_assets_tool() -> dict[str, Any]:
         "硬过滤（media_type/category/tags 等）先于召回且只由显式参数控制，不被查询文字改写。支持 query、"
         "media_type、category、tags、exclude_tags、status、owner、batch_id、duration_min/max、limit、offset、"
         "sort；返回 items（每条含 match_reason 与 vector_status）、total（通过门槛的结果数）、limit、offset、"
-        "notes、zero_hit、hint。不写库（仅记录用量）。",
+        "notes、zero_hit、hint、weak_items（零命中弱相关参考，最多 5 条，不计入 total/zero_hit，不是正常命中）。"
+        "不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )
 
@@ -265,7 +270,8 @@ def _search_by_image_tool() -> dict[str, Any]:
         "查询图用图像模型视觉塔编码，与库内图片原图及视频封面图像向量做余弦相似度，仅返回达到"
         "按模型校准门槛的结果并固定按相似度降序（不支持 sort）。硬过滤（media_type/category/tags/"
         "exclude_tags/status/owner/batch_id/duration_min/max）与分页 limit/offset 与 search_assets 同义；"
-        '音频无图像向量，不参与匹配。返回结构与 search_assets 相同，match_reason.routes=["visual"]、'
+        "音频无图像向量，不参与匹配。返回结构与 search_assets 相同（weak_items 恒为空数组），"
+        'match_reason.routes=["visual"]、'
         "visual_sim 为画面相似度（0–1）；模型不可用/编码失败时 notes 含 visual: unavailable 且零命中。"
         "不写库（仅记录用量）；查询图片对象不上传入库，按孤儿对象宽限期回收。",
         {

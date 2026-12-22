@@ -221,6 +221,8 @@
   .card-sub { color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
   .match-chip { color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .weak-head { grid-column: 1 / -1; width: 100%; background: var(--info-soft); border: 1px dashed #B7CCDE; color: #274761; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.55; }
+  .weak-card, .weak-row { border-style: dashed; }
   .list { display: flex; flex-direction: column; gap: 8px; }
   .list-row { display: grid; grid-template-columns: 104px minmax(180px, 2fr) minmax(130px, 1.2fr) minmax(160px, 1.5fr) auto; gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
   .list-row:hover, .list-row:focus-visible { border-color: var(--line-strong); box-shadow: var(--shadow-hover); outline: none; }
@@ -1598,7 +1600,7 @@ function assetSubText(asset) {
   if (asset.category) { parts.push(categoryLabel(asset.category)); }
   return parts.join(" · ");
 }
-function buildCard(asset) {
+function buildCard(asset, isWeak = false) {
   const body = el("div", { class: "card-body" });
   body.appendChild(el("div", { class: "card-title", text: asset.caption }));
   body.appendChild(el("div", { class: "card-sub", text: assetSubText(asset) }));
@@ -1617,12 +1619,12 @@ function buildCard(asset) {
   const badge = vectorBadgeForAsset(asset);
   if (badge) { foot.appendChild(badge); }
   if (foot.childNodes.length) { body.appendChild(foot); }
-  const card = el("article", { class: "card", tabindex: "0", role: "button" }, [cardPreview(asset, "card-media"), body]);
+  const card = el("article", { class: "card" + (isWeak ? " weak-card" : ""), tabindex: "0", role: "button" }, [cardPreview(asset, "card-media"), body]);
   card.addEventListener("click", () => openDetailFromEvent(asset.asset_id));
   card.addEventListener("keydown", (event) => { if (event.key === "Enter") { openDetailFromEvent(asset.asset_id); } });
   return card;
 }
-function buildListRow(asset) {
+function buildListRow(asset, isWeak = false) {
   const tagRow = el("div", { class: "tag-row" });
   for (const tag of (asset.tags || []).slice(0, 4)) { tagRow.appendChild(el("span", { class: "tag", text: tag })); }
   const summary = (state.filters.q || hasImageQuery()) ? matchSummary(asset.match_reason) : (asset.description || "");
@@ -1630,7 +1632,7 @@ function buildListRow(asset) {
   const badge = vectorBadgeForAsset(asset);
   if (badge) { actions.appendChild(badge); }
   actions.appendChild(el("span", { class: "list-open", text: "详情 →" }));
-  const row = el("div", { class: "list-row", tabindex: "0", role: "button" }, [
+  const row = el("div", { class: "list-row" + (isWeak ? " weak-row" : ""), tabindex: "0", role: "button" }, [
     cardPreview(asset, "thumb"),
     el("div", { class: "list-main" }, [
       el("div", { class: "card-title", text: asset.caption }),
@@ -1655,9 +1657,12 @@ function renderLibrary() {
   byId("view-list").classList.toggle("active", state.view === "list");
   if (!data) { return; }
   const total = Number(data.total || 0);
+  const weakItems = Array.isArray(data.weak_items) ? data.weak_items : [];
   const page = Math.floor(state.filters.offset / state.filters.limit) + 1;
   const pages = Math.max(1, Math.ceil(total / state.filters.limit));
-  metaBox.textContent = "共 " + total + " 条 · 第 " + page + " / " + pages + " 页";
+  metaBox.textContent = total === 0 && weakItems.length
+    ? "共 0 条精确匹配 · 弱相关参考 " + weakItems.length + " 条"
+    : "共 " + total + " 条 · 第 " + page + " / " + pages + " 页";
   if (data.notes && data.notes.length) {
     notesBox.textContent = hasImageQuery()
       ? "图像模型暂不可用，暂时无法完成传图搜图。"
@@ -1684,6 +1689,19 @@ function renderLibrary() {
       resultBox.appendChild(buildListRow(asset));
     } else {
       resultBox.appendChild(buildCard(asset));
+    }
+  }
+  if (total === 0 && weakItems.length) {
+    resultBox.appendChild(el("div", {
+      class: "weak-head",
+      text: "弱相关参考（未通过正常匹配门槛，不计入结果总数；可核对素材或补充描述后重试）"
+    }));
+    for (const asset of weakItems) {
+      if (state.view === "list") {
+        resultBox.appendChild(buildListRow(asset, true));
+      } else {
+        resultBox.appendChild(buildCard(asset, true));
+      }
     }
   }
   byId("page-info").textContent = "第 " + page + " / " + pages + " 页";

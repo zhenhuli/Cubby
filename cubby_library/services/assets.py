@@ -23,6 +23,7 @@ from cubby_library.services.asset_helpers import (
     duplicate_response,
     update_audit_detail,
 )
+from cubby_library.services.asset_quality import quality_warnings
 from cubby_library.services.media import (
     probe_asset_object,
     validate_preview_object,
@@ -467,11 +468,11 @@ class AssetService:
                 if if_revision is not None and if_revision != row.revision:
                     raise _revision_conflict(row.revision)
                 if not patch:
-                    return self._asset_payload(conn, row)
+                    return self._update_payload(self._asset_payload(conn, row))
                 values, tags = self._merged_values(row, patch, existing_tags)
                 changes = self._changed_fields(row, values, existing_tags, tags)
                 if not changes:
-                    return self._asset_payload(conn, row)
+                    return self._update_payload(self._asset_payload(conn, row))
                 updated = self._row_with_values(row, values, utc_now_iso())
                 if not update_asset_row(conn, updated):
                     raise CubbyError("NOT_FOUND", "资产不存在", details={"asset_id": asset_id})
@@ -498,7 +499,12 @@ class AssetService:
                     self.runtime.invalidate(modality)
                 self.runtime.enqueue(asset_id)
         assert result is not None
-        return result
+        return self._update_payload(result)
+
+    @staticmethod
+    def _update_payload(asset: dict[str, Any]) -> dict[str, Any]:
+        """修改响应附带非阻断质量提示；不改变存储字段与资产契约。"""
+        return {**asset, "quality_warnings": quality_warnings(asset)}
 
     def archive_asset(self, principal: Principal, asset_id: str) -> dict[str, Any]:
         with self._connection() as conn, transaction(conn):

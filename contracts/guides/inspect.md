@@ -21,12 +21,14 @@
 
 对候选资产调用 `get_asset(asset_id)`，核对：
 
-- `caption` 是否具体一句话；`description` 是否按两层写法覆盖主体、动作、场景、景别、运镜、光线与用途，避免空泛词；
-- `tags` 是否 3–8 个准确短词；`extra_keywords` 是否与 `tags` 重复；
+- `caption` 是否具体一句话；`description` 是否按两层写法覆盖主体、动作、场景、景别、运镜、光线与用途，避免空泛词，并在首段覆盖主体上位类别、同义词/口语词与用途；
+- `tags` 是否 3–8 个准确短词（覆盖大类和具体子类）；`extra_keywords` 是否补充了同义词、上位类别、口语说法或英文常用词，且不与 `tags` 重复；`attributes` 是否用稳定键记录主体/场景/动作/景别/用途；
 - 视频是否 `preview_key` 非空且封面有代表性；`technical{duration,width,height}` 是否与文件一致；
 - 音频 `category` 是否准确，`voice` 是否具备 `transcript`；
 - 图片是否误传 `technical` / `preview_key` / `proxy_key` / 非空 `transcript`；
 - `owner`、`batch_id`、`attributes` 是否符合团队约定。
+
+泛化检索可搜性检查（D-096）：以用户可能的口语/泛化视角试搜四类查询——大类别（如“机器人”）、子类（如“人形机器人”）、场景/动作（如“工厂 机器人 搬运”）、用途/口语（如“科技发布会 开场 空镜”）。搜不到或排名靠后时记录缺口，并查看零命中响应中的 `weak_items` 作为参考；补齐主体上位词、同义词、场景、动作或用途后再测。
 
 ## 4. 人工确认与修订
 
@@ -35,7 +37,7 @@
    - 仅提交要修改的字段；未知/不可变字段（如 `technical`、`asset_key`、`media_type`、`file_hash`、`owner`）会被拒绝；
    - `if_revision` 不匹配返回 `REVISION_CONFLICT` 与 `details.current_revision`，重新 `get_asset` 后重试；
    - 越权返回 `FORBIDDEN`（`details.reason` 为 `not_owner` / `read_only` / `host_only`）。
-3. 修改成功后 `revision` 加 1，`updated_at` 更新，审计记录 `asset.update`（记录改变字段名与旧值摘要），FTS 同事务重建。
+3. 修改成功后 `revision` 加 1，`updated_at` 更新，审计记录 `asset.update`（记录改变字段名与旧值摘要），FTS 同事务重建；响应顶层 `quality_warnings` 是泛化检索质量软提示（非阻断），若仍提示描述偏短、标签少于 3 个、缺少 `extra_keywords` 或 `attributes`，按 `hint` 继续补全并重测四类泛化查询。
 
 ## 5. 归档与彻底删除
 

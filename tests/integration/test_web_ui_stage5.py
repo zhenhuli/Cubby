@@ -63,6 +63,7 @@ def test_index_html_csp_nonce_and_no_external_assets(tmp_path: Path) -> None:
             "本机模式",
             "局域网模式",
             "以图搜图",
+            "弱相关参考",
             "语义搜索",
             "常用标签",
             "分组与标签",

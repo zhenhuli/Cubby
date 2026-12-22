@@ -42,6 +42,14 @@ LEXICAL_COVERAGE_FLOOR = 0.5
 SEMANTIC_RELATIVE_CUTOFF = 0.83
 LEXICAL_ADMISSION_RULES: frozenset[str] = frozenset({"field_exact", "tag_coverage", "fulltext_coverage"})
 
+# 零命中弱相关参考（D-096）：仅在严格准入结果 total=0 时作为单独 weak_items 输出，
+# 不计入 items/total/zero_hit，不改变评测口径；阈值低于对应语义准入门槛，只做核对与补充描述提示。
+WEAK_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.47}
+DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR = 0.47
+WEAK_VISUAL_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.42}
+DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR = 0.42
+WEAK_FALLBACK_MAX_ITEMS = 5
+
 # 音频只有文本语义证据（没有视觉模态做补充），D-089 起语义准入使用更高的文本门槛；
 # 校准自真实库：近域误报 0.548–0.556、非 gold 弱尾部 0.575–0.584、真值语义命中最低 0.606。
 AUDIO_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.59}

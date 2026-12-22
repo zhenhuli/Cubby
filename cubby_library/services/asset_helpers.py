@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
+from cubby_library.services.asset_quality import quality_warnings
 from cubby_library.storage.assets import AssetRow
 
 _SUMMARY_TEXT_LIMIT = 40
@@ -72,6 +73,7 @@ def duplicate_response(
         "notes": notes,
         "near_duplicates": list(near_duplicates or []),
         "vector_status": dict(asset["vector_status"]),
+        "quality_warnings": quality_warnings(asset),
     }
 
 
@@ -83,4 +85,5 @@ def create_response(asset: dict[str, Any], *, near_duplicates: list[dict[str, An
         "notes": [],
         "near_duplicates": list(near_duplicates or []),
         "vector_status": dict(asset["vector_status"]),
+        "quality_warnings": quality_warnings(asset),
     }

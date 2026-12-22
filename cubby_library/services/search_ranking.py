@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from cubby_library.retrieval.constants import WEAK_FALLBACK_MAX_ITEMS
 from cubby_library.retrieval.features import (
     CandidateScore,
     FeatureInput,
@@ -24,6 +25,8 @@ from cubby_library.retrieval.gate import (
     semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
+    weak_text_relevance_floor,
+    weak_visual_relevance_floor,
 )
 from cubby_library.retrieval.routes import FulltextRouteResult
 from cubby_library.services.search_diagnostics import build_ranking_diagnostics
@@ -404,6 +407,43 @@ def _rank_context(
     return admitted_fused, presence, ctx
 
 
+def _weak_rows(
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    inputs: RankingInputs,
+    ctx: ScoringContext,
+) -> list[ScoringRow]:
+    """零命中时筛出被准入门槛拒绝、但语义接近的候选，按重排总分降序，最多 5 条。"""
+    evidence_map = _gate_evidence_map(
+        scoring_rows,
+        tags_map,
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        tag_ids=inputs.tag_ids,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        text_model=inputs.text_model,
+        image_model=inputs.image_model,
+    )
+    text_floor = weak_text_relevance_floor(inputs.text_model)
+    visual_floor = weak_visual_relevance_floor(inputs.image_model)
+    weak_ids = {
+        asset_id
+        for asset_id, evidence in evidence_map.items()
+        if not evidence.admitted
+        and (
+            (evidence.text_sim is not None and evidence.text_sim >= text_floor)
+            or (evidence.visual_sim is not None and evidence.visual_sim >= visual_floor)
+        )
+    }
+    if not weak_ids:
+        return []
+    weak_fused = {asset_id: score for asset_id, score in inputs.fused.items() if asset_id in weak_ids}
+    scored, _details = _score_fused(scoring_rows, tags_map, weak_fused, ctx, explain=False)
+    return _order_rows(scored, "relevance")[:WEAK_FALLBACK_MAX_ITEMS]
+
+
 def rank_query_candidates(
     conn: sqlite3.Connection,
     scoring_rows: Mapping[str, ScoringRow],
@@ -411,7 +451,7 @@ def rank_query_candidates(
     inputs: RankingInputs,
     *,
     explain: bool = False,
-) -> tuple[list[ScoringRow], VectorPresence, dict[str, Any] | None]:
+) -> tuple[list[ScoringRow], VectorPresence, dict[str, Any] | None, list[ScoringRow]]:
     admitted_fused, presence, ctx = _rank_context(conn, scoring_rows, tags_map, inputs)
     if explain:
         all_scored, details = _score_fused(scoring_rows, tags_map, inputs.fused, ctx, explain=True)
@@ -419,9 +459,10 @@ def rank_query_candidates(
     else:
         scored, details = _score_fused(scoring_rows, tags_map, admitted_fused, ctx, explain=False)
     ordered = _order_rows(scored, inputs.sort)
+    weak_rows = [] if ordered else _weak_rows(scoring_rows, tags_map, inputs, ctx)
     if not explain:
-        return ordered, presence, None
+        return ordered, presence, None, weak_rows
     diagnostics = _explain_ranking(
         scoring_rows, tags_map, inputs, admitted_fused=admitted_fused, details=details, ordered=ordered
     )
-    return ordered, presence, diagnostics
+    return ordered, presence, diagnostics, weak_rows

@@ -17,7 +17,12 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 200 }
     },
     "zero_hit": { "type": "boolean" },
-    "hint": { "type": "string", "maxLength": 1000 }
+    "hint": { "type": "string", "maxLength": 1000 },
+    "weak_items": {
+      "type": "array",
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/search_item" }
+    }
   },
   "additionalProperties": false,
   "$defs": {
