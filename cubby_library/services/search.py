@@ -19,9 +19,11 @@ from cubby_library.embedding.encoders import encode_query
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
+from cubby_library.retrieval import constants as retr_constants
 from cubby_library.retrieval.aliases import apply_vocabulary_aliases
 from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, RRF_K, TAG_WEIGHT
 from cubby_library.retrieval.gate import effective_neg_terms
+from cubby_library.retrieval.ltr import resolve_ltr_params_for_request
 from cubby_library.retrieval.routes import FulltextRouteResult, QueryPlan, fulltext_route_index, parse_query_plan
 from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.search_diagnostics import empty_query_diagnostics
@@ -36,6 +38,13 @@ from cubby_library.services.search_hints import (
     resolve_zero_hit_stage,
 )
 from cubby_library.services.search_items import PageContext, build_list_result, build_query_page
+from cubby_library.services.search_multiview import (
+    apply_mmr_if_requested,
+    build_view_score_map,
+    load_extra_text_views,
+    merge_text_route_ids,
+    update_diagnostic_ranks,
+)
 from cubby_library.services.search_ranking import RankingInputs, rank_query_candidates
 from cubby_library.storage.asset_terms import load_query_lexicon, rank_tag_matches
 from cubby_library.storage.assets import (
@@ -78,6 +87,8 @@ class _QuerySignals:
     notes: list[str]
     fused: dict[str, float]
     direct_hit_ids: frozenset[str]
+    view_scores: Mapping[str, Mapping[str, float]]
+    loaded_text: LoadedVectors | None
 
     def page_context(self, query_norm: str, terms: list[str]) -> PageContext:
         return PageContext(
@@ -137,6 +148,18 @@ def _enrich_scores(outcome: _SemanticOutcome, fused_ids: Sequence[str]) -> dict[
     if missing:
         merged.update(outcome.loaded.scores_for(outcome.query_vector, missing))
     return merged
+
+
+def _stage_counts_for(hard_pool: int, signals: _QuerySignals, total: int) -> dict[str, int]:
+    return query_stage_counts(
+        hard_filter_pool=hard_pool,
+        tag_route=len(signals.tag_ids),
+        fulltext_route=len(signals.fulltext_result.ids),
+        text_route=len(signals.text_ids),
+        visual_route=len(signals.visual_ids),
+        fused=len(signals.fused),
+        admitted=total,
+    )
 
 
 class SearchService:
@@ -263,6 +286,35 @@ class SearchService:
             k=ROUTE_K,
         )
 
+    def _merge_text_semantics(
+        self,
+        conn: sqlite3.Connection,
+        text_out: _SemanticOutcome,
+        allowed: set[str] | None,
+        excluded: set[str] | None,
+    ) -> tuple[list[str], dict[str, LoadedVectors]]:
+        """复用已编码查询向量做多视图合并；返回合并文本路 ID 与非空额外视图矩阵。"""
+        multiview = bool(retr_constants.MULTIVIEW_ENABLED)
+        encoder = self.provider.text_encoder()
+        model_name = encoder.model_name if encoder is not None else text_model_name(self.config)
+        extra = load_extra_text_views(
+            self.cache,
+            conn,
+            model_name,
+            multiview_enabled=multiview and text_out.query_vector is not None,
+        )
+        merged_ids = merge_text_route_ids(
+            text_out.ids,
+            text_out.scores,
+            extra,
+            text_out.query_vector,
+            allowed,
+            excluded,
+            route_k=ROUTE_K,
+            multiview_enabled=multiview,
+        )
+        return list(merged_ids), extra
+
     def _collect_signals(
         self,
         conn: sqlite3.Connection,
@@ -286,23 +338,28 @@ class SearchService:
         fulltext_result = self._fulltext_route(conn, allowed, excluded, terms, filter_sql, filter_params)
         text_out = self._semantic_route(conn, "text", query_norm, allowed, excluded)
         visual_out = self._semantic_route(conn, "image", query_norm, allowed, excluded)
+        merged_text_ids, extra_views = self._merge_text_semantics(conn, text_out, allowed, excluded)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_out.degraded, visual_out.degraded)
-        routes = {"tag": tag_ids, "fulltext": fulltext_result.ids, "text": text_out.ids, "visual": visual_out.ids}
+        routes = {"tag": tag_ids, "fulltext": fulltext_result.ids, "text": merged_text_ids, "visual": visual_out.ids}
         fused = rrf_fuse(routes)
         direct_ids = _direct_hit_ids(conn, query_norm, filter_sql, filter_params)
         for asset_id in sorted(direct_ids):
             fused.setdefault(asset_id, 1.0 / (RRF_K + 1))
         fused_keys = list(fused.keys())
+        text_scores = _enrich_scores(text_out, fused_keys)
+        view_scores = build_view_score_map(text_scores, extra_views, text_out.query_vector, fused_keys)
         return _QuerySignals(
             tag_ids=tag_ids,
             fulltext_result=fulltext_result,
-            text_ids=tuple(text_out.ids),
+            text_ids=tuple(merged_text_ids),
             visual_ids=tuple(visual_out.ids),
-            text_scores=_enrich_scores(text_out, fused_keys),
+            text_scores=text_scores,
             visual_scores=_enrich_scores(visual_out, fused_keys),
             notes=notes,
             fused=fused,
             direct_hit_ids=direct_ids,
+            view_scores=view_scores if retr_constants.MULTIVIEW_ENABLED else {"full": dict(text_scores)},
+            loaded_text=text_out.loaded,
         )
 
     def _ranking_inputs(
@@ -311,8 +368,12 @@ class SearchService:
         filters: Mapping[str, Any],
         terms: list[str],
         neg_terms: Sequence[str],
-    ) -> RankingInputs:
-        return RankingInputs(
+    ) -> tuple[RankingInputs, str | None]:
+        mode, ltr_params, fallback_note = resolve_ltr_params_for_request()
+        notes = list(signals.notes)
+        if fallback_note and fallback_note not in notes:
+            notes.append(fallback_note)
+        inputs = RankingInputs(
             query_norm=str(filters["query"]),
             terms=terms,
             sort=str(filters["sort"]),
@@ -321,7 +382,7 @@ class SearchService:
             fulltext_result=signals.fulltext_result,
             text_scores=signals.text_scores,
             visual_scores=signals.visual_scores,
-            notes=signals.notes,
+            notes=notes,
             text_model=text_model_name(self.config),
             image_model=image_model_name(self.config),
             route_ids={
@@ -332,7 +393,11 @@ class SearchService:
             },
             neg_terms=neg_terms,
             direct_hit_ids=signals.direct_hit_ids,
+            view_scores=signals.view_scores,
+            ranker_mode=mode,
+            ltr_params=ltr_params,
         )
+        return inputs, fallback_note
 
     def _search_with_query(
         self,
@@ -349,9 +414,17 @@ class SearchService:
         signals = self._collect_signals(conn, filter_args, query_norm, terms)
         scoring_rows: dict[str, ScoringRow] = load_scoring_rows(conn, list(signals.fused.keys()))
         tags_map = load_tags_for_assets(conn, list(scoring_rows))
-        inputs = self._ranking_inputs(signals, filters, terms, neg_terms)
+        inputs, fallback_note = self._ranking_inputs(signals, filters, terms, neg_terms)
         ordered, presence, diagnostics, weak_rows = rank_query_candidates(
             conn, scoring_rows, tags_map, inputs, explain=explain
+        )
+        ordered = apply_mmr_if_requested(
+            ordered,
+            signals.text_scores,
+            signals.loaded_text,
+            diversity=str(filters.get("diversity", "off")),
+            sort=str(filters["sort"]),
+            query_norm=query_norm,
         )
         items, total, weak_items = build_query_page(
             conn,
@@ -365,18 +438,15 @@ class SearchService:
             self._item_status,
         )
         hard_pool = count_assets_filtered(conn, **filter_args)
-        zero_hit_stage = resolve_zero_hit_stage(total, hard_pool, signals.notes, len(signals.fused))
-        stage_counts = query_stage_counts(
-            hard_filter_pool=hard_pool,
-            tag_route=len(signals.tag_ids),
-            fulltext_route=len(signals.fulltext_result.ids),
-            text_route=len(signals.text_ids),
-            visual_route=len(signals.visual_ids),
-            fused=len(signals.fused),
-            admitted=total,
-        )
+        zero_hit_stage = resolve_zero_hit_stage(total, hard_pool, inputs.notes, len(signals.fused))
+        stage_counts = _stage_counts_for(hard_pool, signals, total)
         final_diagnostics = diagnostics if diagnostics is not None else empty_query_diagnostics(query_norm, terms)
-        return _QueryOutcome(items, total, weak_items, signals.notes, final_diagnostics, stage_counts, zero_hit_stage)
+        if explain:
+            update_diagnostic_ranks(final_diagnostics, ordered)
+            final_diagnostics["ranker_fallback"] = fallback_note is not None
+        return _QueryOutcome(
+            items, total, weak_items, list(inputs.notes), final_diagnostics, stage_counts, zero_hit_stage
+        )
 
     def search(self, principal: Principal, payload: Mapping[str, Any]) -> dict[str, Any]:
         result, _diagnostics = self._search_impl(principal, payload, explain=False)

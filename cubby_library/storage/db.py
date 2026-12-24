@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 _PRAGMAS = (
     "PRAGMA busy_timeout=5000",
     "PRAGMA journal_mode=WAL",
@@ -157,6 +157,21 @@ def _backfill_fts_v6(conn: sqlite3.Connection) -> None:
     rebuild_all_fts(conn)
 
 
+_EMBEDDINGS_VIEW_STATEMENTS: tuple[str, ...] = (
+    "CREATE TABLE asset_embeddings_v7 ("
+    "asset_id TEXT NOT NULL REFERENCES assets(asset_id) ON DELETE CASCADE, "
+    "modality TEXT NOT NULL CHECK (modality IN ('text','image')), "
+    "model TEXT NOT NULL, dim INTEGER NOT NULL, vec BLOB NOT NULL, "
+    "text_hash TEXT NOT NULL, updated_at TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'full', "
+    "PRIMARY KEY (asset_id, modality, model, view))",
+    "INSERT INTO asset_embeddings_v7(asset_id, modality, model, dim, vec, text_hash, updated_at, view) "
+    "SELECT asset_id, modality, model, dim, vec, text_hash, updated_at, 'full' FROM asset_embeddings",
+    "DROP TABLE asset_embeddings",
+    "ALTER TABLE asset_embeddings_v7 RENAME TO asset_embeddings",
+    "CREATE INDEX idx_asset_embeddings_model_view ON asset_embeddings(modality, model, view, asset_id)",
+)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, _SCHEMA_STATEMENTS),
     Migration(2, _VECTOR_FAILURES_STATEMENTS),
@@ -164,6 +179,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(4, _HOST_TOKEN_STATEMENTS),
     Migration(5, _VISUAL_HASH_STATEMENTS),
     Migration(6, _TOKEN_FTS_STATEMENTS, handler=_backfill_fts_v6),
+    Migration(7, _EMBEDDINGS_VIEW_STATEMENTS),
 )
 
 

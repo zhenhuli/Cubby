@@ -256,7 +256,8 @@ def _search_assets_tool() -> dict[str, Any]:
         "admission_rejected 表示有候选但相关度不够，优先补充更具体的主体/场景词或换同义说法，不要乱加 tags 硬过滤。"
         "weak_items 只是弱相关参考（最多 5 条，不计入 total/zero_hit），不是正常命中。"
         "支持 media_type、category、tags、exclude_tags、status、owner、batch_id、"
-        "duration_min/max、limit、offset、sort。"
+        "duration_min/max、limit、offset、sort；可选 diversity（默认 off，仅在 sort=relevance 非空查询下传 light 时"
+        "对前 50 已准入结果轻度打散、跨页无重漏）。"
         "不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )
@@ -267,6 +268,7 @@ def _search_by_image_tool() -> dict[str, Any]:
     properties = dict(base.get("properties", {}))
     properties.pop("query", None)
     properties.pop("sort", None)
+    properties.pop("diversity", None)
     properties["image_key"] = {
         "type": "string",
         "pattern": _IMAGE_KEY_PATTERN,
@@ -277,7 +279,7 @@ def _search_by_image_tool() -> dict[str, Any]:
         "【权限：只读】传图搜图：用 image_key 指向已上传的查询图片（JPEG/PNG/WebP，最大 10 MB、"
         "4000 万像素），先 get_upload_url(purpose=preview) 上传得到 previews/ key，再调用本工具。"
         "查询图用图像模型视觉塔编码，与库内图片原图及视频封面图像向量做余弦相似度，仅返回达到"
-        "按模型校准门槛的结果并固定按相似度降序（不支持 sort）。硬过滤（media_type/category/tags/"
+        "按模型校准门槛的结果并固定按相似度降序（不支持 sort/diversity）。硬过滤（media_type/category/tags/"
         "exclude_tags/status/owner/batch_id/duration_min/max）与分页 limit/offset 与 search_assets 同义；"
         "音频无图像向量，不参与匹配。返回结构与 search_assets 相同（weak_items 恒为空数组），"
         'match_reason.routes=["visual"]、'

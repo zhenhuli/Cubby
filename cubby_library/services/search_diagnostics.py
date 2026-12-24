@@ -36,15 +36,17 @@ def build_ranking_diagnostics(
     details: Mapping[str, CandidateScore],
     final_ranks: Mapping[str, int],
     relative_cutoff_ids: set[str] | None = None,
+    extra_candidate_fields: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """把四路名次、准入门槛证据与重排分解拼成可序列化诊断对象。"""
+    """把四路名次、准入门槛证据与重排分解拼成可序列化诊断对象（可选附加内部 LTR 字段）。"""
     relative_ids = relative_cutoff_ids or set()
+    extra_map = extra_candidate_fields or {}
     candidates: dict[str, Any] = {}
     for asset_id in sorted(scoring_rows):
         row = scoring_rows[asset_id]
         evidence = evidence_map.get(asset_id)
         detail = details.get(asset_id)
-        candidates[asset_id] = {
+        entry: dict[str, Any] = {
             "asset_id": asset_id,
             "media_type": row.media_type,
             "created_at": row.created_at,
@@ -58,6 +60,9 @@ def build_ranking_diagnostics(
             "final_rank": final_ranks.get(asset_id),
             "features": detail.to_dict() if detail is not None else None,
         }
+        if asset_id in extra_map:
+            entry.update(extra_map[asset_id])
+        candidates[asset_id] = entry
     return {
         "query": query_norm,
         "terms": list(terms),

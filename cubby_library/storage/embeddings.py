@@ -1,11 +1,11 @@
-"""向量缓存表与失败记录表的 SQL 存取（docs/03 §4、docs/05 §4）。"""
+"""向量缓存表与失败记录表的 SQL 存取（docs/03 §4、docs/05 §4，D-100 view 列）。"""
 
 from __future__ import annotations
 
 import math
 import sqlite3
 import struct
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from cubby_library.errors import CubbyError
@@ -21,11 +21,12 @@ class StoredVector:
     blob: bytes
     text_hash: str
     updated_at: str
+    view: str = "full"
 
 
 @dataclass(frozen=True)
 class VectorPresence:
-    """某组模型下已就绪/失败的资产集合，用于批量派生 vector_status。"""
+    """某组模型下已就绪/失败的资产集合，用于批量派生 vector_status（只统计 view='full' 主向量）。"""
 
     ready_text: frozenset[str]
     ready_image: frozenset[str]
@@ -61,16 +62,17 @@ def upsert_embedding(
     vector: Sequence[float],
     text_hash: str,
     updated_at: str | None = None,
+    view: str = "full",
 ) -> None:
     blob = _pack_vector(vector)
     stamp = updated_at or utc_now_iso()
     try:
         conn.execute(
-            "INSERT INTO asset_embeddings(asset_id, modality, model, dim, vec, text_hash, updated_at) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(asset_id, modality) DO UPDATE SET model=excluded.model, dim=excluded.dim, "
+            "INSERT INTO asset_embeddings(asset_id, modality, model, dim, vec, text_hash, updated_at, view) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(asset_id, modality, model, view) DO UPDATE SET dim=excluded.dim, "
             "vec=excluded.vec, text_hash=excluded.text_hash, updated_at=excluded.updated_at",
-            (asset_id, modality, model, len(vector), blob, text_hash, stamp),
+            (asset_id, modality, model, len(vector), blob, text_hash, stamp, view),
         )
     except sqlite3.Error as exc:
         raise _storage_error("写入向量缓存失败") from exc
@@ -80,14 +82,24 @@ def get_embedding_meta(
     conn: sqlite3.Connection,
     asset_id: str,
     modality: str,
+    *,
+    model: str | None = None,
+    view: str = "full",
 ) -> tuple[str, int, str, int] | None:
-    """返回 (model, dim, text_hash, blob_len) 元信息，不加载向量 blob。"""
+    """返回 (model, dim, text_hash, blob_len) 元信息（默认主视图 full，可指定 model 精确过滤）。"""
     try:
-        row = conn.execute(
-            "SELECT model, dim, text_hash, length(vec) AS blob_len FROM asset_embeddings "
-            "WHERE asset_id=? AND modality=?",
-            (asset_id, modality),
-        ).fetchone()
+        if model is not None:
+            row = conn.execute(
+                "SELECT model, dim, text_hash, length(vec) AS blob_len FROM asset_embeddings "
+                "WHERE asset_id=? AND modality=? AND model=? AND view=?",
+                (asset_id, modality, model, view),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT model, dim, text_hash, length(vec) AS blob_len FROM asset_embeddings "
+                "WHERE asset_id=? AND modality=? AND view=? ORDER BY updated_at DESC LIMIT 1",
+                (asset_id, modality, view),
+            ).fetchone()
     except sqlite3.Error as exc:
         raise _storage_error("读取向量元信息失败") from exc
     if row is None:
@@ -95,35 +107,109 @@ def get_embedding_meta(
     return str(row["model"]), int(row["dim"]), str(row["text_hash"]), int(row["blob_len"])
 
 
+def load_embedding_hashes(
+    conn: sqlite3.Connection,
+    asset_id: str,
+    modality: str,
+    model: str,
+) -> dict[str, tuple[int, int, str]]:
+    """返回某资产指定模型已存全部视图的 {view: (dim, blob_len, text_hash)}（不读 vec blob）。"""
+    try:
+        rows = conn.execute(
+            "SELECT view, dim, length(vec) AS blob_len, text_hash FROM asset_embeddings "
+            "WHERE asset_id=? AND modality=? AND model=?",
+            (asset_id, modality, model),
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise _storage_error("读取向量哈希元信息失败") from exc
+    return {str(row["view"]): (int(row["dim"]), int(row["blob_len"]), str(row["text_hash"])) for row in rows}
+
+
+def has_other_model_embeddings(
+    conn: sqlite3.Connection,
+    asset_id: str,
+    modality: str,
+    model: str,
+) -> bool:
+    """快速判断该资产此模态下是否还残留其它 model 的向量行。"""
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM asset_embeddings WHERE asset_id=? AND modality=? AND model != ? LIMIT 1",
+            (asset_id, modality, model),
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise _storage_error("检查旧模型向量失败") from exc
+    return row is not None
+
+
+def prune_embeddings(
+    conn: sqlite3.Connection,
+    asset_id: str,
+    modality: str,
+    model: str,
+    keep_views: Collection[str],
+) -> None:
+    """删除该资产此模态下非当前 model 的行，以及当前 model 下不在 keep_views 中的废弃视图行。"""
+    views = sorted(set(keep_views))
+    try:
+        conn.execute(
+            "DELETE FROM asset_embeddings WHERE asset_id=? AND modality=? AND model != ?",
+            (asset_id, modality, model),
+        )
+        if views:
+            placeholders = ",".join("?" for _ in views)
+            conn.execute(
+                f"DELETE FROM asset_embeddings WHERE asset_id=? AND modality=? AND model=? "
+                f"AND view NOT IN ({placeholders})",
+                (asset_id, modality, model, *views),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM asset_embeddings WHERE asset_id=? AND modality=? AND model=?",
+                (asset_id, modality, model),
+            )
+    except sqlite3.Error as exc:
+        raise _storage_error("清理过期向量缓存失败") from exc
+
+
 def delete_embedding(conn: sqlite3.Connection, asset_id: str, modality: str) -> None:
+    """删除某资产指定模态的全部视图向量（用于内容更新失效或清理）。"""
     try:
         conn.execute("DELETE FROM asset_embeddings WHERE asset_id=? AND modality=?", (asset_id, modality))
     except sqlite3.Error as exc:
         raise _storage_error("删除向量缓存失败") from exc
 
 
-def load_model_vectors(conn: sqlite3.Connection, modality: str, model: str) -> list[StoredVector]:
-    """按 asset_id 升序读取某模态/模型的全部向量（稳定排序保证并列名次确定）。"""
+def _row_to_stored(row: sqlite3.Row) -> StoredVector:
+    return StoredVector(
+        asset_id=str(row["asset_id"]),
+        modality=str(row["modality"]),
+        model=str(row["model"]),
+        dim=int(row["dim"]),
+        blob=bytes(row["vec"]),
+        text_hash=str(row["text_hash"]),
+        updated_at=str(row["updated_at"]),
+        view=str(row["view"]),
+    )
+
+
+def load_model_vectors(
+    conn: sqlite3.Connection,
+    modality: str,
+    model: str,
+    *,
+    view: str = "full",
+) -> list[StoredVector]:
+    """按 asset_id 升序读取某模态/模型/视图的向量（默认 full 主视图，稳定排序保证并列名次确定）。"""
     try:
         rows = conn.execute(
-            "SELECT asset_id, modality, model, dim, vec, text_hash, updated_at FROM asset_embeddings "
-            "WHERE modality=? AND model=? ORDER BY asset_id ASC",
-            (modality, model),
+            "SELECT asset_id, modality, model, dim, vec, text_hash, updated_at, view FROM asset_embeddings "
+            "WHERE modality=? AND model=? AND view=? ORDER BY asset_id ASC",
+            (modality, model, view),
         ).fetchall()
     except sqlite3.Error as exc:
         raise _storage_error("读取向量缓存失败") from exc
-    return [
-        StoredVector(
-            asset_id=str(row["asset_id"]),
-            modality=str(row["modality"]),
-            model=str(row["model"]),
-            dim=int(row["dim"]),
-            blob=bytes(row["vec"]),
-            text_hash=str(row["text_hash"]),
-            updated_at=str(row["updated_at"]),
-        )
-        for row in rows
-    ]
+    return [_row_to_stored(row) for row in rows]
 
 
 def _query_sets(
@@ -147,10 +233,10 @@ def _query_sets(
 
 
 def load_presence(conn: sqlite3.Connection, *, text_model: str, image_model: str) -> VectorPresence:
-    """批量读取已就绪与失败集合（模型不匹配的旧行不计入）。"""
+    """批量读取已就绪与失败集合（只看 view='full' 主向量与当前模型，忽略非 full 视图行）。"""
     ready_sql = (
         "SELECT asset_id, modality FROM asset_embeddings "
-        "WHERE (modality='text' AND model=?) OR (modality='image' AND model=?)"
+        "WHERE view='full' AND ((modality='text' AND model=?) OR (modality='image' AND model=?))"
     )
     failed_sql = (
         "SELECT asset_id, modality FROM vector_failures "
@@ -166,6 +252,18 @@ def load_presence(conn: sqlite3.Connection, *, text_model: str, image_model: str
     )
 
 
+def _presence_sqls(ids_clause: str) -> tuple[str, str]:
+    ready_sql = (
+        f"SELECT asset_id, modality FROM asset_embeddings {ids_clause} AND view='full' AND "
+        "((modality='text' AND model=?) OR (modality='image' AND model=?))"
+    )
+    failed_sql = (
+        f"SELECT asset_id, modality FROM vector_failures {ids_clause} AND "
+        "((modality='text' AND model=?) OR (modality='image' AND model=?))"
+    )
+    return ready_sql, failed_sql
+
+
 def load_presence_for_assets(
     conn: sqlite3.Connection,
     asset_ids: list[str],
@@ -173,7 +271,7 @@ def load_presence_for_assets(
     text_model: str,
     image_model: str,
 ) -> VectorPresence:
-    """只为当前页资产读取向量状态，避免搜索时全表扫描向量表。"""
+    """只为当前页资产读取向量状态（仅 view='full' 主向量），避免搜索时全表扫描向量表。"""
     ready_text: set[str] = set()
     ready_image: set[str] = set()
     failed_text: set[str] = set()
@@ -181,14 +279,7 @@ def load_presence_for_assets(
     for start in range(0, len(asset_ids), 400):
         chunk = asset_ids[start : start + 400]
         placeholders = ",".join("?" for _ in chunk)
-        ready_sql = (
-            f"SELECT asset_id, modality FROM asset_embeddings WHERE asset_id IN ({placeholders}) AND "
-            "((modality='text' AND model=?) OR (modality='image' AND model=?))"
-        )
-        failed_sql = (
-            f"SELECT asset_id, modality FROM vector_failures WHERE asset_id IN ({placeholders}) AND "
-            "((modality='text' AND model=?) OR (modality='image' AND model=?))"
-        )
+        ready_sql, failed_sql = _presence_sqls(f"WHERE asset_id IN ({placeholders})")
         params = (*chunk, text_model, image_model)
         rt, ri = _query_sets(conn, ready_sql, params)
         ft, fi = _query_sets(conn, failed_sql, params)
@@ -211,22 +302,15 @@ def load_asset_presence(
     text_model: str,
     image_model: str,
 ) -> VectorPresence:
-    """读取单个资产的向量状态集合。"""
-    ready_sql = (
-        "SELECT asset_id, modality FROM asset_embeddings WHERE asset_id=? AND "
-        "((modality='text' AND model=?) OR (modality='image' AND model=?))"
-    )
-    failed_sql = (
-        "SELECT asset_id, modality FROM vector_failures WHERE asset_id=? AND "
-        "((modality='text' AND model=?) OR (modality='image' AND model=?))"
-    )
-    ready_text, ready_image = _query_sets(conn, ready_sql, (asset_id, text_model, image_model))
-    failed_text, failed_image = _query_sets(conn, failed_sql, (asset_id, text_model, image_model))
+    """读取单个资产的向量状态集合（仅 view='full' 主向量）。"""
+    ready_sql, failed_sql = _presence_sqls("WHERE asset_id=?")
+    rt, ri = _query_sets(conn, ready_sql, (asset_id, text_model, image_model))
+    ft, fi = _query_sets(conn, failed_sql, (asset_id, text_model, image_model))
     return VectorPresence(
-        frozenset(ready_text),
-        frozenset(ready_image),
-        frozenset(failed_text),
-        frozenset(failed_image),
+        frozenset(rt),
+        frozenset(ri),
+        frozenset(ft),
+        frozenset(fi),
     )
 
 

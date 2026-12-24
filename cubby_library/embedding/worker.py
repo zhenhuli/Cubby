@@ -15,14 +15,18 @@ from PIL import Image
 
 from cubby_library.config import Config
 from cubby_library.embedding.cache import VectorCache
-from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash
-from cubby_library.embedding.encoders import ImageEncoder, TextEncoder, encode_passage, encoder_hash_key
+from cubby_library.embedding.compose import image_source_hash, image_source_key
+from cubby_library.embedding.encoders import ImageEncoder, TextEncoder, encoder_hash_key
 from cubby_library.embedding.provider import EncoderProvider
+from cubby_library.embedding.views import expected_text_views
 from cubby_library.storage.assets import AssetRow, get_asset_row, get_asset_tags, list_asset_ids
 from cubby_library.storage.db import connect, transaction, utc_now_iso
 from cubby_library.storage.embeddings import (
     clear_failure,
     get_embedding_meta,
+    has_other_model_embeddings,
+    load_embedding_hashes,
+    prune_embeddings,
     record_failure,
     upsert_embedding,
 )
@@ -33,16 +37,31 @@ _QUEUE_TIMEOUT = 0.2
 
 
 def _validated_vector(matrix: np.ndarray, *, expect_rows: int) -> list[float]:
+    rows = _validated_rows(matrix, expect_rows=expect_rows)
+    return rows[0]
+
+
+def _validated_rows(matrix: np.ndarray, *, expect_rows: int) -> list[list[float]]:
     array = np.asarray(matrix, dtype=np.float32)
     if array.ndim != 2 or array.shape[0] != expect_rows or array.shape[1] == 0:
         raise ValueError("编码器输出形状非法")
-    vector = array[0].astype(np.float64)
-    if not bool(np.all(np.isfinite(vector))):
-        raise ValueError("编码器输出包含非有限数值")
-    norm = float(np.linalg.norm(vector))
-    if norm <= 1e-12:
-        raise ValueError("编码器输出零向量")
-    return [float(item) for item in (vector / norm)]
+    out: list[list[float]] = []
+    for index in range(expect_rows):
+        vector = array[index].astype(np.float64)
+        if not bool(np.all(np.isfinite(vector))):
+            raise ValueError("编码器输出包含非有限数值")
+        norm = float(np.linalg.norm(vector))
+        if norm <= 1e-12:
+            raise ValueError("编码器输出零向量")
+        out.append([float(item) for item in (vector / norm)])
+    return out
+
+
+def _hash_entry_fresh(entry: tuple[int, int, str] | None, digest: str) -> bool:
+    if entry is None:
+        return False
+    dim, blob_len, text_hash = entry
+    return dim > 0 and blob_len == dim * 4 and text_hash == digest
 
 
 def _compose_values(row: AssetRow) -> dict[str, object]:
@@ -173,7 +192,9 @@ class VectorWorker:
         model: str,
         digest: str,
         exc: Exception,
+        context: str = "",
     ) -> None:
+        prefix = f"{context} | " if context else ""
         try:
             with transaction(conn):
                 record_failure(
@@ -182,44 +203,57 @@ class VectorWorker:
                     modality=modality,
                     model=model,
                     text_hash=digest,
-                    error=f"{type(exc).__name__}: {exc}",
+                    error=f"{prefix}{type(exc).__name__}: {exc}",
                     failed_at=utc_now_iso(),
                 )
         except Exception:
             _LOG.debug("写入向量失败记录异常", exc_info=True)
 
     def _encode_text(self, encoder: TextEncoder, text: str) -> list[float]:
-        matrix = encode_passage(encoder, text)
-        return _validated_vector(matrix, expect_rows=1)
+        prefix = str(getattr(encoder, "passage_prefix", ""))
+        return _validated_vector(encoder.encode_texts([prefix + text]), expect_rows=1)
+
+    def _encode_texts_batch(self, encoder: TextEncoder, texts: list[str]) -> list[list[float]]:
+        prefix = str(getattr(encoder, "passage_prefix", ""))
+        matrix = encoder.encode_texts([prefix + text for text in texts])
+        return _validated_rows(matrix, expect_rows=len(texts))
 
     def _process_text(self, conn: sqlite3.Connection, row: AssetRow) -> None:
         encoder = self.provider.text_encoder()
         if encoder is None:
             return
         tags = get_asset_tags(conn, row.asset_id)
-        composed = compose_text(_compose_values(row), tags)
-        digest = text_hash(encoder_hash_key(encoder), composed)
-        meta = get_embedding_meta(conn, row.asset_id, "text")
-        if (
-            meta is not None
-            and meta[0] == encoder.model_name
-            and meta[2] == digest
-            and meta[1] > 0
-            and meta[3] == meta[1] * 4
-        ):
+        expected = expected_text_views(_compose_values(row), tags, encoder_hash_key(encoder))
+        model = encoder.model_name
+        existing = load_embedding_hashes(conn, row.asset_id, "text", model)
+        stale_views = [
+            view for view, (_t, digest) in expected.items() if not _hash_entry_fresh(existing.get(view), digest)
+        ]
+        extra_views = set(existing) - set(expected)
+        other_models = has_other_model_embeddings(conn, row.asset_id, "text", model)
+        if not stale_views:
+            if extra_views or other_models:
+                with transaction(conn):
+                    prune_embeddings(conn, row.asset_id, "text", model, tuple(expected))
+                self.cache.invalidate("text")
             return
+        digest = expected[stale_views[0]][1]
         try:
-            vector = self._encode_text(encoder, composed)
+            vectors = self._encode_texts_batch(encoder, [expected[view][0] for view in stale_views])
             with transaction(conn):
-                upsert_embedding(
-                    conn,
-                    asset_id=row.asset_id,
-                    modality="text",
-                    model=encoder.model_name,
-                    vector=vector,
-                    text_hash=digest,
-                    updated_at=utc_now_iso(),
-                )
+                stamp = utc_now_iso()
+                for view, vector in zip(stale_views, vectors, strict=True):
+                    upsert_embedding(
+                        conn,
+                        asset_id=row.asset_id,
+                        modality="text",
+                        model=model,
+                        vector=vector,
+                        text_hash=expected[view][1],
+                        updated_at=stamp,
+                        view=view,
+                    )
+                prune_embeddings(conn, row.asset_id, "text", model, tuple(expected))
                 clear_failure(conn, row.asset_id, "text")
             self.cache.invalidate("text")
         except Exception as exc:
@@ -227,9 +261,10 @@ class VectorWorker:
                 conn,
                 asset_id=row.asset_id,
                 modality="text",
-                model=encoder.model_name,
+                model=model,
                 digest=digest,
                 exc=exc,
+                context=f"views={','.join(stale_views)}",
             )
 
     def _load_rgb(self, source_key: str) -> Image.Image:
@@ -246,7 +281,8 @@ class VectorWorker:
         if source_key is None:
             return
         digest = image_source_hash(encoder_hash_key(encoder), source_key)
-        meta = get_embedding_meta(conn, row.asset_id, "image")
+        meta = get_embedding_meta(conn, row.asset_id, "image", model=encoder.model_name, view="full")
+        other_models = has_other_model_embeddings(conn, row.asset_id, "image", encoder.model_name)
         if (
             meta is not None
             and meta[0] == encoder.model_name
@@ -254,6 +290,9 @@ class VectorWorker:
             and meta[1] > 0
             and meta[3] == meta[1] * 4
         ):
+            if other_models:
+                with transaction(conn):
+                    prune_embeddings(conn, row.asset_id, "image", encoder.model_name, ("full",))
             return
         try:
             image = self._load_rgb(source_key)
@@ -270,7 +309,9 @@ class VectorWorker:
                     vector=vector,
                     text_hash=digest,
                     updated_at=utc_now_iso(),
+                    view="full",
                 )
+                prune_embeddings(conn, row.asset_id, "image", encoder.model_name, ("full",))
                 clear_failure(conn, row.asset_id, "image")
             self.cache.invalidate("image")
         except Exception as exc:

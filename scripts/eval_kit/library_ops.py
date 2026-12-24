@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import sqlite3
 from collections.abc import Mapping
@@ -27,18 +26,12 @@ def ensure_models_dir(models_from: Path) -> None:
 
 
 def _link_or_copy_dir(source: Path, destination: Path) -> None:
+    """始终实体复制模型目录（D-100：禁止 symlink/junction，避免临时目录清理沿链接误删源模型）。"""
     if destination.is_symlink() or destination.is_file():
         destination.unlink()
     elif destination.exists():
         shutil.rmtree(destination, ignore_errors=True)
-    try:
-        os.symlink(source, destination, target_is_directory=True)
-    except OSError:
-        if destination.is_symlink() or destination.is_file():
-            destination.unlink()
-        elif destination.exists():
-            shutil.rmtree(destination, ignore_errors=True)
-        shutil.copytree(source, destination)
+    shutil.copytree(source, destination)
 
 
 def prepare_home_config(
@@ -318,9 +311,12 @@ def _sync_missing_vectors(ctx: Any, source_objects_root: Path | None) -> None:
     ctx.services.vectors.invalidate()
 
 
-def _model_vector_coverage(conn: sqlite3.Connection, encoder: Any, modality: str) -> tuple[int, int]:
-    from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash
+def _model_vector_coverage(
+    conn: sqlite3.Connection, encoder: Any, modality: str, view: str = "full"
+) -> tuple[int, int]:
+    from cubby_library.embedding.compose import image_source_hash, image_source_key
     from cubby_library.embedding.encoders import encoder_hash_key
+    from cubby_library.embedding.views import compose_view_texts, view_text_hash
     from cubby_library.storage.assets import get_asset_row, get_asset_tags
     from cubby_library.storage.embeddings import get_embedding_meta
 
@@ -342,7 +338,11 @@ def _model_vector_coverage(conn: sqlite3.Connection, encoder: Any, modality: str
                 "attributes": row.attributes,
                 "transcript": row.transcript,
             }
-            digest = text_hash(hash_key, compose_text(values, get_asset_tags(conn, asset_id)))
+            view_text = compose_view_texts(values, get_asset_tags(conn, asset_id)).get(view, "")
+            if not view_text:
+                continue
+            digest = view_text_hash(hash_key, view, view_text)
+            target_view = view
         else:
             if row.media_type == "audio":
                 continue
@@ -350,8 +350,9 @@ def _model_vector_coverage(conn: sqlite3.Connection, encoder: Any, modality: str
             if source_key is None:
                 continue
             digest = image_source_hash(hash_key, source_key)
+            target_view = "full"
         total += 1
-        meta = get_embedding_meta(conn, asset_id, modality)
+        meta = get_embedding_meta(conn, asset_id, modality, model=encoder.model_name, view=target_view)
         if _meta_fresh(meta, encoder.model_name, digest):
             ready += 1
     return ready, total
@@ -368,8 +369,11 @@ def ensure_selected_vectors_ready(
     *,
     source_objects_root: Path | None = None,
     min_coverage: float = 0.995,
+    check_multiview: bool | None = None,
 ) -> dict[str, Any]:
     """同步补齐所选模型向量并校验新鲜度覆盖率，未达标直接抛 RuntimeError，拒绝空矩阵冒充模型评测。"""
+    from cubby_library.embedding.views import TEXT_EXTRA_VIEWS
+    from cubby_library.retrieval import constants as retr_constants
     from cubby_library.storage.db import connect
 
     _sync_missing_vectors(ctx, source_objects_root)
@@ -378,12 +382,18 @@ def ensure_selected_vectors_ready(
     image_encoder = provider.image_encoder()
     if text_encoder is None or image_encoder is None:
         raise RuntimeError("所选文本或图像模型编码器不可用，无法保证向量路评测有效性")
+    use_multiview = retr_constants.MULTIVIEW_ENABLED if check_multiview is None else bool(check_multiview)
 
     conn = connect(ctx.db_path)
     try:
         conn.row_factory = sqlite3.Row
         text_ready, text_total = _model_vector_coverage(conn, text_encoder, "text")
         visual_ready, visual_total = _model_vector_coverage(conn, image_encoder, "image")
+        extra_view_cov: dict[str, tuple[int, int, float]] = {}
+        if use_multiview:
+            for view in TEXT_EXTRA_VIEWS:
+                v_ready, v_total = _model_vector_coverage(conn, text_encoder, "text", view=view)
+                extra_view_cov[view] = (v_ready, v_total, v_ready / v_total if v_total else 1.0)
         model_names = [text_encoder.model_name, image_encoder.model_name]
         fail_rows = conn.execute(
             "SELECT modality, model, COUNT(*) AS c FROM vector_failures WHERE model IN (?, ?) GROUP BY modality, model",
@@ -394,6 +404,9 @@ def ensure_selected_vectors_ready(
     failures = {f"{row['modality']}:{row['model']}": int(row["c"]) for row in fail_rows}
     text_cov = text_ready / text_total if text_total else 1.0
     visual_cov = visual_ready / visual_total if visual_total else 1.0
+    view_summary = {
+        view: {"ready": r, "total": t, "coverage": round(c, 6)} for view, (r, t, c) in extra_view_cov.items()
+    }
     summary = {
         "text_model": text_encoder.model_name,
         "image_model": image_encoder.model_name,
@@ -403,14 +416,20 @@ def ensure_selected_vectors_ready(
         "visual_ready": visual_ready,
         "visual_total": visual_total,
         "visual_coverage": round(visual_cov, 6),
+        "text_view_coverage": view_summary,
         "model_failures": failures,
         "min_coverage": min_coverage,
     }
-    if text_cov < min_coverage - 1e-9 or visual_cov < min_coverage - 1e-9:
+    extra_low = [
+        f"{view} {cov:.2%}（{r}/{t}）"
+        for view, (r, t, cov) in extra_view_cov.items()
+        if t > 0 and cov < min_coverage - 1e-9
+    ]
+    if text_cov < min_coverage - 1e-9 or visual_cov < min_coverage - 1e-9 or extra_low:
         raise RuntimeError(
             "评测向量未就绪：文本新鲜向量覆盖率 "
             f"{text_cov:.2%}（{text_ready}/{text_total}），视觉 {visual_cov:.2%}（{visual_ready}/{visual_total}），"
-            f"阈值 {min_coverage:.2%}；当前模型编码失败记录 {failures or '无'}。"
+            f"阈值 {min_coverage:.2%}；非主视图不足项 {extra_low or '无'}；当前模型编码失败记录 {failures or '无'}。"
             "请确认来源 data/objects 原图可读且模型文件完整；拒绝在向量未就绪时按纯词法冒充语义评测。"
         )
     return summary

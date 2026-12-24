@@ -4,3 +4,4 @@ include LICENSE
 recursive-include contracts/schema *.json
 recursive-include contracts/guides *.md
 recursive-include cubby_library/static *.html *.png *.ico
+recursive-include cubby_library/retrieval *.json

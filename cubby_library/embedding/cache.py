@@ -88,17 +88,20 @@ class VectorCache:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[tuple[str, str], LoadedVectors] = {}
+        self._entries: dict[tuple[str, str, str], LoadedVectors] = {}
         self._generation = 0
 
-    def load(self, conn: sqlite3.Connection, modality: str, model: str) -> LoadedVectors:
-        key = (modality, model)
+    def load(self, conn: sqlite3.Connection, modality: str, model: str, *, view: str = "full") -> LoadedVectors:
+        key = (modality, model, view)
         with self._lock:
             cached = self._entries.get(key)
             generation = self._generation
         if cached is not None:
             return cached
-        stored = load_model_vectors(conn, modality, model)
+        if view == "full":
+            stored = load_model_vectors(conn, modality, model)
+        else:
+            stored = load_model_vectors(conn, modality, model, view=view)
         ids: list[str] = []
         rows: list[FloatArray] = []
         for item in stored:

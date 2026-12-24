@@ -6,14 +6,32 @@
 
 ### Changed
 
+- **Phase 2 默认开关与模型决策（D-100 规格 / D-101 真实实测结论，默认行为对用户透明可控）**：
+  - 模型擂台 4 组候选（现役 `bge-small-zh-v1.5`、`bge-m3`、`bge-large-zh-v1.5` 空前缀与官方查询前缀两组）硬预算全部通过（量化 ONNX ≤569.7 MB ≤600 MB；生产 CPU `encode_query` p95 2.50–41.05 ms 远低于 150 ms 上限），但规则栈精度无候选全面优于现役模型：`bge-m3` 与 `bge-large` 的 `queries_v2` Hit@5 分别为 0.9767/0.9535（低于现役 1.0，且各有 1/2 条 `must_hit` Top10 漏失），`bge-large` 官方前缀版负例升到 68/69 但正向 Hit@5 跌至 0.7209（12 条 `must_hit` 全漏）。**默认 `vector.text_model` 保持 `bge-small-zh-v1.5` 不变**，未新增内置模型卡、未改 0.51/0.59/0.44/0.5 冻结门槛，候选权重仅在仓库外评测目录。
+  - **LTR 默认不开启**：`DEFAULT_RANKER_MODE` 保持 `"rule"`，仓库内**不包含** `ltr_params.json`（`pyproject.toml`/`MANIFEST.in` 已支持打包 `retrieval/*.json`，留待未来 CV 达标后启用）。严格按 D-100 的 5 折外层 + 3 折内层簇隔离 CV 在真实 `SearchService` 线上链路上评估 OOF：内层 5 折在 `tau≤0.85` 内全部无法零误报；OOF 69 条 confirmed 负例通过率为 0.8841（61/69，规则栈为 66/69），迁移正例 `Hit@5=0.8837`（规则栈 1.0）、`Recall@10=0.8837`（规则栈 0.9922），配对 bootstrap 显著回退；独立 held-out 文件名（`Hit@1=1.0`）、单字（`Hit@5=1.0`）与过滤零泄漏三项通过，但负例、正向下限与合成 fixture 门禁未过。按约定未放宽阈值、未挑参数凑数。
+  - **`MULTIVIEW_ENABLED` 默认保持 `True`**：擂台 B 组（多视图开启）与 A 组（单视图）在 4 个底座模型 × 4 个数据集（`v2`/`q64`/文件名 190/单字 6）上规则栈逐条 `top_ids` **0 差异**、相对基线 0 新增负例误报与 0 正向回退。当前活跃库 190 条小于 `ROUTE_K=200`，规则栈下多视图合并对结果增量为 0；保留开启用于预编码视图向量、支撑 LTR 特征与未来 >200 资产规模的召回扩展。
+  - 难负例经用户确认正式扩编：48 条精选难负例（核心主体词在活跃资产文本域 0 出现）与原有 21 条合并为 69 条 confirmed 负例，写入仓库外 `queries_v2.jsonl`（共 112 条，绑定当前 `library_signature`）。规则默认下负例通过 66/69（0.9565），3 条误报（`rn_jazz`、摩天轮语义过线、注塑机视觉分刚过 0.44）按 1.00 零容忍门禁如实拦截（官方 CLI 在 `queries_v2` 与原 64 条综合集上 `verdict.code=1`），正向 `Hit@1=Hit@5=1.0`、文件名 `Hit@1=1.0`、单字 `Hit@5=1.0`、过滤 19 零泄漏保持不退。更正此前估计：`hn_harp`（竖琴）Top1 为音频受 `audio_text_floor=0.59` 约束，规则栈下未误报。
+  - 离线校准脚本 `calibrate_retrieval.py` 在检测到 LTR 报告或 `DEFAULT_RANKER_MODE='ltr'` 时输出提示（并在 `--out` JSON 附 `ltr_mode_note`），说明规则门槛网格仅是反事实模拟；规则模式下输出保持不变。`eval_kit` 模型准备改为实体复制（`shutil.copytree`，去掉 `os.symlink`）防止临时目录清理沿链接触及源模型，向量就绪校验支持按模型与启用视图精确核对新鲜度（≥99.5%）。
+  - Git 规则更新：依用户明确指令（D-101）允许本地 `git commit`，仍严禁 `git push`/PR；真实金标、模型权重与评测报告均放仓库外，不入 Git。
+
 ### Added
 
-- **Phase 2 检索进阶设计规格与契约（D-100，当前为已落档规格，代码实现待规格与候选负例清单经用户确认后推进）**：
-  - 规划 Schema 迁移 v7：`asset_embeddings` 增加 `view` 列（默认 `'full'`），主键扩为 `(asset_id, modality, model, view)`，迁移前备份、事务内复制存量主视图向量；规划文本多视图（`full`/`summary`/`keyword`/`detail:0`/`detail:1`）增量编码与哈希域隔离，主 `full` 视图哈希公式不变、存量向量不重编码。
-  - 规划模型擂台硬预算（量化 ONNX ≤600 MB、单查询 CPU 编码 p95 ≤150 ms）与 A（纯模型）/B（多视图）/C（排序器）归因实验矩阵；默认 `vector.text_model` 未经用户确认不切换。
-  - 规划纯 numpy LTR+Platt 逻辑回归（16 维固定特征顺序、JSON 参数随包发布、簇隔离 5 折外层 + 3 折内层 OOF 选参，未标注候选不作负例）：保留否定阻断、`direct_hit` 与 `field_exact` 直通，参数损坏回退规则栈并写 `notes="ranker: fallback_rule"`；只有 OOF 在 ≥50 条 confirmed 负例上达 1.00 通过率且正向下限、独立文件名/单字切片与过滤全达标才切默认，未达标保持规则栈。
-  - **已更新公开检索契约 `search_request.json`**：新增第 14 个可选入参 `diversity`（枚举 `off`/`light`，默认 `off`），规格规定仅 `sort="relevance"` 非空查询对已准入前 50 候选做轻度 MMR（λ=0.85）打散，不改 `total`/`weak_items`、跨页无重漏；传图搜图不支持该参数。同步更新 `guides/search.md`、`docs/design/03`–`05`、`07` 与 `tests/unit/test_phase1_retrieval.py` 的参数数/默认值 Schema 断言（保持全量测试绿）；**MMR 运行时逻辑待实现阶段编码后才生效**（在此之前生产代码忽略该参数）。
-  - 候选难负例清单（48 条精选 + 12 条备选，全部经只读核验核心主体词在活跃资产文本域零出现）已生成在仓库外开发目录供用户过目；未经用户确认不写入 confirmed 金标，本阶段不自动执行 `git commit`。
+- **Schema v7 与多视图向量存储/编码/召回（D-100/D-101，已实现并默认启用）**：
+  - 迁移 7 对 `asset_embeddings` 做纯 SQL 表重建：`view TEXT NOT NULL DEFAULT 'full'`，主键扩为 `(asset_id, modality, model, view)`，新增 `(modality, model, view, asset_id)` 索引，保留级联外键；迁移前自动备份、单事务完成（v1–v6 迁移历史不变），`SCHEMA_VERSION=7`。
+  - 文本多视图拼装与哈希隔离（`embedding/views.py`）：`full` 完全沿用原 `compose_text` 与哈希公式（升级后存量新鲜 `full` 向量不重编码直接复用）；新增 `summary`（≤160 字）、`keyword`（≤220 字、空则不生成）与 `detail:0`/`detail:1`（剥离首段后 480 字滑窗、≥20 字才生成），非 `full` 哈希加 `hash_key@view` 域隔离。worker 仅增量编码缺失/哈希失效视图（合成一个批次编码，单事务写入并清理废弃视图与旧模型残留行，批次失败不半量提交）；修改描述 220 字配额之后的后段内容也会触发文本向量失效重算。`VectorCache` 按 `(modality, model, view)` 缓存，健康度/`vector_status`/就绪查询只统计 `view='full'` 主视图。
+  - 文本语义路多视图合并（查询只编码一次）：合并 `full` 与各非空额外视图 Top200，按跨视图最高余弦排序取前 200 作为文本路 ID 序列；`match_reason.text_sim` 与规则栈语义分严格仍取 `full` 主视图分，多视图路由归属按合并后文本路 ID 集判定，非 `full` 视图缺失不触发 `vector: unavailable`。
+- **轻量多样性重排 MMR `diversity`（D-100/D-101，已实现，默认 `off`）**：
+  - 公开检索契约 `search_request.json` 新增第 14 个可选入参 `diversity`（枚举 `off`/`light`，默认 `off`），支持 MCP `search_assets`、`GET /api/assets` 与服务层 `search`。仅在 `diversity="light"`、`sort="relevance"`、非空文本查询时生效：首条结果锁定不变，对已准入前 50 候选按 `0.85*q_sim - 0.15*max_pair_sim` 贪心打散后拼接第 51 名起原序形成完整全序再分页，跨页无重漏、`total`/`weak_items`/`match_reason` 不变，候选两两相似度直接复用已加载 `full` 向量矩阵点积、不重编码文本。
+  - 传图搜图不支持该参数：MCP `search_by_image` Schema 不含 `diversity` 且拒绝额外字段；REST `POST /api/search/image` 对非 `off` 的 `diversity` 返回 `INVALID_ARGUMENT`（`field="diversity"`）。Web UI 不新增开关（不传参等价 `off`）。
+- **LTR+Platt 排序器运行时与离线训练库（D-100/D-101，代码已交付并充分测试，线上默认关闭）**：
+  - 纯 numpy 运行时 `retrieval/ltr.py` 与接线（16 维固定特征 `LTR_FEATURE_NAMES`、标准化 + sigmoid 打分、严格 JSON 参数校验与进程内缓存）：依次保留 `negated` 否定阻断、`direct_hit` 与 `field_exact ≥ lexical_floor` 直通（标 `matched_by="field_exact"`），其余按 `score_ltr ≥ tau` 准入；LTR 下不做 0.83 视觉相对截断，`sort="relevance"` 按 `score_ltr` 排序且 `direct_hit` 置顶。空查询与传图搜图不走 LTR，不新增公开请求参数。
+  - 参数缺失/损坏/特征名不符/`scale≤0`/`tau` 越界时自动回退规则栈并在响应 `notes` 写入 `"ranker: fallback_rule"`；补模型提示只在向量确实不可用时生成，不会因 LTR 回退误导用户执行 `models pull`。离线侧新增 `scripts/eval_kit/ltr_train.py`（PU 标签与查询内/全局均衡权重、哈希簇隔离分折、确定性零初始化 L2 逻辑回归、`tau` 与 `lambda` 内折选择）。
+
+### Fixed
+
+- **直达结果排序置顶（D-101）**：修复 `asset_id` 精确或 ≥12 位唯一哈希前缀 `direct_hit` 只直通准入但在 `sort="relevance"` 下未固定排最前的问题（测试哈希向量碰撞时直达目标偶发被挤到第 2 名）；现规则栈与 LTR 模式下 `direct_hit` 均排在 `relevance` 结果首位（显式按时间排序不受影响）。
+- **后段描述更新未触发向量重算**：原失效比较只看 `compose_text` 前 220 字描述配额，现改为比较全部多视图拼装文本，后段描述修改会正确失效并重新编码。
+- **离线训练脚本两处健壮性缺陷（`scripts/eval_kit/ltr_train.py`，仅离线评测使用）**：修复 `relevance_grades` 为元组对序列时误调 `.items()` 的 `AttributeError`；修复大 `lambda_reg/N` 下固定学习率导致 L2 梯度发散为 `NaN` 的问题（限制步长上界 `min(lr, 0.9/(1+lambda/N))`，常规小正则样本量下步长仍为 0.5 不变），并对非有限梯度显式报错。
 
 - **检索确定性硬伤清零（D-098，Phase 1，Schema 迁移 v6）**：
   - 新增词项 FTS 表 `assets_token_fts`（FTS5 `tokenize='unicode61'`，索引写中文单字+连续重叠二字 token、英文小写整词，查询端中文 ≥2 字走连续二字短语、英文走 `"w"*` 前缀匹配，不依赖表级 prefix 索引以保证跨环境兼容），全文路改为单条 SQL 全局 BM25 排序并将硬过滤下推后再 `LIMIT`，消除短词按 `asset_id` 截 200 抽样与无 BM25 问题；`assets_fts.tags` 不再混入 `extra_keywords`（消除关键词 2.0 双倍 BM25 权重）；原文件名 `source_filename`、媒体/分类中文通用词与含属性键/布尔双语义的属性文本入索引，支持文件名片段、单字词、分类词与 `asset_id`/文件哈希前缀直达。

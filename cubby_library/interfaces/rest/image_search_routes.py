@@ -28,6 +28,20 @@ def _query_payload(request: Request) -> dict[str, object]:
             guide="search",
         )
     payload.pop("sort", None)
+    diversity = payload.get("diversity")
+    if diversity not in (None, "", "off"):
+        raise_invalid(
+            [
+                field_error(
+                    "diversity",
+                    "enum",
+                    "传图搜图固定按画面相似度排序，不支持多样性重排",
+                    "移除 diversity 参数或使用 off",
+                )
+            ],
+            guide="search",
+        )
+    payload.pop("diversity", None)
     return payload
 
 

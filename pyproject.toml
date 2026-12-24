@@ -54,7 +54,7 @@ Issues = "https://github.com/zhenhuli/Cubby/issues"
 include = ["cubby_library*"]
 
 [tool.setuptools.package-data]
-cubby_library = ["static/*.html", "static/*.png", "static/*.ico", "contracts/schema/*.json", "contracts/guides/*.md"]
+cubby_library = ["static/*.html", "static/*.png", "static/*.ico", "contracts/schema/*.json", "contracts/guides/*.md", "retrieval/*.json"]
 
 [tool.ruff]
 line-length = 120

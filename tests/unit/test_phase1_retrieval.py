@@ -228,7 +228,7 @@ def test_migration_v5_to_v6_backup_and_rollback(tmp_path: Path, monkeypatch: pyt
     finally:
         conn.close()
 
-    assert migrate(db, backup_dir=backup_dir) == 6
+    assert migrate(db, migrations=MIGRATIONS[:6], backup_dir=backup_dir) == 6
     assert list(backup_dir.glob("*.db")) or list(backup_dir.iterdir()), "迁移前必须生成备份"
     conn = connect(db)
     try:

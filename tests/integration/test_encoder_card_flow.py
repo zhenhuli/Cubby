@@ -68,7 +68,8 @@ def _stored_rows(home: Path) -> list[dict[str, Any]]:
     conn = connect(home / "data" / "library.db")
     try:
         rows = conn.execute(
-            "SELECT asset_id, modality, model, text_hash FROM asset_embeddings ORDER BY asset_id, modality"
+            "SELECT asset_id, modality, model, text_hash FROM asset_embeddings "
+            "WHERE view='full' ORDER BY asset_id, modality"
         ).fetchall()
     finally:
         conn.close()

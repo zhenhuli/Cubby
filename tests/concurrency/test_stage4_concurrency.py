@@ -57,7 +57,9 @@ def test_concurrent_create_search_and_worker_consistency(tmp_path: Path) -> None
 def main_get_counts(ctx: Any) -> int:
     conn = connect(ctx.db_path)
     try:
-        row = conn.execute("SELECT COUNT(*) AS c FROM asset_embeddings WHERE modality='text'").fetchone()
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM asset_embeddings WHERE modality='text' AND view='full'"
+        ).fetchone()
     finally:
         conn.close()
     return int(row["c"])
@@ -89,7 +91,7 @@ def test_concurrent_updates_notify_worker_final_state_consistent(tmp_path: Path)
             expected = text_hash(encoders.text.model_name, composed_text_for(row, tags))  # type: ignore[union-attr]
             stored = conn.execute(
                 "SELECT model, dim, text_hash, length(vec) AS blob_len FROM asset_embeddings "
-                "WHERE asset_id=? AND modality='text'",
+                "WHERE asset_id=? AND modality='text' AND view='full'",
                 (asset_id,),
             ).fetchone()
             assert stored is not None and stored["text_hash"] == expected

@@ -62,12 +62,17 @@ def empty_stage_counts(total: int) -> dict[str, int]:
     )
 
 
+def _unavailable_notes(notes: Sequence[str]) -> list[str]:
+    """只把向量可用性降级说明视为“语义检索不可用”（LTR 回退等非向量说明不触发补模型提示）。"""
+    return [note for note in notes if note in ("vector: unavailable", "visual: unavailable")]
+
+
 def _degraded_suffix(notes: Sequence[str]) -> str:
-    both = "vector: unavailable" in notes and "visual: unavailable" in notes
-    if both:
+    unavailable = _unavailable_notes(notes)
+    if len(unavailable) == 2:
         return "（向量模型不可用，当前仅使用标签与全文检索）"
-    if notes:
-        return f"（部分语义检索不可用：{'、'.join(notes)}）"
+    if unavailable:
+        return f"（部分语义检索不可用：{'、'.join(unavailable)}）"
     return ""
 
 
@@ -80,12 +85,13 @@ def build_search_hint(
     has_explicit_filter: bool = False,
 ) -> str:
     """按真实 zero_hit_stage 生成提示，避免所有零命中都无差别建议放宽过滤。"""
-    both = "vector: unavailable" in notes and "visual: unavailable" in notes
+    unavailable = _unavailable_notes(notes)
+    both = len(unavailable) == 2
     if total > 0:
         if both:
             return "已使用标签与全文检索；向量模型当前不可用，补齐模型后可用语义检索（cubby models pull）"
-        if notes:
-            return f"部分语义检索不可用（{'、'.join(notes)}）；补齐模型后可用完整四路检索（cubby models pull）"
+        if unavailable:
+            return f"部分语义检索不可用（{'、'.join(unavailable)}）；补齐模型后可用完整四路检索（cubby models pull）"
         return ""
     if zero_hit_stage == "hard_filter_empty":
         return HARD_FILTER_EMPTY_HINT

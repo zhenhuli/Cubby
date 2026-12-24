@@ -36,6 +36,7 @@ def normalize_filters(payload: Mapping[str, Any]) -> dict[str, Any]:
         "limit": int(payload.get("limit", 20)),
         "offset": int(payload.get("offset", 0)),
         "sort": payload.get("sort", "relevance"),
+        "diversity": payload.get("diversity", "off"),
     }
 
 

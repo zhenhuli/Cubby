@@ -381,7 +381,8 @@ def test_search_does_not_use_raw_sql_outside_storage(tmp_path: Path) -> None:
         assert listed["items"][0]["match_reason"]["routes"] == []
         connection = sqlite3.connect(home / "data" / "library.db")
         try:
-            assert connection.execute("SELECT COUNT(*) FROM asset_embeddings").fetchone()[0] == 1
+            assert connection.execute("SELECT COUNT(*) FROM asset_embeddings WHERE view='full'").fetchone()[0] == 1
+            assert connection.execute("SELECT COUNT(*) FROM asset_embeddings WHERE modality='image'").fetchone()[0] == 0
         finally:
             connection.close()
 

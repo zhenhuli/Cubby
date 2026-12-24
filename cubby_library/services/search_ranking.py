@@ -1,13 +1,14 @@
-"""查询检索的候选准入、特征拼装与重排（docs/05 §3.4–3.5）。"""
+"""查询检索的候选准入、特征拼装与重排（docs/05 §3.4–3.5，D-100 双模式）。"""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from cubby_library.retrieval import constants as retr_constants
 from cubby_library.retrieval.constants import WEAK_FALLBACK_MAX_ITEMS
 from cubby_library.retrieval.features import (
     CandidateScore,
@@ -29,8 +30,10 @@ from cubby_library.retrieval.gate import (
     weak_text_relevance_floor,
     weak_visual_relevance_floor,
 )
+from cubby_library.retrieval.ltr import LtrParams, load_ltr_params
 from cubby_library.retrieval.routes import FulltextRouteResult
 from cubby_library.services.search_diagnostics import build_ranking_diagnostics
+from cubby_library.services.search_ltr import LtrEvalContext, apply_ltr_to_evidence
 from cubby_library.storage.assets import ScoringRow
 from cubby_library.storage.embeddings import VectorPresence, load_presence_for_assets
 from cubby_library.storage.usage import count_usage_by_asset
@@ -50,6 +53,29 @@ class ScoringContext:
     visual_unavailable: bool
     presence: VectorPresence
     visual_gain: float
+
+
+@dataclass(frozen=True)
+class RankingInputs:
+    """一次查询重排所需的查询、四路召回与模型配置，便于在排序与诊断间复用。"""
+
+    query_norm: str
+    terms: Sequence[str]
+    sort: str
+    fused: Mapping[str, float]
+    tag_ids: Sequence[str]
+    fulltext_result: FulltextRouteResult
+    text_scores: Mapping[str, float]
+    visual_scores: Mapping[str, float]
+    notes: Sequence[str]
+    text_model: str
+    image_model: str
+    route_ids: Mapping[str, Sequence[str]] | None = None
+    neg_terms: Sequence[str] = ()
+    direct_hit_ids: Collection[str] = frozenset()
+    view_scores: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
+    ranker_mode: str | None = None
+    ltr_params: LtrParams | None = None
 
 
 def _fulltext_coverage(row: ScoringRow, tags: Sequence[str], terms: Sequence[str]) -> float:
@@ -86,7 +112,6 @@ def bm25_normalized(
         row = rows.get(asset_id)
         if row is None:
             continue
-        # 只命中长查询里的少量词（如空格分隔出的 vlog）不应拿满额全文加分，按覆盖率平方衰减。
         coverage = _fulltext_coverage(row, tags_map.get(asset_id, []), terms)
         result[asset_id] = norm * coverage * coverage
     return result
@@ -166,7 +191,12 @@ def _score_fused(
     return scored, details
 
 
-def _order_rows(scored: Sequence[tuple[float, ScoringRow]], sort: str) -> list[ScoringRow]:
+def _order_rows(
+    scored: Sequence[tuple[float, ScoringRow]],
+    sort: str,
+    *,
+    direct_hit_ids: Collection[str] = frozenset(),
+) -> list[ScoringRow]:
     rows = [row for _, row in scored]
     by_id = sorted(rows, key=lambda item: item.asset_id)
     if sort == "created_at_asc":
@@ -175,20 +205,18 @@ def _order_rows(scored: Sequence[tuple[float, ScoringRow]], sort: str) -> list[S
         return sorted(by_id, key=lambda item: item.created_at, reverse=True)
     score_map = {row.asset_id: score for score, row in scored}
     by_time = sorted(by_id, key=lambda item: item.created_at, reverse=True)
-    by_time.sort(key=lambda item: -score_map.get(item.asset_id, 0.0))
+    direct_set = set(direct_hit_ids)
+    by_time.sort(key=lambda item: (0 if item.asset_id in direct_set else 1, -score_map.get(item.asset_id, 0.0)))
     return by_time
 
 
 def _admitted_fused(
-    conn: sqlite3.Connection,
-    scoring_rows: Mapping[str, ScoringRow],
-    tags_map: Mapping[str, list[str]],
     inputs: RankingInputs,
-) -> tuple[dict[str, float], VectorPresence]:
-    presence = load_presence_for_assets(
-        conn, list(scoring_rows), text_model=inputs.text_model, image_model=inputs.image_model
-    )
-    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
+    scoring_rows: Mapping[str, ScoringRow],
+    evidence_map: Mapping[str, AdmissionEvidence],
+    *,
+    skip_relative_cutoff: bool = False,
+) -> dict[str, float]:
     admitted: dict[str, float] = {}
     semantic_by_id: dict[str, float | None] = {}
     visual_gain = visual_semantic_gain(inputs.image_model)
@@ -203,7 +231,9 @@ def _admitted_fused(
             inputs.visual_scores.get(asset_id),
             visual_gain,
         )
-    return _relative_cutoff_fused(admitted, evidence_map, semantic_by_id), presence
+    if skip_relative_cutoff:
+        return admitted
+    return _relative_cutoff_fused(admitted, evidence_map, semantic_by_id)
 
 
 def _relative_cutoff_fused(
@@ -280,70 +310,14 @@ def _route_rank_maps(
     }
 
 
-@dataclass(frozen=True)
-class RankingInputs:
-    """一次查询重排所需的查询、四路召回与模型配置，便于在排序与诊断间复用。"""
-
-    query_norm: str
-    terms: Sequence[str]
-    sort: str
-    fused: Mapping[str, float]
-    tag_ids: Sequence[str]
-    fulltext_result: FulltextRouteResult
-    text_scores: Mapping[str, float]
-    visual_scores: Mapping[str, float]
-    notes: Sequence[str]
-    text_model: str
-    image_model: str
-    route_ids: Mapping[str, Sequence[str]] | None = None
-    neg_terms: Sequence[str] = ()
-    direct_hit_ids: Collection[str] = frozenset()
-
-
-def _explain_ranking(
-    scoring_rows: Mapping[str, ScoringRow],
-    tags_map: Mapping[str, list[str]],
-    inputs: RankingInputs,
-    *,
-    admitted_fused: Mapping[str, float],
-    details: Mapping[str, CandidateScore],
-    ordered: Sequence[ScoringRow],
-) -> dict[str, Any]:
-    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
-    rank_maps = _route_rank_maps(
-        tag_ids=inputs.tag_ids,
-        fulltext_result=inputs.fulltext_result,
-        text_scores=inputs.text_scores,
-        visual_scores=inputs.visual_scores,
-        route_ids=inputs.route_ids,
-    )
-    final_ranks = {row.asset_id: index for index, row in enumerate(ordered, 1)}
-    relative_cutoff_ids = {
-        asset_id for asset_id, evidence in evidence_map.items() if evidence.admitted and asset_id not in admitted_fused
-    }
-    return build_ranking_diagnostics(
-        query_norm=inputs.query_norm,
-        terms=inputs.terms,
-        scoring_rows=scoring_rows,
-        fused=inputs.fused,
-        route_ranks=rank_maps,
-        admitted_ids=set(admitted_fused),
-        evidence_map=evidence_map,
-        details=details,
-        final_ranks=final_ranks,
-        relative_cutoff_ids=relative_cutoff_ids,
-    )
-
-
-def _rank_context(
-    conn: sqlite3.Connection,
-    scoring_rows: Mapping[str, ScoringRow],
-    tags_map: Mapping[str, list[str]],
-    inputs: RankingInputs,
-) -> tuple[dict[str, float], VectorPresence, ScoringContext]:
-    admitted_fused, presence = _admitted_fused(conn, scoring_rows, tags_map, inputs)
-    ctx = _scoring_context(conn, scoring_rows, tags_map, inputs, presence)
-    return admitted_fused, presence, ctx
+def _resolve_ltr_params(inputs: RankingInputs) -> tuple[str, LtrParams | None]:
+    mode = inputs.ranker_mode if inputs.ranker_mode is not None else retr_constants.DEFAULT_RANKER_MODE
+    if mode != "ltr":
+        return "rule", None
+    params = inputs.ltr_params if inputs.ltr_params is not None else load_ltr_params()
+    if params is None:
+        return "rule", None
+    return "ltr", params
 
 
 def _weak_semantic_value(row: ScoringRow, evidence: AdmissionEvidence) -> float:
@@ -356,13 +330,10 @@ def _weak_semantic_value(row: ScoringRow, evidence: AdmissionEvidence) -> float:
 
 def _weak_rows(
     scoring_rows: Mapping[str, ScoringRow],
-    tags_map: Mapping[str, list[str]],
     inputs: RankingInputs,
-    ctx: ScoringContext,
+    evidence_map: Mapping[str, AdmissionEvidence],
 ) -> list[ScoringRow]:
-    """零命中弱参考：排除否定阻断项，按音频独立弱门槛筛选并按语义接近度降序取最多 5 条。"""
-    del ctx
-    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
+    """零命中弱参考：排除否定阻断与已准入项，按独立弱门槛筛选并按语义接近度降序取最多 5 条。"""
     text_floor = weak_text_relevance_floor(inputs.text_model)
     audio_floor = weak_audio_text_relevance_floor(inputs.text_model)
     visual_floor = weak_visual_relevance_floor(inputs.image_model)
@@ -382,6 +353,79 @@ def _weak_rows(
     return [scoring_rows[asset_id] for _neg_score, asset_id in candidates[:WEAK_FALLBACK_MAX_ITEMS]]
 
 
+def _select_scored(
+    scoring_rows: Mapping[str, ScoringRow],
+    tags_map: Mapping[str, list[str]],
+    inputs: RankingInputs,
+    ctx: ScoringContext,
+    admitted_fused: Mapping[str, float],
+    ltr_scores: Mapping[str, float],
+    *,
+    ltr_active: bool,
+    explain: bool,
+) -> tuple[list[tuple[float, ScoringRow]], dict[str, CandidateScore]]:
+    if ltr_active:
+        details: dict[str, CandidateScore] = {}
+        if explain:
+            _all, details = _score_fused(scoring_rows, tags_map, inputs.fused, ctx, explain=True)
+        scored = [(ltr_scores.get(aid, 0.0), scoring_rows[aid]) for aid in admitted_fused if aid in scoring_rows]
+        return scored, details
+    if explain:
+        all_scored, details = _score_fused(scoring_rows, tags_map, inputs.fused, ctx, explain=True)
+        return [(score, row) for score, row in all_scored if row.asset_id in admitted_fused], details
+    return _score_fused(scoring_rows, tags_map, admitted_fused, ctx, explain=False)
+
+
+def _explain_ranking(
+    scoring_rows: Mapping[str, ScoringRow],
+    inputs: RankingInputs,
+    *,
+    admitted_fused: Mapping[str, float],
+    evidence_map: Mapping[str, AdmissionEvidence],
+    details: Mapping[str, CandidateScore],
+    ordered: Sequence[ScoringRow],
+    features_by_id: Mapping[str, list[float]],
+    ltr_active: bool,
+) -> dict[str, Any]:
+    rank_maps = _route_rank_maps(
+        tag_ids=inputs.tag_ids,
+        fulltext_result=inputs.fulltext_result,
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
+        route_ids=inputs.route_ids,
+    )
+    final_ranks = {row.asset_id: index for index, row in enumerate(ordered, 1)}
+    relative_cutoff_ids = (
+        set()
+        if ltr_active
+        else {
+            asset_id
+            for asset_id, evidence in evidence_map.items()
+            if evidence.admitted and asset_id not in admitted_fused
+        }
+    )
+    extra_fields = (
+        {aid: {"ltr_features": feats, "ranker": "ltr"} for aid, feats in features_by_id.items()}
+        if ltr_active
+        else {aid: {"ranker": "rule"} for aid in scoring_rows}
+    )
+    diagnostics = build_ranking_diagnostics(
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        scoring_rows=scoring_rows,
+        fused=inputs.fused,
+        route_ranks=rank_maps,
+        admitted_ids=set(admitted_fused),
+        evidence_map=evidence_map,
+        details=details,
+        final_ranks=final_ranks,
+        relative_cutoff_ids=relative_cutoff_ids,
+        extra_candidate_fields=extra_fields,
+    )
+    diagnostics["ranker"] = "ltr" if ltr_active else "rule"
+    return diagnostics
+
+
 def rank_query_candidates(
     conn: sqlite3.Connection,
     scoring_rows: Mapping[str, ScoringRow],
@@ -390,17 +434,42 @@ def rank_query_candidates(
     *,
     explain: bool = False,
 ) -> tuple[list[ScoringRow], VectorPresence, dict[str, Any] | None, list[ScoringRow]]:
-    admitted_fused, presence, ctx = _rank_context(conn, scoring_rows, tags_map, inputs)
-    if explain:
-        all_scored, details = _score_fused(scoring_rows, tags_map, inputs.fused, ctx, explain=True)
-        scored = [(score, row) for score, row in all_scored if row.asset_id in admitted_fused]
+    presence = load_presence_for_assets(
+        conn, list(scoring_rows), text_model=inputs.text_model, image_model=inputs.image_model
+    )
+    ctx = _scoring_context(conn, scoring_rows, tags_map, inputs, presence)
+    rule_ev = _gate_evidence_map(scoring_rows, tags_map, inputs)
+    mode, params = _resolve_ltr_params(inputs)
+    ltr_active = mode == "ltr" and params is not None
+    if ltr_active and params is not None:
+        ltr_ctx = LtrEvalContext(
+            view_scores=inputs.view_scores,
+            bm25=ctx.bm25,
+            presence=presence,
+            text_unavailable=ctx.text_unavailable,
+            visual_unavailable=ctx.visual_unavailable,
+            terms_count=len(inputs.terms),
+            direct_hit_ids=inputs.direct_hit_ids,
+        )
+        ev_map, ltr_scores, features_by_id = apply_ltr_to_evidence(scoring_rows, rule_ev, ltr_ctx, params)
     else:
-        scored, details = _score_fused(scoring_rows, tags_map, admitted_fused, ctx, explain=False)
-    ordered = _order_rows(scored, inputs.sort)
-    weak_rows = [] if ordered else _weak_rows(scoring_rows, tags_map, inputs, ctx)
+        ev_map, ltr_scores, features_by_id = rule_ev, {}, {}
+    admitted_fused = _admitted_fused(inputs, scoring_rows, ev_map, skip_relative_cutoff=ltr_active)
+    scored, details = _select_scored(
+        scoring_rows, tags_map, inputs, ctx, admitted_fused, ltr_scores, ltr_active=ltr_active, explain=explain
+    )
+    ordered = _order_rows(scored, inputs.sort, direct_hit_ids=inputs.direct_hit_ids)
+    weak_rows = [] if ordered else _weak_rows(scoring_rows, inputs, ev_map)
     if not explain:
         return ordered, presence, None, weak_rows
     diagnostics = _explain_ranking(
-        scoring_rows, tags_map, inputs, admitted_fused=admitted_fused, details=details, ordered=ordered
+        scoring_rows,
+        inputs,
+        admitted_fused=admitted_fused,
+        evidence_map=ev_map,
+        details=details,
+        ordered=ordered,
+        features_by_id=features_by_id,
+        ltr_active=ltr_active,
     )
     return ordered, presence, diagnostics, weak_rows

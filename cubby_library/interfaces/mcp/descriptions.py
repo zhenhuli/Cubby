@@ -39,7 +39,7 @@ INSTRUCTIONS = "\n".join(
         "search_assets 空查询 + 过滤/分页即资产列表，非空查询走标签/全文/文本语义/视觉语义四路融合排序；"
         "search_by_image 传图搜图：先 get_upload_url(purpose=preview, mime=image/*) 上传查询图片，"
         "再用返回的 previews/ key 作为 image_key 调用，按画面相似度检索图片与视频封面（固定相似度降序，"
-        "不支持 query/sort，最大 10 MB、JPEG/PNG/WebP）；"
+        "不支持 query/sort/diversity，最大 10 MB、JPEG/PNG/WebP）；"
         "notes 出现 vector: unavailable 或 visual: unavailable 表示模型缺失降级，可提示主人运行 cubby models pull。"
         "文本查询零命中时先看 zero_hit_stage：hard_filter_empty 才放宽过滤条件；"
         "vector_not_ready 提示补齐模型或换关键词；"

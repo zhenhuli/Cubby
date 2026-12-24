@@ -46,6 +46,7 @@ class AdmissionEvidence:
     visual_floor: float
     lexical_floor: float
     negated: bool = False
+    ltr_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -63,6 +64,7 @@ class AdmissionEvidence:
             "visual_floor": self.visual_floor,
             "lexical_floor": self.lexical_floor,
             "negated": self.negated,
+            "ltr_score": _optional_round(self.ltr_score),
         }
 
 

@@ -71,7 +71,7 @@ def _embedding_rows(home: Path) -> list[dict[str, Any]]:
     try:
         rows = conn.execute(
             "SELECT asset_id, modality, model, dim, text_hash, length(vec) AS blob_len FROM asset_embeddings "
-            "ORDER BY asset_id, modality"
+            "WHERE view='full' ORDER BY asset_id, modality"
         ).fetchall()
     finally:
         conn.close()
@@ -119,7 +119,8 @@ def test_worker_encodes_media_and_handles_updates_and_purge(tmp_path: Path) -> N
                 tags = get_asset_tags(conn, asset_id)
                 expected_text = text_hash(text_encoder.model_name, composed_text_for(row, tags))
                 stored = conn.execute(
-                    "SELECT text_hash FROM asset_embeddings WHERE asset_id=? AND modality='text'", (asset_id,)
+                    "SELECT text_hash FROM asset_embeddings WHERE asset_id=? AND modality='text' AND view='full'",
+                    (asset_id,),
                 ).fetchone()
                 assert stored is not None and stored["text_hash"] == expected_text
         finally:

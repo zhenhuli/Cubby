@@ -136,7 +136,7 @@ def _vector_counts(db_path: Path) -> tuple[dict[str, int], dict[str, int]]:
     connection = connect(db_path)
     try:
         ready_rows = connection.execute(
-            "SELECT modality, COUNT(*) AS c FROM asset_embeddings GROUP BY modality"
+            "SELECT modality, COUNT(*) AS c FROM asset_embeddings WHERE view='full' GROUP BY modality"
         ).fetchall()
         failed_rows = connection.execute(
             "SELECT modality, COUNT(*) AS c FROM vector_failures GROUP BY modality"

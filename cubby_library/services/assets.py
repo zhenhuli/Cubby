@@ -12,8 +12,8 @@ from typing import Any, cast
 
 from cubby_library.auth.principal import Principal, require_asset_owner, require_host, require_write
 from cubby_library.config import Config
-from cubby_library.embedding.compose import compose_text
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
+from cubby_library.embedding.views import compose_view_texts
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
 from cubby_library.services.asset_creation import new_asset_row
@@ -455,7 +455,9 @@ class AssetService:
         tags: list[str],
     ) -> list[str]:
         invalidated: list[str] = []
-        if compose_text(self._compose_values(row), existing_tags) != compose_text(self._compose_values(updated), tags):
+        if compose_view_texts(self._compose_values(row), existing_tags) != compose_view_texts(
+            self._compose_values(updated), tags
+        ):
             delete_embedding(conn, row.asset_id, "text")
             clear_failure(conn, row.asset_id, "text")
             invalidated.append("text")

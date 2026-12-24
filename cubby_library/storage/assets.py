@@ -570,7 +570,9 @@ def list_asset_ids(conn: sqlite3.Connection) -> list[str]:
 
 def count_embeddings_by_modality(conn: sqlite3.Connection) -> dict[str, int]:
     try:
-        rows = conn.execute("SELECT modality, COUNT(*) AS total FROM asset_embeddings GROUP BY modality").fetchall()
+        rows = conn.execute(
+            "SELECT modality, COUNT(*) AS total FROM asset_embeddings WHERE view='full' GROUP BY modality"
+        ).fetchall()
     except sqlite3.Error as exc:
         raise _storage_error("读取向量统计失败") from exc
     return {str(row["modality"]): int(row["total"]) for row in rows}

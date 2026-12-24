@@ -13,7 +13,7 @@ from cubby_library.interfaces.rest.deps import current_principal, get_rest_state
 from cubby_library.services import LibraryServices
 from cubby_library.validation.common import field_error, raise_invalid
 
-_STRING_PARAMS = ("media_type", "category", "status", "owner", "batch_id", "sort")
+_STRING_PARAMS = ("media_type", "category", "status", "owner", "batch_id", "sort", "diversity")
 _LIST_PARAMS = ("tags", "exclude_tags")
 _FLOAT_PARAMS = ("duration_min", "duration_max")
 _INT_PARAMS = ("limit", "offset")

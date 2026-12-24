@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from cubby_library.retrieval import constants as retr_constants  # noqa: E402
 from cubby_library.retrieval.constants import (  # noqa: E402
     AUDIO_TEXT_RELEVANCE_FLOORS,
     DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR,
@@ -427,6 +428,37 @@ def _export_failure_cases(report: dict[str, Any], out_path: Path) -> int:
     return len(rows)
 
 
+def _ltr_calibration_note(report: dict[str, Any], default_ranker_mode: str | None = None) -> str:
+    """规则阈值/权重网格校准仅在规则栈下对应线上行为；LTR 报告或 LTR 默认模式下给出提示。"""
+    mode = retr_constants.DEFAULT_RANKER_MODE if default_ranker_mode is None else default_ranker_mode
+    results = report.get("results") or []
+    report_ltr = any(
+        isinstance(entry, dict)
+        and isinstance(entry.get("diagnostics"), dict)
+        and entry["diagnostics"].get("ranker") == "ltr"
+        for entry in results[:10]
+    )
+    if not report_ltr and mode != "ltr":
+        return ""
+    return (
+        f"规则参数校准仅在规则栈模式下对应线上行为（检测到报告 LTR={report_ltr}，"
+        f"当前 DEFAULT_RANKER_MODE={mode!r}）。以下校准结果仅是按规则门槛栈反事实离线模拟，"
+        "不代表线上 LTR 排序与准入效果；校准 LTR 请评估 tau 与模型权重，而非 text/visual 硬门槛。"
+    )
+
+
+def _emit_ltr_calibration_note(report: dict[str, Any]) -> str:
+    note = _ltr_calibration_note(report)
+    if note:
+        print(f"提示：{note}", file=sys.stderr)
+    return note
+
+
+def _attach_ltr_note(payload: dict[str, Any], note: str) -> None:
+    if note:
+        payload["ltr_mode_note"] = note
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="基于评测诊断报告离线校准门槛/权重/视觉增益，支持失败查询回流")
     parser.add_argument("--report", required=True, help="eval_retrieval.py 输出的 JSON 报告路径")
@@ -463,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
         if not results:
             print("错误：报告中没有逐条评测结果（自检失败的报告无法校准）", file=sys.stderr)
             return 2
+        ltr_note = _emit_ltr_calibration_note(report)
         train_set, val_set, split_note = _split_results(results, float(args.train_ratio))
         train_rows, val_rows, evaluated = _evaluate_grid(train_set, val_set, combos, max(1, args.top))
         split_info = {
@@ -475,19 +508,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.out:
             out_path = Path(args.out).expanduser()
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            write_json(
-                out_path,
-                {
-                    "source_report": report_path.name,
-                    "mode": report.get("mode"),
-                    "current": current,
-                    "split": split_info,
-                    "combos_tested": len(evaluated),
-                    "top": train_rows,
-                    "train": train_rows,
-                    "validation": val_rows,
-                },
-            )
+            out_payload: dict[str, Any] = {
+                "source_report": report_path.name,
+                "mode": report.get("mode"),
+                "current": current,
+                "split": split_info,
+                "combos_tested": len(evaluated),
+                "top": train_rows,
+                "train": train_rows,
+                "validation": val_rows,
+            }
+            _attach_ltr_note(out_payload, ltr_note)
+            write_json(out_path, out_payload)
         print(f"{split_note}（train={len(train_set)}，validation={len(val_set)}）")
         print(f"共评估 {len(evaluated)} 组配置；训练集指标最好的前 {min(args.top, len(train_rows))} 组：")
         for index, row in enumerate(train_rows, 1):
