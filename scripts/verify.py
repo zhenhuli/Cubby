@@ -228,6 +228,12 @@ _GUIDE_MARKERS: dict[str, tuple[str, ...]] = {
         "空查询",
         "分页",
         "vector: unavailable",
+        "query_variants",
+        "exclude_terms",
+        "exclude_asset_ids",
+        "match_mode",
+        "similar_scene",
+        "near_duplicate",
     ),
     "inspect.md": (
         "search_assets",

@@ -45,6 +45,7 @@ class FeatureInput:
     max_usage: int = 0
     now: datetime | None = None
     source_filename: str = ""
+    tag_cov_override: float | None = None
 
 
 def clamp01(value: float) -> float:
@@ -256,8 +257,13 @@ def feature_values(data: FeatureInput) -> dict[str, float | None]:
     )
     text_value = clamp01(data.text_sim) if data.text_sim is not None else None
     visual_value = clamp01(data.visual_sim) if data.visual_sim is not None else None
+    tag_cov = (
+        tag_coverage(data.tags, data.extra_keywords, data.query_norm, data.terms)
+        if data.tag_cov_override is None
+        else clamp01(data.tag_cov_override)
+    )
     return {
-        "tag_coverage": tag_coverage(data.tags, data.extra_keywords, data.query_norm, data.terms),
+        "tag_coverage": tag_cov,
         "semantic_sim": semantic_similarity(text_value, visual_value, data.visual_gain),
         "text_sim": text_value,
         "visual_sim": visual_value,

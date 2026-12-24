@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from cubby_library.retrieval import constants as retr_constants
-from cubby_library.retrieval.constants import WEAK_FALLBACK_MAX_ITEMS
+from cubby_library.retrieval.constants import (
+    VARIANT_SUPPORT_BONUS,
+    VARIANT_SUPPORT_BONUS_MAX_HITS,
+    WEAK_FALLBACK_MAX_ITEMS,
+)
 from cubby_library.retrieval.features import (
     CandidateScore,
     FeatureInput,
+    clamp01,
     explain_candidate,
     fulltext_coverage,
     score_candidate,
     semantic_similarity,
+    tag_coverage,
     visual_semantic_gain,
 )
 from cubby_library.retrieval.gate import (
@@ -53,6 +59,9 @@ class ScoringContext:
     visual_unavailable: bool
     presence: VectorPresence
     visual_gain: float
+    alt_terms: tuple[tuple[str, ...], ...] = ()
+    variant_support: Mapping[str, int] = field(default_factory=dict)
+    direct_hit_ids: Collection[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,8 @@ class RankingInputs:
     view_scores: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     ranker_mode: str | None = None
     ltr_params: LtrParams | None = None
+    alt_terms: tuple[tuple[str, ...], ...] = ()
+    variant_support: Mapping[str, int] = field(default_factory=dict)
 
 
 def _fulltext_coverage(row: ScoringRow, tags: Sequence[str], terms: Sequence[str]) -> float:
@@ -119,6 +130,11 @@ def bm25_normalized(
 
 def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) -> FeatureInput:
     has_text, has_image, _text_failed, _image_failed = ctx.presence.flags(row.asset_id)
+    tag_cov_override: float | None = None
+    if ctx.alt_terms:
+        base_cov = tag_coverage(tags, row.extra_keywords, ctx.query_norm, ctx.terms)
+        extra_covs = [tag_coverage(tags, row.extra_keywords, ctx.query_norm, t) for t in ctx.alt_terms if t]
+        tag_cov_override = max([base_cov, *extra_covs])
     return FeatureInput(
         media_type=row.media_type,
         caption=row.caption,
@@ -140,6 +156,7 @@ def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) ->
         max_usage=ctx.max_usage,
         now=ctx.now,
         source_filename=row.source_filename,
+        tag_cov_override=tag_cov_override,
     )
 
 
@@ -164,7 +181,18 @@ def _scoring_context(
         visual_unavailable="visual: unavailable" in inputs.notes,
         presence=presence,
         visual_gain=visual_semantic_gain(inputs.image_model),
+        alt_terms=inputs.alt_terms,
+        variant_support=inputs.variant_support,
+        direct_hit_ids=inputs.direct_hit_ids,
     )
+
+
+def _variant_bonus_for(asset_id: str, ctx: ScoringContext) -> float:
+    """补充变体多路一致命中的固定小加分（直达候选不加，LTR 与 created_at 排序不使用此分）。"""
+    if asset_id in ctx.direct_hit_ids:
+        return 0.0
+    hits = min(ctx.variant_support.get(asset_id, 0), VARIANT_SUPPORT_BONUS_MAX_HITS)
+    return hits * VARIANT_SUPPORT_BONUS
 
 
 def _score_fused(
@@ -182,12 +210,16 @@ def _score_fused(
         if row is None:
             continue
         data = _feature_input(row, tags_map.get(asset_id, []), ctx)
+        bonus = _variant_bonus_for(asset_id, ctx)
         if explain:
             detail = explain_candidate(data)
+            if bonus:
+                detail = replace(detail, score=clamp01(detail.score + bonus))
             details[asset_id] = detail
             scored.append((detail.score, row))
         else:
-            scored.append((score_candidate(data), row))
+            score = score_candidate(data)
+            scored.append((clamp01(score + bonus) if bonus else score, row))
     return scored, details
 
 
@@ -279,6 +311,7 @@ def _gate_evidence_map(
             audio_text_floor=audio_text_floor,
             neg_terms=inputs.neg_terms,
             direct_hit=row.asset_id in inputs.direct_hit_ids,
+            alt_terms=inputs.alt_terms,
         )
     return result
 

@@ -10,12 +10,14 @@ from cubby_library.retrieval.constants import (
     AUDIO_TEXT_RELEVANCE_FLOORS,
     DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR,
+    DEFAULT_IMAGE_SCENE_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
     DEFAULT_WEAK_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR,
     IMAGE_QUERY_RELEVANCE_FLOORS,
+    IMAGE_SCENE_RELEVANCE_FLOORS,
     LEXICAL_COVERAGE_FLOOR,
     SEMANTIC_RELATIVE_CUTOFF,
     TEXT_RELEVANCE_FLOORS,
@@ -100,6 +102,11 @@ def image_query_relevance_floor(model_name: str) -> float:
     return IMAGE_QUERY_RELEVANCE_FLOORS.get(model_name, DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR)
 
 
+def image_scene_relevance_floor(model_name: str) -> float:
+    """传图搜图 similar_scene 同场景/同构图模式门槛（D-102），未知模型用保守默认。"""
+    return IMAGE_SCENE_RELEVANCE_FLOORS.get(model_name, DEFAULT_IMAGE_SCENE_RELEVANCE_FLOOR)
+
+
 def _lexical_rule_allows(cov: float, lexical_floor: float, semantic_supported: bool) -> bool:
     """词法豁免一致性条件（D-099）：须达覆盖门槛，且完全覆盖（≥1.0）或有语义支撑才豁免。"""
     if cov < lexical_floor:
@@ -163,7 +170,11 @@ def effective_neg_terms(neg_terms: Sequence[str], include_tags: Sequence[str]) -
 
 
 def _coverage_values(
-    row: ScoringRow, query_norm: str, terms: Sequence[str], tags: Sequence[str]
+    row: ScoringRow,
+    query_norm: str,
+    terms: Sequence[str],
+    tags: Sequence[str],
+    alt_terms: Sequence[Sequence[str]] = (),
 ) -> tuple[float, str | None, float, float]:
     exact, exact_field = exact_match_score(
         row.caption, row.extra_keywords, row.attributes, query_norm, row.source_filename
@@ -180,6 +191,10 @@ def _coverage_values(
         source_filename=row.source_filename,
         media_type=row.media_type,
     )
+    if alt_terms:
+        alt_tag, alt_fulltext = _alt_lexical_coverage(row, tags, query_norm, alt_terms)
+        tag_cov = max(tag_cov, alt_tag)
+        fulltext_cov = max(fulltext_cov, alt_fulltext)
     return exact, exact_field, tag_cov, fulltext_cov
 
 
@@ -232,6 +247,7 @@ def admission_evidence(
     audio_text_floor: float | None = None,
     neg_terms: Sequence[str] = (),
     direct_hit: bool = False,
+    alt_terms: Sequence[Sequence[str]] = (),
 ) -> AdmissionEvidence:
     """计算准入证据：否定阻断优先于直达与词法/语义豁免，并保留全部原始证据供排障。"""
     effective_text_floor = (
@@ -251,7 +267,33 @@ def admission_evidence(
         lexical_floor,
         neg_terms,
         direct_hit,
+        alt_terms,
     )
+
+
+def _alt_lexical_coverage(
+    row: ScoringRow, tags: Sequence[str], query_norm: str, alt_terms: Sequence[Sequence[str]]
+) -> tuple[float, float]:
+    """各组变体词项在各自独立分母下的最大覆盖（D-102），绝不把变体词混进主分母稀释。"""
+    best_tag, best_fulltext = 0.0, 0.0
+    for terms in alt_terms:
+        if not terms:
+            continue
+        tag_cov = tag_coverage(tags, row.extra_keywords, query_norm, terms)
+        ft_cov = fulltext_coverage(
+            caption=row.caption,
+            description=row.description,
+            tags=tags,
+            extra_keywords=row.extra_keywords,
+            transcript=row.transcript,
+            attributes=row.attributes,
+            terms=terms,
+            source_filename=row.source_filename,
+            media_type=row.media_type,
+        )
+        best_tag = max(best_tag, tag_cov)
+        best_fulltext = max(best_fulltext, ft_cov)
+    return best_tag, best_fulltext
 
 
 def _gate_outcome(
@@ -268,8 +310,9 @@ def _gate_outcome(
     lexical_floor: float,
     neg_terms: Sequence[str],
     direct_hit: bool,
+    alt_terms: Sequence[Sequence[str]] = (),
 ) -> AdmissionEvidence:
-    exact, exact_field, tag_cov, fulltext_cov = _coverage_values(row, query_norm, terms, tags)
+    exact, exact_field, tag_cov, fulltext_cov = _coverage_values(row, query_norm, terms, tags, alt_terms)
     negated = is_negated_hit(tags, row.extra_keywords, neg_terms)
     matched_by = _resolve_matched_by(
         negated=negated,

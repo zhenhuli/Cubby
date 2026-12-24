@@ -38,6 +38,7 @@ class PageContext:
     text_ids: Sequence[str]
     visual_ids: Sequence[str]
     direct_hit_ids: frozenset[str]
+    variant_terms: tuple[str, ...] = ()
 
 
 def _source_filename(row: AssetRow) -> str:
@@ -94,14 +95,15 @@ def _page_route_details(
     fulltext_id_set = set(ctx.fulltext_result.ids)
     tag_details: dict[str, tuple[list[str], list[str]]] = {}
     fulltext_details: dict[str, list[str]] = {}
+    explain_terms = list(dict.fromkeys([*ctx.terms, *ctx.variant_terms]))
     for row in page:
         tags = tags_map.get(row.asset_id, [])
         if row.asset_id in tag_id_set:
-            matched_tags, matched_keywords = tag_match_details(tags, row.extra_keywords, ctx.query_norm, ctx.terms)
+            matched_tags, matched_keywords = tag_match_details(tags, row.extra_keywords, ctx.query_norm, explain_terms)
             if matched_tags or matched_keywords:
                 tag_details[row.asset_id] = (matched_tags, matched_keywords)
         if row.asset_id in fulltext_id_set:
-            matched_terms = fulltext_match_terms(row, tags, ctx.terms)
+            matched_terms = fulltext_match_terms(row, tags, explain_terms)
             if matched_terms:
                 fulltext_details[row.asset_id] = matched_terms
     return (

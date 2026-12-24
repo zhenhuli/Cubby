@@ -114,7 +114,12 @@ def has_explicit_filter(filters: Mapping[str, Any]) -> bool:
     for key in ("media_type", "category", "owner", "batch_id", "duration_min", "duration_max"):
         if filters.get(key) is not None:
             return True
-    return bool(filters.get("tags") or filters.get("exclude_tags"))
+    return bool(
+        filters.get("tags")
+        or filters.get("exclude_tags")
+        or filters.get("exclude_asset_ids")
+        or filters.get("exclude_terms")
+    )
 
 
 def build_filter_summary(filters: Mapping[str, Any]) -> dict[str, Any]:

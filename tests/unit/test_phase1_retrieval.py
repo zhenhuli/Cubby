@@ -778,9 +778,13 @@ def test_phase1_download_usage_endpoint(tmp_path: Path) -> None:
 
 def test_phase1_contract_descriptions_and_frontend_static() -> None:
     schema = load_schema("search_request.json")
-    assert len(schema["properties"]) == 14
+    assert len(schema["properties"]) == 17
     assert schema["properties"]["diversity"]["enum"] == ["off", "light"]
     assert schema["properties"]["diversity"]["default"] == "off"
+    assert schema["properties"]["query_variants"]["maxItems"] == 4
+    assert schema["properties"]["exclude_terms"]["maxItems"] == 20
+    assert schema["properties"]["exclude_asset_ids"]["maxItems"] == 200
+    assert schema["properties"]["exclude_asset_ids"]["items"]["pattern"] == "^as_[0-9a-f]{12}$"
     for key, spec in schema["properties"].items():
         assert spec.get("description") and spec.get("examples"), f"{key} 缺少自描述说明或示例"
 

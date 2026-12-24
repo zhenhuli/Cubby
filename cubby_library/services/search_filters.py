@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
+from cubby_library.retrieval.gate import effective_neg_terms
 from cubby_library.validation import normalize_tags, normalize_text, validate_schema
 from cubby_library.validation.common import field_error, raise_invalid
 
@@ -17,8 +18,14 @@ def _check_finite_duration(payload: Mapping[str, Any]) -> None:
             raise_invalid([field_error(key, "range", f"{key} 必须是有限数字", "传入有限数字")], guide="search")
 
 
+def _normalized_list(raw: Any, *, limit: int, drop: str = "") -> list[str]:
+    items = list(raw) if raw else []
+    cleaned = [normalize_text(str(item)) for item in items]
+    return [item for item in dict.fromkeys(cleaned) if item and item != drop][:limit]
+
+
 def normalize_filters(payload: Mapping[str, Any]) -> dict[str, Any]:
-    validate_schema("search_request.json", payload)
+    validate_schema("search_request.json", payload, guide="search")
     _check_finite_duration(payload)
     raw_query = payload.get("query")
     query = normalize_text(str(raw_query)) if isinstance(raw_query, str) else ""
@@ -37,6 +44,9 @@ def normalize_filters(payload: Mapping[str, Any]) -> dict[str, Any]:
         "offset": int(payload.get("offset", 0)),
         "sort": payload.get("sort", "relevance"),
         "diversity": payload.get("diversity", "off"),
+        "query_variants": _normalized_list(payload.get("query_variants"), limit=4, drop=query),
+        "exclude_terms": _normalized_list(payload.get("exclude_terms"), limit=20),
+        "exclude_asset_ids": list(dict.fromkeys(str(item) for item in (payload.get("exclude_asset_ids") or []))),
     }
 
 
@@ -52,6 +62,14 @@ def is_default_filter(filter_args: Mapping[str, Any]) -> bool:
         and filter_args.get("duration_min") is None
         and filter_args.get("duration_max") is None
     )
+
+
+def combine_neg_terms(
+    plan_neg_terms: Sequence[str], include_tags: Sequence[str], exclude_terms: Sequence[str]
+) -> list[str]:
+    """隐式否定词让位于显式 include_tags（D-098）；显式 exclude_terms 不被豁免（D-102）。"""
+    implicit = effective_neg_terms(plan_neg_terms, include_tags)
+    return list(dict.fromkeys([*implicit, *(item for item in exclude_terms if item)]))
 
 
 def filter_args(filters: Mapping[str, Any]) -> dict[str, Any]:

@@ -20,7 +20,7 @@ from cubby_library.embedding.provider import VectorStates, image_model_name, tex
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
 from cubby_library.retrieval.features import clamp01
-from cubby_library.retrieval.gate import image_query_relevance_floor
+from cubby_library.retrieval.gate import image_query_relevance_floor, image_scene_relevance_floor
 from cubby_library.services.asset_helpers import asset_to_dict
 from cubby_library.services.search_filters import filter_args, is_default_filter, normalize_filters
 from cubby_library.storage.assets import (
@@ -42,6 +42,8 @@ IMAGE_QUERY_MAX_BYTES = 10 * 1024 * 1024
 IMAGE_QUERY_MAX_PIXELS = 40_000_000
 IMAGE_QUERY_MIMES = frozenset({"image/jpeg", "image/png", "image/webp"})
 _FORMAT_MIMES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+_MATCH_MODES = frozenset({"similar_scene", "near_duplicate"})
+_EXTRA_UNSUPPORTED_KEYS = ("query_variants", "exclude_terms", "exclude_asset_ids")
 
 _HINTS: dict[str, str] = {
     "unavailable": "图像模型当前不可用，补齐后可启用传图搜图（cubby models pull image）",
@@ -50,7 +52,32 @@ _HINTS: dict[str, str] = {
     "no_candidates": "当前筛选条件下没有可比较的图片或视频素材，可放宽筛选条件后重试",
     "no_vectors": "筛选范围内还没有可比较的图片或视频封面向量，请等待向量处理完成或执行重算后重试",
     "no_match": "未找到画面相似的素材，可放宽筛选条件或换一张更清晰的查询图片重试",
+    "no_match_scene": "未找到画面相似或同场景的素材，可放宽筛选条件或换一张参考图重试",
 }
+
+
+def validate_image_match_params(payload: Mapping[str, Any]) -> str:
+    """校验传图搜图 match_mode 与禁用的文本扩展参数（D-102），返回生效的 match_mode。"""
+    mode = payload.get("match_mode", "similar_scene")
+    if not isinstance(mode, str) or mode not in _MATCH_MODES:
+        raise_invalid(
+            [
+                field_error(
+                    "match_mode",
+                    "enum",
+                    "match_mode 必须是 similar_scene 或 near_duplicate",
+                    "使用 similar_scene（默认，同场景）或 near_duplicate（近似同款）",
+                )
+            ],
+            guide="search",
+        )
+    for key in _EXTRA_UNSUPPORTED_KEYS:
+        if payload.get(key) not in (None, "", []):
+            raise_invalid(
+                [field_error(key, "unknown_key", f"传图搜图不支持 {key} 参数", f"移除 {key} 参数")],
+                guide="search",
+            )
+    return mode
 
 
 def _unsupported(message: str, hint: str) -> CubbyError:
@@ -139,6 +166,9 @@ class ImageSearchService:
         )
 
     def _empty(self, filters: Mapping[str, Any], notes: list[str] | None, reason: str) -> dict[str, Any]:
+        hint_key = reason
+        if reason == "no_match" and filters.get("match_mode", "similar_scene") == "similar_scene":
+            hint_key = "no_match_scene"
         return {
             "items": [],
             "total": 0,
@@ -146,7 +176,7 @@ class ImageSearchService:
             "offset": int(filters["offset"]),
             "notes": list(notes or []),
             "zero_hit": True,
-            "hint": _HINTS[reason],
+            "hint": _HINTS[hint_key],
             "weak_items": [],
         }
 
@@ -217,7 +247,12 @@ class ImageSearchService:
         if len(loaded) == 0:
             return self._empty(filters, [], "no_vectors")
         ranked = loaded.top_k(query_vector, allowed, len(loaded), excluded=excluded)
-        floor = image_query_relevance_floor(encoder.model_name)
+        mode = str(filters.get("match_mode", "similar_scene"))
+        floor = (
+            image_scene_relevance_floor(encoder.model_name)
+            if mode == "similar_scene"
+            else image_query_relevance_floor(encoder.model_name)
+        )
         matched = [(asset_id, score) for asset_id, score in ranked if score >= floor]
         if not matched:
             return self._empty(filters, [], "no_match")
@@ -245,7 +280,9 @@ class ImageSearchService:
                 [field_error("sort", "enum", "传图搜图固定按画面相似度排序", "移除 sort 参数或使用 relevance")],
                 guide="search",
             )
-        filters = normalize_filters(payload)
+        match_mode = validate_image_match_params(payload)
+        filters = normalize_filters({k: v for k, v in payload.items() if k != "match_mode"})
+        filters["match_mode"] = match_mode
         image = decode_query_image(data, mime)
         with self._connection() as conn:
             result = self._search_in_connection(conn, image, filters)

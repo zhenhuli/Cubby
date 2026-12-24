@@ -53,7 +53,7 @@ services/     应用服务：资产（asset_creation.py、visual_duplicates.py�
 ### 传图搜图（`search_by_image` / `POST /api/search/image` / Web UI「以图搜图」）
 
 - 与文本检索共用硬过滤校验：`services/search_filters.py` 限定候选集（`services/image_search.py` 复用同口径）；
-- 查询图片（JPEG/PNG/WebP，≤10 MB、≤4000 万像素）经当前图像模型视觉塔编码并归一化，与 `VectorCache` 中 `asset_embeddings(modality=image)` 做余弦相似度，按模型门槛（默认 `chinese-clip-vit-b16` 0.90）过滤后按相似度降序分页返回，`match_reason.routes=["visual"]`、`visual_sim` 为画面相似度；
+- 查询图片（JPEG/PNG/WebP，≤10 MB、≤4000 万像素）经当前图像模型视觉塔编码并归一化，与 `VectorCache` 中 `asset_embeddings(modality=image, view='full')` 做余弦相似度；`match_mode` 默认 `similar_scene`（`chinese-clip-vit-b16` 门槛 0.83，找同场景/同构图），可选 `near_duplicate`（0.90 严门槛，找近似克隆同款），过门槛后按相似度降序分页返回，`match_reason.routes=["visual"]`、`visual_sim` 为真实画面余弦相似度；
 - REST 直接接收图片字节且不落对象；MCP 读取先经 `get_upload_url(purpose=preview)` 上传的 `previews/` 查询图片对象（按孤儿对象宽限期回收）；均不入库、不修改资产元数据，模型不可用或编码失败返回零命中与 `visual: unavailable`。细节见 [05-检索与向量.md](design/05-检索与向量.md) §3.7。
 
 ### 鉴权（当前模型）

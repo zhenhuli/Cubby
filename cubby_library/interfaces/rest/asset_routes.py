@@ -14,7 +14,7 @@ from cubby_library.services import LibraryServices
 from cubby_library.validation.common import field_error, raise_invalid
 
 _STRING_PARAMS = ("media_type", "category", "status", "owner", "batch_id", "sort", "diversity")
-_LIST_PARAMS = ("tags", "exclude_tags")
+_LIST_PARAMS = ("tags", "exclude_tags", "query_variants", "exclude_terms", "exclude_asset_ids")
 _FLOAT_PARAMS = ("duration_min", "duration_max")
 _INT_PARAMS = ("limit", "offset")
 _KNOWN_PARAMS = frozenset({"q", *_STRING_PARAMS, *_LIST_PARAMS, *_FLOAT_PARAMS, *_INT_PARAMS})

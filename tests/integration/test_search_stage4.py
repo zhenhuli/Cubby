@@ -509,10 +509,10 @@ def test_partial_tag_match_does_not_bypass_semantic_gate(tmp_path: Path) -> None
         assert result["total"] == 0 and result["zero_hit"] is True
 
 
-def test_vocabulary_alias_rewrites_query_but_not_hard_filters(tmp_path: Path) -> None:
+def test_vocabulary_alias_additive_expansion_keeps_original_and_hard_filters(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     with harness(home, encoders=EncoderSet(FakeTextEncoder(), FakeImageEncoder())) as (ctx, main, files):
-        asset = create_image(
+        cat = create_image(
             main,
             files,
             caption="窗台上的橘猫",
@@ -521,8 +521,20 @@ def test_vocabulary_alias_rewrites_query_but_not_hard_filters(tmp_path: Path) ->
             extra_keywords=[],
             attributes={},
         )["asset"]
+        literal = create_image(
+            main,
+            files,
+            data=image_bytes(color=(120, 110, 100)),
+            caption="手办静物摆件",
+            description="手办静物摆件细节说明文字用于满足入库长度规范要求",
+            tags=["毛孩子"],
+            extra_keywords=[],
+            attributes={},
+        )["asset"]
         assert ctx.services.vectors.wait_idle(5.0)
-        assert tool_ok(main, "search_assets", {"query": "毛孩子"})["total"] == 0
+        before = tool_ok(main, "search_assets", {"query": "毛孩子"})
+        assert [item["asset_id"] for item in before["items"]] == [literal["asset_id"]]
+
         saved = main.put(
             "/api/vocabulary",
             json={"version": 1, "groups": [], "aliases": {"毛孩子": "橘猫"}, "forbidden": []},
@@ -530,20 +542,29 @@ def test_vocabulary_alias_rewrites_query_but_not_hard_filters(tmp_path: Path) ->
         assert saved.status_code == 200
 
         result, diagnostics = ctx.services.search.search_with_diagnostics(host_principal(), {"query": "毛孩子"})
-        assert result["total"] == 1
-        assert result["items"][0]["asset_id"] == asset["asset_id"]
-        assert result["items"][0]["match_reason"]["text_sim"] == 1.0
-        assert "tag" in result["items"][0]["match_reason"]["routes"]
-        assert diagnostics["query"] == "橘猫"
-        assert diagnostics["original_query"] == "毛孩子"
+        got_ids = {item["asset_id"] for item in result["items"]}
+        assert got_ids == {cat["asset_id"], literal["asset_id"]}
+        cat_item = next(item for item in result["items"] if item["asset_id"] == cat["asset_id"])
+        assert cat_item["match_reason"]["text_sim"] == 1.0
+        assert "tag" in cat_item["match_reason"]["routes"] and "橘猫" in cat_item["match_reason"]["tags"]
+        assert diagnostics["query"] == "毛孩子" and diagnostics["original_query"] == "毛孩子"
         assert diagnostics["applied_aliases"] == {"毛孩子": "橘猫"}
+        assert diagnostics["alias_variants"] == ["橘猫"] and diagnostics["query_variants"] == ["橘猫"]
 
-        # 硬过滤保持精确匹配，不参与别名改写；查询文字改写后仍可与硬过滤同时生效。
-        assert tool_ok(main, "search_assets", {"query": "毛孩子", "tags": ["毛孩子"]})["total"] == 0
+        # 硬过滤保持精确匹配，不被别名补充变体绕过：显式 tags=['毛孩子'] 只返回含该标签的资产。
+        hard_tags = tool_ok(main, "search_assets", {"query": "毛孩子", "tags": ["毛孩子"]})
+        assert [item["asset_id"] for item in hard_tags["items"]] == [literal["asset_id"]]
         filtered = tool_ok(main, "search_assets", {"query": "毛孩子", "tags": ["橘猫"]})
-        assert filtered["total"] == 1 and filtered["items"][0]["asset_id"] == asset["asset_id"]
+        assert [item["asset_id"] for item in filtered["items"]] == [cat["asset_id"]]
 
-        # 词表更新后下一次检索立即生效，无需重启。
+        # 用量事件记录用户原始查询文字而非规范词。
+        with sqlite3.connect(ctx.services.search.db_path) as conn:
+            logged = conn.execute(
+                "SELECT query FROM usage_events WHERE event_type='search' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        assert logged is not None and logged[0] == "毛孩子"
+
+        # 词表更新清空别名后立即恢复仅原词结果，无需重启。
         assert (
             main.put(
                 "/api/vocabulary",
@@ -551,7 +572,8 @@ def test_vocabulary_alias_rewrites_query_but_not_hard_filters(tmp_path: Path) ->
             ).status_code
             == 200
         )
-        assert tool_ok(main, "search_assets", {"query": "毛孩子"})["total"] == 0
+        after = tool_ok(main, "search_assets", {"query": "毛孩子"})
+        assert [item["asset_id"] for item in after["items"]] == [literal["asset_id"]]
 
 
 def test_corrupted_vocabulary_does_not_break_search(tmp_path: Path) -> None:

@@ -142,8 +142,8 @@ def validate_payload_against_schema(schema: dict[str, Any], payload: object, *, 
     raise_invalid(field_errors, guide=guide)
 
 
-def validate_schema(name: str, payload: object, *, schema_dir: str | None = None) -> None:
-    """校验 payload；失败抛出统一 INVALID_ARGUMENT（details.errors）。"""
+def validate_schema(name: str, payload: object, *, schema_dir: str | None = None, guide: str = "ingest") -> None:
+    """校验 payload；失败抛出统一 INVALID_ARGUMENT（details.errors，guide 指明对应契约指南）。"""
     schema = load_schema(name, schema_dir)
     folder = str(_schema_folder(schema_dir))
     validator = Draft202012Validator(schema, registry=_registry_for(folder))
@@ -153,4 +153,4 @@ def validate_schema(name: str, payload: object, *, schema_dir: str | None = None
     field_errors: list[dict[str, str]] = []
     for error in errors:
         field_errors.extend(_schema_error_items(error))
-    raise_invalid(field_errors)
+    raise_invalid(field_errors, guide=guide)

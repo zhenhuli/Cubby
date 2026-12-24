@@ -257,8 +257,11 @@ def _search_assets_tool() -> dict[str, Any]:
         "weak_items 只是弱相关参考（最多 5 条，不计入 total/zero_hit），不是正常命中。"
         "支持 media_type、category、tags、exclude_tags、status、owner、batch_id、"
         "duration_min/max、limit、offset、sort；可选 diversity（默认 off，仅在 sort=relevance 非空查询下传 light 时"
-        "对前 50 已准入结果轻度打散、跨页无重漏）。"
-        "不写库（仅记录用量）。",
+        "对前 50 已准入结果轻度打散、跨页无重漏）。口语拿不准时传 2–3 个 query_variants（同义变体，原 query 保留、"
+        "一次批量编码做加法融合，不改硬过滤）；排除含特定词作标签/关键词的候选传 exclude_terms（准入阻断，"
+        "不进结果也不进 weak_items，不改硬过滤池）；排除看过不要的资产传 exclude_asset_ids（只排除本次结果，"
+        "不归档素材，空查询也生效）。zero_hit_stage 为 admission_rejected/no_candidate 时优先用 query_variants 换说法，"
+        "不要删用户明确指定的 tags 或乱改硬过滤。不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )
 
@@ -266,24 +269,36 @@ def _search_assets_tool() -> dict[str, Any]:
 def _search_by_image_tool() -> dict[str, Any]:
     base = _contract_schema("search_request.json")
     properties = dict(base.get("properties", {}))
-    properties.pop("query", None)
-    properties.pop("sort", None)
-    properties.pop("diversity", None)
+    for key in ("query", "sort", "diversity", "query_variants", "exclude_terms", "exclude_asset_ids"):
+        properties.pop(key, None)
     properties["image_key"] = {
         "type": "string",
         "pattern": _IMAGE_KEY_PATTERN,
         "description": "查询图片对象 key；先用 get_upload_url(purpose=preview, mime=image/*) 上传",
     }
+    properties["match_mode"] = {
+        "type": "string",
+        "enum": ["similar_scene", "near_duplicate"],
+        "default": "similar_scene",
+        "description": (
+            "传图匹配模式（D-102）：similar_scene=找同场景/同构图素材（默认，chinese-clip-vit-b16 门槛 0.83）；"
+            "near_duplicate=找同一素材近似克隆/压缩缩放版（门槛 0.90）"
+        ),
+        "examples": ["similar_scene", "near_duplicate"],
+    }
     return _tool(
         "search_by_image",
         "【权限：只读】传图搜图：用 image_key 指向已上传的查询图片（JPEG/PNG/WebP，最大 10 MB、"
         "4000 万像素），先 get_upload_url(purpose=preview) 上传得到 previews/ key，再调用本工具。"
-        "查询图用图像模型视觉塔编码，与库内图片原图及视频封面图像向量做余弦相似度，仅返回达到"
-        "按模型校准门槛的结果并固定按相似度降序（不支持 sort/diversity）。硬过滤（media_type/category/tags/"
+        "查询图用图像模型视觉塔编码，与库内图片原图及视频封面图像向量做余弦相似度。match_mode 默认 similar_scene"
+        "（找同场景/同构图，chinese-clip-vit-b16 门槛 0.83，经真实画面判据校准）；想找近似克隆同款时显式传 "
+        "match_mode=near_duplicate（保留原 0.90 严门槛）。结果固定按画面相似度降序。不支持 "
+        "query/sort/diversity 与 query_variants/exclude_terms/exclude_asset_ids（传非空值报 INVALID_ARGUMENT）。"
+        "硬过滤（media_type/category/tags/"
         "exclude_tags/status/owner/batch_id/duration_min/max）与分页 limit/offset 与 search_assets 同义；"
         "音频无图像向量，不参与匹配。返回结构与 search_assets 相同（weak_items 恒为空数组），"
         'match_reason.routes=["visual"]、'
-        "visual_sim 为画面相似度（0–1）；模型不可用/编码失败时 notes 含 visual: unavailable 且零命中。"
+        "visual_sim 为真实画面余弦相似度（0–1）；模型不可用/编码失败时 notes 含 visual: unavailable 且零命中。"
         "不写库（仅记录用量）；查询图片对象不上传入库，按孤儿对象宽限期回收。",
         {
             "type": "object",

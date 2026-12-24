@@ -65,6 +65,11 @@ DEFAULT_AUDIO_TEXT_RELEVANCE_FLOOR = 0.59
 IMAGE_QUERY_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.90}
 DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR = 0.90
 
+# 传图搜图同场景/同构图模式门槛（D-102）：chinese-clip-vit-b16 经 22 个跨场景真实查询 × Top-8 目视判据校准
+# （整体与奇偶分半返回结果相关率 grade≥1 均为 1.000，非空查询覆盖从 0.90 的 3/22 提升到 15/22）；换模型须重校。
+IMAGE_SCENE_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.83}
+DEFAULT_IMAGE_SCENE_RELEVANCE_FLOOR = 0.83
+
 FRESHNESS_HALF_LIFE_DAYS = 30.0
 TAG_WEIGHT = 1.0
 KEYWORD_WEIGHT = 0.5
@@ -75,3 +80,8 @@ MULTIVIEW_ENABLED = True
 DEFAULT_RANKER_MODE = "rule"
 MMR_LAMBDA = 0.85
 MMR_POOL_SIZE = 50
+
+# D-102 显式补充变体与词表规范词共享的最大补充变体数，以及多路一致命中的规则栈排序加分参数。
+MAX_EXTRA_VARIANTS = 6
+VARIANT_SUPPORT_BONUS = 0.01
+VARIANT_SUPPORT_BONUS_MAX_HITS = 3

@@ -45,10 +45,18 @@ class ImageEncoder(Protocol):
         """用视觉塔编码 PIL 图片，返回 L2 归一化矩阵。"""
 
 
+def encode_queries(encoder: TextEncoder | ImageEncoder, texts: Sequence[str]) -> FloatArray:
+    """批量查询编码：统一套用模型卡 query_prefix 后一次 encode_texts，保证主查询与变体同批编码。"""
+    items = [str(text) for text in texts]
+    if not items:
+        return np.zeros((0, 0), dtype=np.float32)
+    prefix = str(getattr(encoder, "query_prefix", ""))
+    return encoder.encode_texts([prefix + text for text in items])
+
+
 def encode_query(encoder: TextEncoder | ImageEncoder, text: str) -> FloatArray:
     """查询编码：套用模型卡的 query_prefix 后调用编码器（注入的假编码器无该属性视为空串）。"""
-    prefix = str(getattr(encoder, "query_prefix", ""))
-    return encoder.encode_texts([prefix + text])
+    return encode_queries(encoder, [text])
 
 
 def encode_passage(encoder: TextEncoder, text: str) -> FloatArray:

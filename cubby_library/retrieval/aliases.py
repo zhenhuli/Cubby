@@ -1,7 +1,7 @@
-"""词表别名的查询侧改写（D-092）。
+"""词表别名的查询侧加法扩展（D-102，取代 D-092 的破坏性字符串替换）。
 
-只改写自由文本查询，不改写任何硬过滤参数，也不改写入库标签；
-按最长别名优先、自左向右扫描，ASCII 别名要求词边界，避免命中英文单词内部。
+只扩展自由文本查询的补充规范词，保留原查询不变，不改写任何硬过滤参数，也不改写入库标签；
+按最长别名优先、自左向右单层扫描，ASCII 别名要求词边界，避免命中英文单词内部。
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from cubby_library.validation.normalize import normalize_tag, normalize_text
 
 
 @dataclass(frozen=True)
-class AliasRewrite:
-    """一次查询改写的结果与生效的别名映射。"""
+class AliasExpansion:
+    """一次别名加法扩展结果：query 为原规范化查询，canonical_variants 为补充规范词。"""
 
     query: str
+    canonical_variants: tuple[str, ...]
     applied: dict[str, str]
 
 
@@ -50,32 +51,25 @@ def _normalized_pairs(aliases: Mapping[str, str]) -> list[tuple[str, str]]:
     return pairs
 
 
-def apply_vocabulary_aliases(query: str, aliases: Mapping[str, str]) -> AliasRewrite:
-    """把查询中的别名按词表单层映射改写为规范词。
-
-    - 保持原查询中未命中别名的字符大小写与空白；
-    - 已替换出来的规范词不会被再次扫描，保证单层映射；
-    - 词表为空、非法或未命中时返回原查询。
-    """
+def expand_vocabulary_aliases(query: str, aliases: Mapping[str, str]) -> AliasExpansion:
+    """保留原规范化查询，把命中的规范词按首次命中顺序作为补充变体返回（单层不二次扫描）。"""
     normalized = normalize_text(query)
     pairs = _normalized_pairs(aliases) if normalized and aliases else []
     if not pairs:
-        return AliasRewrite(query=normalized, applied={})
+        return AliasExpansion(query=normalized, canonical_variants=(), applied={})
     scan = normalized.lower()
-    out: list[str] = []
     applied: dict[str, str] = {}
+    canonicals: list[str] = []
     index = 0
     size = len(scan)
     while index < size:
-        matched = False
         for alias, canonical in pairs:
             if scan.startswith(alias, index) and _boundary_ok(scan, index, alias):
-                out.append(canonical)
-                applied[alias] = canonical
+                applied.setdefault(alias, canonical)
+                canonicals.append(canonical)
                 index += len(alias)
-                matched = True
                 break
-        if not matched:
-            out.append(normalized[index])
+        else:
             index += 1
-    return AliasRewrite(query=normalize_text("".join(out)), applied=applied)
+    ordered_canonicals = tuple(dict.fromkeys(item for item in canonicals if item != normalized))
+    return AliasExpansion(query=normalized, canonical_variants=ordered_canonicals, applied=applied)

@@ -15,18 +15,16 @@ import numpy as np
 from cubby_library.auth.principal import Principal
 from cubby_library.config import Config
 from cubby_library.embedding.cache import FloatArray, LoadedVectors
-from cubby_library.embedding.encoders import encode_query
+from cubby_library.embedding.encoders import encode_queries, encode_query
 from cubby_library.embedding.provider import VectorStates, image_model_name, text_model_name
 from cubby_library.embedding.worker import VectorRuntime
 from cubby_library.errors import CubbyError
 from cubby_library.retrieval import constants as retr_constants
-from cubby_library.retrieval.aliases import apply_vocabulary_aliases
-from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, RRF_K, TAG_WEIGHT
-from cubby_library.retrieval.gate import effective_neg_terms
+from cubby_library.retrieval.constants import KEYWORD_WEIGHT, ROUTE_K, TAG_WEIGHT
 from cubby_library.retrieval.ltr import resolve_ltr_params_for_request
 from cubby_library.retrieval.routes import FulltextRouteResult, QueryPlan, fulltext_route_index, parse_query_plan
-from cubby_library.retrieval.rrf import rrf_fuse
 from cubby_library.services.search_diagnostics import empty_query_diagnostics
+from cubby_library.services.search_filters import combine_neg_terms
 from cubby_library.services.search_filters import filter_args as _filter_args
 from cubby_library.services.search_filters import is_default_filter as _is_default_filter
 from cubby_library.services.search_filters import normalize_filters as _normalize_filters
@@ -37,15 +35,22 @@ from cubby_library.services.search_hints import (
     query_stage_counts,
     resolve_zero_hit_stage,
 )
-from cubby_library.services.search_items import PageContext, build_list_result, build_query_page
+from cubby_library.services.search_items import build_list_result, build_query_page
 from cubby_library.services.search_multiview import (
     apply_mmr_if_requested,
-    build_view_score_map,
     load_extra_text_views,
     merge_text_route_ids,
     update_diagnostic_ranks,
 )
 from cubby_library.services.search_ranking import RankingInputs, rank_query_candidates
+from cubby_library.services.search_variants import (
+    ExpansionContext,
+    SignalInputs,
+    VariantRecallRequest,
+    assemble_query_signals,
+    build_expansion_context,
+)
+from cubby_library.services.search_variants import QuerySignals as _QuerySignals
 from cubby_library.storage.asset_terms import load_query_lexicon, rank_tag_matches
 from cubby_library.storage.assets import (
     AssetRow,
@@ -74,34 +79,7 @@ class _SemanticOutcome:
     degraded: bool
     loaded: LoadedVectors | None = None
     query_vector: FloatArray | None = None
-
-
-@dataclass(frozen=True)
-class _QuerySignals:
-    tag_ids: list[str]
-    fulltext_result: FulltextRouteResult
-    text_ids: tuple[str, ...]
-    visual_ids: tuple[str, ...]
-    text_scores: dict[str, float]
-    visual_scores: dict[str, float]
-    notes: list[str]
-    fused: dict[str, float]
-    direct_hit_ids: frozenset[str]
-    view_scores: Mapping[str, Mapping[str, float]]
-    loaded_text: LoadedVectors | None
-
-    def page_context(self, query_norm: str, terms: list[str]) -> PageContext:
-        return PageContext(
-            query_norm=query_norm,
-            terms=terms,
-            tag_ids=self.tag_ids,
-            fulltext_result=self.fulltext_result,
-            text_scores=self.text_scores,
-            visual_scores=self.visual_scores,
-            text_ids=self.text_ids,
-            visual_ids=self.visual_ids,
-            direct_hit_ids=self.direct_hit_ids,
-        )
+    variant_vectors: tuple[FloatArray, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -137,17 +115,6 @@ def _direct_hit_ids(
         if len(rows) == 1:
             return frozenset({str(rows[0]["asset_id"])})
     return frozenset()
-
-
-def _enrich_scores(outcome: _SemanticOutcome, fused_ids: Sequence[str]) -> dict[str, float]:
-    """用语义路已加载矩阵与已编码查询向量给未进 Top200 的融合候选补算余弦分。"""
-    merged = dict(outcome.scores)
-    if outcome.loaded is None or outcome.query_vector is None:
-        return merged
-    missing = [asset_id for asset_id in fused_ids if asset_id not in merged]
-    if missing:
-        merged.update(outcome.loaded.scores_for(outcome.query_vector, missing))
-    return merged
 
 
 def _stage_counts_for(hard_pool: int, signals: _QuerySignals, total: int) -> dict[str, int]:
@@ -227,16 +194,18 @@ class SearchService:
         query: str,
         allowed: set[str] | None,
         excluded: set[str] | None,
+        extra_queries: Sequence[str] = (),
     ) -> _SemanticOutcome:
-        """返回语义路 Top K 与已加载矩阵/查询向量（供融合候选补分）；模型或向量缺失时降级。"""
+        """返回语义路 Top K 与已加载矩阵/主查询向量；有补充变体时一次批量编码并返回变体行向量。"""
         encoder = self.provider.text_encoder() if kind == "text" else self.provider.image_encoder()
         if encoder is None or (allowed is not None and not allowed):
             return _SemanticOutcome([], {}, False)
         try:
-            matrix = encode_query(encoder, query)
-            if matrix.shape[0] < 1:
-                raise ValueError("查询编码为空")
+            matrix = encode_queries(encoder, [query, *extra_queries]) if extra_queries else encode_query(encoder, query)
+            if matrix.ndim != 2 or matrix.shape[0] != 1 + len(extra_queries):
+                raise ValueError("查询编码形状异常")
             query_vector = np.asarray(matrix[0], dtype=np.float32)
+            variant_vecs = tuple(np.asarray(matrix[i], dtype=np.float32) for i in range(1, matrix.shape[0]))
         except Exception:
             return _SemanticOutcome([], {}, True)
         loaded = self.cache.load(conn, kind, encoder.model_name)
@@ -247,6 +216,7 @@ class SearchService:
             False,
             loaded=loaded,
             query_vector=query_vector,
+            variant_vectors=variant_vecs,
         )
 
     def _notes_after_routes(self, base_notes: list[str], text_degraded: bool, visual_degraded: bool) -> list[str]:
@@ -258,13 +228,14 @@ class SearchService:
         return notes
 
     def _candidate_scope(
-        self, conn: sqlite3.Connection, filter_args: Mapping[str, Any]
+        self, conn: sqlite3.Connection, filter_args: Mapping[str, Any], exclude_asset_ids: Sequence[str] = ()
     ) -> tuple[set[str] | None, set[str] | None, list[str] | None]:
-        """返回 (allowed, excluded, tag_exclude_ids)：默认过滤只查非 active 排除集。"""
-        if _is_default_filter(filter_args):
+        """返回 (allowed, excluded, tag_exclude_ids)：默认且无排除 ID 时走非 active 排除集快速路径。"""
+        if _is_default_filter(filter_args) and not exclude_asset_ids:
             non_active = set(list_non_active_ids(conn))
             return None, non_active, sorted(non_active)
-        return set(list_candidate_ids(conn, **filter_args)), None, None
+        ids = list_candidate_ids(conn, **filter_args, exclude_asset_ids=list(exclude_asset_ids) or None)
+        return set(ids), None, (list(exclude_asset_ids) if exclude_asset_ids else None)
 
     def _fulltext_route(
         self,
@@ -315,15 +286,18 @@ class SearchService:
         )
         return list(merged_ids), extra
 
-    def _collect_signals(
+    def _primary_signal_inputs(
         self,
         conn: sqlite3.Connection,
         filter_args: Mapping[str, Any],
         query_norm: str,
         terms: Sequence[str],
-    ) -> _QuerySignals:
-        allowed, excluded, exclude_asset_ids = self._candidate_scope(conn, filter_args)
-        filter_sql, filter_params = candidate_filter_sql(**filter_args)
+        scope: tuple[set[str] | None, set[str] | None, list[str] | None],
+        filter_sql: str,
+        filter_params: Sequence[object],
+        extra_queries: Sequence[str] = (),
+    ) -> SignalInputs:
+        allowed, excluded, tag_excl = scope
         ranked_tags = rank_tag_matches(
             conn,
             **filter_args,
@@ -332,43 +306,81 @@ class SearchService:
             tag_weight=TAG_WEIGHT,
             keyword_weight=KEYWORD_WEIGHT,
             k=ROUTE_K,
-            exclude_asset_ids=exclude_asset_ids,
+            exclude_asset_ids=tag_excl,
         )
-        tag_ids = [asset_id for asset_id, _score in ranked_tags]
         fulltext_result = self._fulltext_route(conn, allowed, excluded, terms, filter_sql, filter_params)
-        text_out = self._semantic_route(conn, "text", query_norm, allowed, excluded)
-        visual_out = self._semantic_route(conn, "image", query_norm, allowed, excluded)
+        text_out = self._semantic_route(conn, "text", query_norm, allowed, excluded, extra_queries)
+        visual_out = self._semantic_route(conn, "image", query_norm, allowed, excluded, extra_queries)
         merged_text_ids, extra_views = self._merge_text_semantics(conn, text_out, allowed, excluded)
         notes = self._notes_after_routes(self.vectors.search_notes(), text_out.degraded, visual_out.degraded)
-        routes = {"tag": tag_ids, "fulltext": fulltext_result.ids, "text": merged_text_ids, "visual": visual_out.ids}
-        fused = rrf_fuse(routes)
-        direct_ids = _direct_hit_ids(conn, query_norm, filter_sql, filter_params)
-        for asset_id in sorted(direct_ids):
-            fused.setdefault(asset_id, 1.0 / (RRF_K + 1))
-        fused_keys = list(fused.keys())
-        text_scores = _enrich_scores(text_out, fused_keys)
-        view_scores = build_view_score_map(text_scores, extra_views, text_out.query_vector, fused_keys)
-        return _QuerySignals(
-            tag_ids=tag_ids,
-            fulltext_result=fulltext_result,
-            text_ids=tuple(merged_text_ids),
-            visual_ids=tuple(visual_out.ids),
-            text_scores=text_scores,
-            visual_scores=_enrich_scores(visual_out, fused_keys),
+        return SignalInputs(
+            tag_ids=[asset_id for asset_id, _score in ranked_tags],
+            fulltext=fulltext_result,
+            merged_text_ids=merged_text_ids,
+            text_scores=text_out.scores,
+            text_loaded=text_out.loaded,
+            text_query_vector=text_out.query_vector,
+            visual_ids=visual_out.ids,
+            visual_scores=visual_out.scores,
+            visual_loaded=visual_out.loaded,
+            visual_query_vector=visual_out.query_vector,
+            extra_views=extra_views if retr_constants.MULTIVIEW_ENABLED else {},
             notes=notes,
-            fused=fused,
-            direct_hit_ids=direct_ids,
-            view_scores=view_scores if retr_constants.MULTIVIEW_ENABLED else {"full": dict(text_scores)},
-            loaded_text=text_out.loaded,
+            direct_ids=_direct_hit_ids(conn, query_norm, filter_sql, filter_params),
+            text_variant_vecs=text_out.variant_vectors,
+            image_variant_vecs=visual_out.variant_vectors,
         )
+
+    def _collect_signals(
+        self,
+        conn: sqlite3.Connection,
+        filter_args: Mapping[str, Any],
+        query_norm: str,
+        terms: Sequence[str],
+        *,
+        excl_ids: Sequence[str] = (),
+        expansion: ExpansionContext | None = None,
+    ) -> _QuerySignals:
+        scope = self._candidate_scope(conn, filter_args, excl_ids)
+        excl_list = list(excl_ids) or None
+        filter_sql, filter_params = candidate_filter_sql(**filter_args, exclude_asset_ids=excl_list)
+        variants_on = expansion is not None and expansion.enabled
+        extra_q = expansion.variant_queries if variants_on and expansion is not None else ()
+        inp = self._primary_signal_inputs(
+            conn, filter_args, query_norm, terms, scope, filter_sql, filter_params, extra_q
+        )
+        req: VariantRecallRequest | None = None
+        if expansion is not None and expansion.enabled:
+            allowed, excluded, tag_excl = scope
+            req = VariantRecallRequest(
+                conn=conn,
+                cache=self.cache,
+                expansion=expansion,
+                text_encoder=self.provider.text_encoder(),
+                image_encoder=self.provider.image_encoder(),
+                allowed=allowed,
+                excluded=excluded,
+                filter_args=filter_args,
+                tag_exclude_ids=tag_excl,
+                filter_sql=filter_sql,
+                filter_params=filter_params,
+                base_tag_ids=inp.tag_ids,
+                base_fulltext=inp.fulltext,
+                base_visual_ids=inp.visual_ids,
+                pre_text_vecs=inp.text_variant_vecs,
+                pre_image_vecs=inp.image_variant_vecs,
+            )
+        return assemble_query_signals(inp, req)
 
     def _ranking_inputs(
         self,
         signals: _QuerySignals,
         filters: Mapping[str, Any],
-        terms: list[str],
-        neg_terms: Sequence[str],
+        plan: QueryPlan,
     ) -> tuple[RankingInputs, str | None]:
+        terms = list(plan.terms)
+        exclude_terms = [str(item) for item in filters.get("exclude_terms") or ()]
+        neg_terms = combine_neg_terms(plan.neg_terms, list(filters.get("tags") or ()), exclude_terms)
         mode, ltr_params, fallback_note = resolve_ltr_params_for_request()
         notes = list(signals.notes)
         if fallback_note and fallback_note not in notes:
@@ -396,6 +408,8 @@ class SearchService:
             view_scores=signals.view_scores,
             ranker_mode=mode,
             ltr_params=ltr_params,
+            alt_terms=signals.alt_terms,
+            variant_support=signals.variant_support,
         )
         return inputs, fallback_note
 
@@ -407,14 +421,15 @@ class SearchService:
         plan: QueryPlan,
         *,
         explain: bool = False,
+        expansion: ExpansionContext | None = None,
     ) -> _QueryOutcome:
         query_norm = str(filters["query"])
         terms = list(plan.terms)
-        neg_terms = effective_neg_terms(plan.neg_terms, filter_args.get("include_tags") or [])
-        signals = self._collect_signals(conn, filter_args, query_norm, terms)
+        excl_ids = list(filters.get("exclude_asset_ids") or ())
+        signals = self._collect_signals(conn, filter_args, query_norm, terms, excl_ids=excl_ids, expansion=expansion)
         scoring_rows: dict[str, ScoringRow] = load_scoring_rows(conn, list(signals.fused.keys()))
         tags_map = load_tags_for_assets(conn, list(scoring_rows))
-        inputs, fallback_note = self._ranking_inputs(signals, filters, terms, neg_terms)
+        inputs, fallback_note = self._ranking_inputs(signals, filters, plan)
         ordered, presence, diagnostics, weak_rows = rank_query_candidates(
             conn, scoring_rows, tags_map, inputs, explain=explain
         )
@@ -437,7 +452,7 @@ class SearchService:
             int(filters["limit"]),
             self._item_status,
         )
-        hard_pool = count_assets_filtered(conn, **filter_args)
+        hard_pool = count_assets_filtered(conn, **filter_args, exclude_asset_ids=excl_ids or None)
         zero_hit_stage = resolve_zero_hit_stage(total, hard_pool, inputs.notes, len(signals.fused))
         stage_counts = _stage_counts_for(hard_pool, signals, total)
         final_diagnostics = diagnostics if diagnostics is not None else empty_query_diagnostics(query_norm, terms)
@@ -465,13 +480,15 @@ class SearchService:
         filter_args: Mapping[str, Any],
         filters: Mapping[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        total = count_assets_filtered(conn, **filter_args)
+        excl_ids = [str(x) for x in filters.get("exclude_asset_ids") or ()]
+        total = count_assets_filtered(conn, **filter_args, exclude_asset_ids=excl_ids or None)
         page_rows = list_assets_page(
             conn,
             **filter_args,
             sort=str(filters["sort"]),
             limit=int(filters["limit"]),
             offset=int(filters["offset"]),
+            exclude_asset_ids=excl_ids or None,
         )
         page_tags = load_tags_for_assets(conn, [row.asset_id for row in page_rows])
         page_presence = self._page_presence(conn, page_rows)
@@ -486,17 +503,24 @@ class SearchService:
         *,
         explain: bool,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        original_query = str(filters["query"])
-        rewrite = apply_vocabulary_aliases(original_query, self._query_aliases())
-        query_norm = rewrite.query
+        query_norm = str(filters["query"])
+        lexicon = load_query_lexicon(conn, query_norm)
+        expansion = build_expansion_context(
+            query_norm, list(filters.get("query_variants") or ()), self._query_aliases(), lexicon
+        )
+        plan = parse_query_plan(query_norm, lexicon)
         effective_filters = {**filters, "query": query_norm}
-        plan = parse_query_plan(query_norm, load_query_lexicon(conn, query_norm))
-        outcome = self._search_with_query(conn, filter_args, effective_filters, plan, explain=explain)
+        outcome = self._search_with_query(
+            conn, filter_args, effective_filters, plan, explain=explain, expansion=expansion
+        )
         diagnostics = outcome.diagnostics
         if explain:
-            diagnostics["original_query"] = original_query
-            diagnostics["applied_aliases"] = rewrite.applied
-            diagnostics["neg_terms"] = list(plan.neg_terms)
+            diagnostics["original_query"] = query_norm
+            diagnostics["applied_aliases"] = expansion.applied_aliases
+            diagnostics["alias_variants"] = list(expansion.alias_variants)
+            diagnostics["query_variants"] = list(expansion.variant_queries)
+            excl_terms = [str(x) for x in filters.get("exclude_terms") or ()]
+            diagnostics["neg_terms"] = combine_neg_terms(plan.neg_terms, list(filters.get("tags") or ()), excl_terms)
         result = {
             "items": outcome.items,
             "total": outcome.total,

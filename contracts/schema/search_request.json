@@ -160,6 +160,59 @@
         "off",
         "light"
       ]
+    },
+    "query_variants": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "description": "显式同义改写变体（D-102）：由调用方 Agent 生成的同义词、上下位词、口语或英文说法（最多 4 个，每个 1–1000 字）。主 query 永远保留，原查询的词法覆盖与语义分绝不因变体被稀释；仅在 query 非空时生效，服务端一次批量编码主查询与各变体并做加法召回融合（语义分与各变体独立词法覆盖取最大值，多路一致命中加分）。口语/近义词拿不准时传 2–3 个变体，不要把它们塞进 tags 硬过滤；query 为空时不生效。传图搜图不支持此参数。",
+      "examples": [
+        [
+          "室内",
+          "房间内"
+        ],
+        [
+          "coastal sunset",
+          "海边晚霞"
+        ]
+      ]
+    },
+    "exclude_terms": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "description": "显式负向排除词（D-102）：含这些词作为标签或补充关键词的候选会被准入阻断，既不进入 items 也不进入 weak_items。只在 query 非空时生效；不是 SQL 硬过滤（不改 exclude_tags 与 stage_counts.hard_filter_pool），标签以“无/非/不/未”开头时豁免。与 query 里解析出的隐式否定词不同，显式 exclude_terms 不会因为有同名 tags 参数而被豁免；若需无条件按已知标签排除请用 exclude_tags，排除指定资产请用 exclude_asset_ids。传图搜图不支持此参数。",
+      "examples": [
+        [
+          "人声"
+        ],
+        [
+          "水印",
+          "字幕"
+        ]
+      ]
+    },
+    "exclude_asset_ids": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "pattern": "^as_[0-9a-f]{12}$"
+      },
+      "description": "显式排除指定资产编号列表（D-102）：最多 200 个 as_ 加 12 位小写十六进制的资产 ID。在候选范围层直接排除（SQL 下推），空查询列表与非空查询都生效；被排除 ID 不进入 items、total、weak_items、直达命中与 stage_counts.hard_filter_pool。只排除本次检索结果，不修改、不归档或删除素材，不存在的 ID 自动忽略。适合用户说“刚才第 2 条那种不要”时排除已看过的素材换说法重搜。传图搜图不支持此参数。",
+      "examples": [
+        [
+          "as_1ea1d1b31732"
+        ]
+      ]
     }
   },
   "additionalProperties": false

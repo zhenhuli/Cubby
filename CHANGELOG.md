@@ -6,6 +6,9 @@
 
 ### Changed
 
+- **传图搜图默认模式改为 `similar_scene`、词表别名改为“原词保留 + 加法扩展”（D-102/D-103，Phase 3，默认行为变化已明示）**：
+  - `search_by_image`（MCP）与 `POST /api/search/image`（REST）不传 `match_mode` 时默认使用 **`similar_scene`**（找同场景/同构图素材，`chinese-clip-vit-b16` 门槛 **0.83**，`no_match` 文案为“未找到画面相似或同场景的素材…”）；原 D-095 固定 **0.90** 严门槛找近似克隆的行为完整保留为显式 **`match_mode="near_duplicate"`**（`no_match` 文案不变）。传图排序固定相似度降序、`weak_items=[]`、硬过滤与权限/只读/降级规则不变。22 个真实跨场景查询服务端全量非自实测（100% 人工目视分级、0 未标）：默认 `similar_scene` 返回 86 个非自结果（47 个严格同场景 grade 2 + 39 个同大类强相关 grade 1，**0 个无关 grade 0**，`P@ret=1.000`），15/22 查询有非自命中；`near_duplicate` 仅 3/22 查询有非自命中但严格 grade 2 纯度达 95.24%（20/21）。Web UI「以图搜图」不传 `match_mode`，自动采用新默认同场景模式。
+  - **D-092 词表 `aliases` 语义修订**：不再把查询中的别名破坏性替换成规范词，而是保留规范化原查询（`query`、词法覆盖分母、直达判断、用量 `query` 全部用原词）并把命中的规范词作为补充变体追加检索（排在显式 `query_variants` 后，合计 ≤6 个槽位）。真实库快照临时配置别名 `仓库→自动化仓储车间` 实测：原查询 56 个结果 56/56 全保留（6 个原词标签命中 6/6 保留）并新增 6 个规范词命中（共 62）；对照旧替换式检索（直接搜 `自动化仓储车间`）只返回 42 项且原词标签命中保留 0/6。正式库当前 `aliases` 为空，默认线上行为不受影响；别名配置在 Web UI 保存后立即生效，词表损坏按空别名降级。
 - **Phase 2 默认开关与模型决策（D-100 规格 / D-101 真实实测结论，默认行为对用户透明可控）**：
   - 模型擂台 4 组候选（现役 `bge-small-zh-v1.5`、`bge-m3`、`bge-large-zh-v1.5` 空前缀与官方查询前缀两组）硬预算全部通过（量化 ONNX ≤569.7 MB ≤600 MB；生产 CPU `encode_query` p95 2.50–41.05 ms 远低于 150 ms 上限），但规则栈精度无候选全面优于现役模型：`bge-m3` 与 `bge-large` 的 `queries_v2` Hit@5 分别为 0.9767/0.9535（低于现役 1.0，且各有 1/2 条 `must_hit` Top10 漏失），`bge-large` 官方前缀版负例升到 68/69 但正向 Hit@5 跌至 0.7209（12 条 `must_hit` 全漏）。**默认 `vector.text_model` 保持 `bge-small-zh-v1.5` 不变**，未新增内置模型卡、未改 0.51/0.59/0.44/0.5 冻结门槛，候选权重仅在仓库外评测目录。
   - **LTR 默认不开启**：`DEFAULT_RANKER_MODE` 保持 `"rule"`，仓库内**不包含** `ltr_params.json`（`pyproject.toml`/`MANIFEST.in` 已支持打包 `retrieval/*.json`，留待未来 CV 达标后启用）。严格按 D-100 的 5 折外层 + 3 折内层簇隔离 CV 在真实 `SearchService` 线上链路上评估 OOF：内层 5 折在 `tau≤0.85` 内全部无法零误报；OOF 69 条 confirmed 负例通过率为 0.8841（61/69，规则栈为 66/69），迁移正例 `Hit@5=0.8837`（规则栈 1.0）、`Recall@10=0.8837`（规则栈 0.9922），配对 bootstrap 显著回退；独立 held-out 文件名（`Hit@1=1.0`）、单字（`Hit@5=1.0`）与过滤零泄漏三项通过，但负例、正向下限与合成 fixture 门禁未过。按约定未放宽阈值、未挑参数凑数。
@@ -16,6 +19,14 @@
 
 ### Added
 
+- **`search_assets` 三个调用方显式检索参数与传图 `match_mode`（D-102/D-103，Phase 3，Schema 保持 v7 不迁移）**：
+  - `search_request.json` 从 14 扩为 **17 个可选属性**（`additionalProperties=false` 不变，3 个新参数均带中文 `description` 与 `examples`），MCP `search_assets`、REST `GET /api/assets`（支持重复参数与逗号分隔）与服务层 `search` 同步支持；`filter_args` 的 9 个硬过滤键不变，服务端绝不按查询文字或变体自动改写 `media_type`/`category`/`tags`/`exclude_tags` 硬过滤，也不修改公开 `search_response.json` 与 `match_reason` 键结构。
+  - **`query_variants`**（数组，`maxItems=4`，元素长度 1–1000）：由 Agent 传入 2–4 个同义改写/上下位/英文说法，原 `query` 永远保留；文本塔与视觉文本塔对 `[query, *variants]` 各做**一次批量编码**（≤7 条）并复用变体行向量不重复编码；四路候选主路优先保序合并，语义分与变体词项在**各自独立分母**下的词法覆盖取 `max`（绝不稀释主查询覆盖分母），规则栈下多路变体命中给予上限 `0.03` 的一致加分（同步 `CandidateScore.score` 保持诊断一致；LTR 与按时间排序不叠加）。`match_reason` 如实列出变体命中的标签/全文词；内部 `search_with_diagnostics` 输出 `original_query`/`applied_aliases`/`alias_variants`/`query_variants`/`neg_terms`。Schema 校验先于列表清洗（空串元素按 `minLength=1` 拒绝）。
+  - **`exclude_terms`**（数组，`maxItems=20`，元素长度 1–40）：显式负向准入阻断，复用否定词匹配规则（只查标签与补充关键词、`无/非/不/未` 前缀豁免、1 字精确相等），被阻断项不进 `items` 也不进 `weak_items`（规则栈与 LTR 栈一致），`hard_filter_pool` 不变；隐式否定词继续让位于显式 `tags`，**显式 `exclude_terms` 不被 `include_tags` 豁免**；`query=""` 时忽略。
+  - **`exclude_asset_ids`**（数组，`maxItems=200`，元素匹配 `^as_[0-9a-f]{12}$`）：SQL `NOT IN` 下推到候选范围（空查询与非空查询、四路召回、全文下推、编号/哈希直达、`hard_filter_pool` 与分页全部同步排除）；只排除本次检索结果，不归档/不改资产状态，不存在的合法 ID 幂等忽略；全部排除导致池为 0 时 `zero_hit_stage="hard_filter_empty"`。
+  - **`match_mode`**（传图专属参数，不进 `search_request.json`）：枚举 `similar_scene`/`near_duplicate`、默认 `similar_scene`（`0.83`）；MCP 工具 Schema 声明 `default` 与 `enum`，REST `?match_mode=...`，在读取图片请求体前完成校验。传图不支持 `query`、非 `relevance` `sort`、非 `off` `diversity` 及非空的 `query_variants`/`exclude_terms`/`exclude_asset_ids`（非法值 `INVALID_ARGUMENT` 且 `guide="search"`）。
+  - 使用边界说明：`query_variants` 应传**同意图**的同义说法（口语/错字/跨语言 16 组实测目标标签 Top-10 命中总和 12→118、16 升 0 降、8 组从零命中救回；43 条 confirmed 正向配真实同义变体 `Hit@5=1.0`、`MRR@10=1.0` 保持）；若硬塞完全无关主题词作变体，目标证据虽不稀释、准入不丢，但会引来变体自身的强匹配候选竞争 Top 位次。视觉文本塔 `model_quantized.onnx` 为 int8 量化模型，单批第 0 行向量与单条编码有约 2.5% 余弦量化数值微差（fp32 文本塔位级不变），跨调用 `visual_sim` 可能有 ±0.01 微差（详见 D-103）。
+  - **验证记录**：全量 pytest **909 passed**（退出码 0），官方覆盖率门禁总分支覆盖率 **95.06%**、五核心组 98.35%/93.06%/98.48%/97.48%/96.19%；默认官方 CLI 5 组与 Phase 2 质量指标逐项一致（正向 Hit@5=1.0、过滤 19 零泄漏、负例仍 **66/69=0.9565**，综合集 `exit=1` 唯一原因仍是 confirmed 负例 1.00 零容忍线未通过，红线未放宽）；默认省略与显式空数组 112/112 返回字典相同；正式源库只读评测前后指纹零变化。所有金标、接触表与报告在仓库外 `<数据目录>/eval/b0_phase3/`，未进 Git。
 - **Schema v7 与多视图向量存储/编码/召回（D-100/D-101，已实现并默认启用）**：
   - 迁移 7 对 `asset_embeddings` 做纯 SQL 表重建：`view TEXT NOT NULL DEFAULT 'full'`，主键扩为 `(asset_id, modality, model, view)`，新增 `(modality, model, view, asset_id)` 索引，保留级联外键；迁移前自动备份、单事务完成（v1–v6 迁移历史不变），`SCHEMA_VERSION=7`。
   - 文本多视图拼装与哈希隔离（`embedding/views.py`）：`full` 完全沿用原 `compose_text` 与哈希公式（升级后存量新鲜 `full` 向量不重编码直接复用）；新增 `summary`（≤160 字）、`keyword`（≤220 字、空则不生成）与 `detail:0`/`detail:1`（剥离首段后 480 字滑窗、≥20 字才生成），非 `full` 哈希加 `hash_key@view` 域隔离。worker 仅增量编码缺失/哈希失效视图（合成一个批次编码，单事务写入并清理废弃视图与旧模型残留行，批次失败不半量提交）；修改描述 220 字配额之后的后段内容也会触发文本向量失效重算。`VectorCache` 按 `(modality, model, view)` 缓存，健康度/`vector_status`/就绪查询只统计 `view='full'` 主视图。
@@ -29,6 +40,7 @@
 
 ### Fixed
 
+- **检索参数 Schema 报错的指南指向错误（D-102/D-103）**：`validate_schema` 原固定以 `guide="ingest"` 调 `raise_invalid`，导致 MCP/REST 检索请求参数违反 `search_request.json` 时 `error.details.guide` 误指 `"ingest"`（误导 Agent 去读入库指南）。现 `validate_schema` 新增默认参数 `guide="ingest"`（入库、词表等既有调用完全不变），`normalize_filters` 显式传 `guide="search"`，检索与传图 Schema 报错统一返回 `guide="search"`。
 - **直达结果排序置顶（D-101）**：修复 `asset_id` 精确或 ≥12 位唯一哈希前缀 `direct_hit` 只直通准入但在 `sort="relevance"` 下未固定排最前的问题（测试哈希向量碰撞时直达目标偶发被挤到第 2 名）；现规则栈与 LTR 模式下 `direct_hit` 均排在 `relevance` 结果首位（显式按时间排序不受影响）。
 - **后段描述更新未触发向量重算**：原失效比较只看 `compose_text` 前 220 字描述配额，现改为比较全部多视图拼装文本，后段描述修改会正确失效并重新编码。
 - **离线训练脚本两处健壮性缺陷（`scripts/eval_kit/ltr_train.py`，仅离线评测使用）**：修复 `relevance_grades` 为元组对序列时误调 `.items()` 的 `AttributeError`；修复大 `lambda_reg/N` 下固定学习率导致 L2 梯度发散为 `NaN` 的问题（限制步长上界 `min(lr, 0.9/(1+lambda/N))`，常规小正则样本量下步长仍为 0.5 不变），并对非有限梯度显式报错。

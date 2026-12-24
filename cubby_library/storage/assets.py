@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -281,6 +282,7 @@ def candidate_filter_sql(
     exclude_tags: list[str] | None,
     duration_min: float | None,
     duration_max: float | None,
+    exclude_asset_ids: Sequence[str] | None = None,
 ) -> tuple[str, list[object]]:
     """返回与列表/检索共用的硬过滤 SQL 条件（列以 assets 表名限定）及参数。"""
     conditions = ["assets.status=?"]
@@ -304,6 +306,10 @@ def candidate_filter_sql(
         if duration_max is not None:
             conditions.append("CAST(json_extract(assets.technical_json, '$.duration') AS REAL) <= ?")
             params.append(duration_max)
+    excl = list(dict.fromkeys(str(x) for x in exclude_asset_ids or () if x))
+    if excl:
+        conditions.append(f"assets.asset_id NOT IN ({','.join('?' for _ in excl)})")
+        params.extend(excl)
     return " AND ".join(conditions), params
 
 
@@ -352,6 +358,7 @@ def count_assets_filtered(
     exclude_tags: list[str] | None = None,
     duration_min: float | None = None,
     duration_max: float | None = None,
+    exclude_asset_ids: Sequence[str] | None = None,
 ) -> int:
     """统计硬过滤命中的资产总数（列表分页用）。"""
     where, params = candidate_filter_sql(
@@ -364,6 +371,7 @@ def count_assets_filtered(
         exclude_tags=exclude_tags,
         duration_min=duration_min,
         duration_max=duration_max,
+        exclude_asset_ids=exclude_asset_ids,
     )
     try:
         row = conn.execute(f"SELECT COUNT(*) AS total FROM assets WHERE {where}", params).fetchone()
@@ -387,6 +395,7 @@ def list_assets_page(
     sort: str = "relevance",
     limit: int = 20,
     offset: int = 0,
+    exclude_asset_ids: Sequence[str] | None = None,
 ) -> list[AssetRow]:
     """SQL 分页读取资产，避免空查询列表加载全库。"""
     where, params = candidate_filter_sql(
@@ -399,6 +408,7 @@ def list_assets_page(
         exclude_tags=exclude_tags,
         duration_min=duration_min,
         duration_max=duration_max,
+        exclude_asset_ids=exclude_asset_ids,
     )
     order = "created_at ASC, asset_id ASC" if sort == "created_at_asc" else "created_at DESC, asset_id ASC"
     sql = f"SELECT {ASSET_COLUMNS} FROM assets WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
@@ -497,6 +507,7 @@ def list_candidate_ids(
     exclude_tags: list[str] | None = None,
     duration_min: float | None = None,
     duration_max: float | None = None,
+    exclude_asset_ids: Sequence[str] | None = None,
 ) -> list[str]:
     """返回硬过滤命中的资产 ID（供语义路候选集与全文路过滤）。"""
     where, params = candidate_filter_sql(
@@ -509,6 +520,7 @@ def list_candidate_ids(
         exclude_tags=exclude_tags,
         duration_min=duration_min,
         duration_max=duration_max,
+        exclude_asset_ids=exclude_asset_ids,
     )
     try:
         row = conn.execute(

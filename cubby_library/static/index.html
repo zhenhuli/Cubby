@@ -2550,7 +2550,7 @@ function renderVocabBody(focusSelector) {
       renderVocabBody('.vocab-row[data-alias-index="' + (draft.aliases.length - 1) + '"] input');
     });
     panel.appendChild(el("div", { class: "vocab-add-row" }, [addAliasBtn]));
-    panel.appendChild(el("p", { class: "vocab-footer-note", text: "共 " + draft.aliases.length + " 条别名映射。AI 打标时会优先使用规范词，搜索时也会把查询中的别名对应到规范词；不设置也不影响使用。" }));
+    panel.appendChild(el("p", { class: "vocab-footer-note", text: "共 " + draft.aliases.length + " 条别名映射。AI 打标时会优先使用规范词，搜索时保留原词并补充对应规范词一起检索（不改筛选条件）；不设置也不影响使用。" }));
   } else {
     const visible = draft.forbidden.map((word, index) => ({ word, index })).filter((entry) => matches(entry.word));
     const chipsBox = el("div", { class: "vocab-chips" });

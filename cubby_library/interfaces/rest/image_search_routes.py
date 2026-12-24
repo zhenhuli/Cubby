@@ -9,7 +9,7 @@ from cubby_library.errors import CubbyError
 from cubby_library.interfaces.rest.asset_routes import search_payload_from_query, services_for
 from cubby_library.interfaces.rest.common import read_binary_body
 from cubby_library.interfaces.rest.deps import current_principal
-from cubby_library.services.image_search import IMAGE_QUERY_MAX_BYTES, IMAGE_QUERY_MIMES
+from cubby_library.services.image_search import IMAGE_QUERY_MAX_BYTES, IMAGE_QUERY_MIMES, validate_image_match_params
 from cubby_library.validation.common import field_error, raise_invalid
 
 
@@ -42,6 +42,7 @@ def _query_payload(request: Request) -> dict[str, object]:
             guide="search",
         )
     payload.pop("diversity", None)
+    validate_image_match_params(payload)
     return payload
 
 

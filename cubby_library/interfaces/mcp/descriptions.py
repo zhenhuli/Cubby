@@ -9,7 +9,7 @@ INSTRUCTIONS = "\n".join(
         "1. 入库或查询前先拉取指南正文与契约：get_contract(section=all) 只返回指南摘要、Schemas 与词表，不含指南正文；"
         '入库前必须调用 get_contract(section="guides", names=["ingest"]) 拉取正文，'
         '检索/传图搜图前必须调用 get_contract(section="guides", names=["search"]) 拉取正文；'
-        "词表供打标与检索参考，入库不拦截、不自动改标签；检索时按 aliases 改写自由文本查询，不改写硬过滤。",
+        "词表供打标与检索参考，入库不拦截、不自动改标签；检索时 aliases 保留原词并补充规范词变体，不改写硬过滤。",
         "2. 标准入库顺序：find_duplicate（传 file_hash）→ get_upload_url（purpose=asset；"
         "视频再传 purpose=preview 封面，可选 purpose=proxy）→ 对返回的 upload_url 发 HTTP PUT 上传文件 → "
         "create_asset 提交元数据与对象 key；新建图片/视频响应顶层 near_duplicates 是感知哈希近重复提示"
@@ -38,12 +38,14 @@ INSTRUCTIONS = "\n".join(
         "7. 下载先 get_download_url（variant=original|preview|proxy）再 GET download_url；"
         "search_assets 空查询 + 过滤/分页即资产列表，非空查询走标签/全文/文本语义/视觉语义四路融合排序；"
         "search_by_image 传图搜图：先 get_upload_url(purpose=preview, mime=image/*) 上传查询图片，"
-        "再用返回的 previews/ key 作为 image_key 调用，按画面相似度检索图片与视频封面（固定相似度降序，"
-        "不支持 query/sort/diversity，最大 10 MB、JPEG/PNG/WebP）；"
+        "再用返回的 previews/ key 作为 image_key 调用；match_mode 默认 similar_scene（同场景/构图 0.83），"
+        "找近似克隆同款传 near_duplicate（0.90），固定相似度降序，"
+        "不支持 query/sort/diversity 及 query_variants/exclude_terms/exclude_asset_ids（最大 10 MB、JPEG/PNG/WebP）；"
         "notes 出现 vector: unavailable 或 visual: unavailable 表示模型缺失降级，可提示主人运行 cubby models pull。"
         "文本查询零命中时先看 zero_hit_stage：hard_filter_empty 才放宽过滤条件；"
         "vector_not_ready 提示补齐模型或换关键词；"
-        "no_candidate/admission_rejected 优先换同义词、补具体主体/场景词或核对 hint，不要乱加 tags 硬过滤；"
+        "no_candidate/admission_rejected 优先传 2–3 个 query_variants 换同义说法或核对 hint，"
+        "排除看过不要的素材用 exclude_asset_ids、排除标签负向词用 exclude_terms，不要乱加或删改 tags 硬过滤；"
         "weak_items（最多 5 条、不计入 total/zero_hit）只是被门槛拒绝的弱相关参考，不是正常命中；传图搜图不做弱兜底。",
         "8. 词表维护仅持内置「本机」主人令牌可做：先 get_contract(section=vocabulary) 读取当前词表，修改后调用 "
         "update_vocabulary 完整提交 version/groups/aliases/forbidden（整体替换，未提交条目会被移除），"
