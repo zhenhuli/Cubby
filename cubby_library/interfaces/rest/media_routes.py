@@ -88,7 +88,7 @@ def _range_error(size: int) -> JSONResponse:
 
 
 async def media_endpoint(request: Request) -> Response:
-    current_principal(request)
+    principal = current_principal(request)
     asset_id = str(request.path_params.get("asset_id", ""))
     variant = request.query_params.get("variant", "original")
     if variant not in {"original", "preview", "proxy"}:
@@ -118,5 +118,7 @@ async def media_endpoint(request: Request) -> Response:
             media_type=resolved.mime,
             headers=headers,
         )
+    if request.query_params.get("download") == "1":
+        services.assets.record_download(principal, asset_id, variant)
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(size)}
     return StreamingResponse(iter_file_range(path, 0, size), media_type=resolved.mime, headers=headers)

@@ -63,8 +63,10 @@ def _asset_id_schema(extra: dict[str, Any] | None = None, required: list[str] | 
 def _get_contract_tool() -> dict[str, Any]:
     return _tool(
         "get_contract",
-        "【权限：只读】获取契约（词表、JSON Schema 与执行指南）；Agent 入库/查询前应先调用。"
-        f"section=vocabulary|schemas|guides|all（默认 all，all 仅返回指南名称与摘要以控制上下文）；"
+        "【权限：只读】获取契约（词表、JSON Schema 与执行指南）。注意：section=all（默认）只返回指南摘要、"
+        "Schemas 与词表，不含指南正文。入库前必须先调用 get_contract(section='guides', names=['ingest']) 拉取正文，"
+        "检索/传图搜图前必须先调用 get_contract(section='guides', names=['search']) 拉取正文。"
+        "section=vocabulary|schemas|guides|all；"
         f"names 可按名称限定 guides/schemas，指南：{_GUIDE_TEXT}。无副作用；参数非法返回 INVALID_ARGUMENT。",
         {
             "type": "object",
@@ -239,15 +241,22 @@ def _update_asset_tool() -> dict[str, Any]:
 def _search_assets_tool() -> dict[str, Any]:
     return _tool(
         "search_assets",
-        "【权限：只读】检索/列表：空查询 + 过滤/分页即资产列表；非空查询走标签、全文、文本语义、视觉语义"
-        "四路召回并按 RRF K=60 融合，先过相关度准入门槛（精确/标签/全文命中需达到词法覆盖率门槛，或文本/视觉"
-        "相似度达到按模型校准的阈值）再按语义为主重排（文本与视觉在统一语义块内取校准后的最强证据，不双计；"
-        "音频无视觉特征、未命中全文等结构性缺失计 0；仅模型不可用/向量未就绪等临时缺失排除权重归一化）；"
-        "模型不可用时自动降级并在 notes 标注 vector/visual unavailable。"
-        "硬过滤（media_type/category/tags 等）先于召回且只由显式参数控制，不被查询文字改写。支持 query、"
-        "media_type、category、tags、exclude_tags、status、owner、batch_id、duration_min/max、limit、offset、"
-        "sort；返回 items（每条含 match_reason 与 vector_status）、total（通过门槛的结果数）、limit、offset、"
-        "notes、zero_hit、hint、weak_items（零命中弱相关参考，最多 5 条，不计入 total/zero_hit，不是正常命中）。"
+        "【权限：只读】检索素材或列出资产（调用前先 get_contract(section='guides', names=['search']) 读检索指南正文）。"
+        "空查询 query='' 配合过滤/分页即资产列表。非空查询同时从标签、全文（含标题/文件名/描述/分类中文词）、"
+        "文本语义、视觉语义四路找候选，筛掉相关度不够的项后按语义匹配度排序。"
+        "query 支持自然语言、关键词、单字（如“船”）、原文件名、资产编号 as_xxx 或哈希前缀、同义词与否定说法"
+        "（如“无人声的背景音乐”）；库端只按词项做相关性判断，绝不因 query 文字自动改写 media_type/category/tags。"
+        "注意：tags 是精确标签名 AND 硬过滤，拿不准库里是否有该标签名时不要传 tags，把词写进 query；"
+        "media_type/category/tags 等过滤参数只在用户明确指定时传。"
+        "返回 items（含 match_reason 与 vector_status）、total、limit、offset、notes、zero_hit、hint、"
+        "zero_hit_stage、stage_counts 与 weak_items。zero_hit=true 时按 zero_hit_stage 处理："
+        "hard_filter_empty 才说明筛选条件过严，可减少筛选标签或放宽媒体类型/分类/时长后重试；"
+        "vector_not_ready 表示向量模型不可用，提示主人运行 cubby models pull 或改用更具体的关键词/标签词；"
+        "no_candidate 表示四路都没召回到候选，优先换同义词/换个说法/用文件名关键词重试；"
+        "admission_rejected 表示有候选但相关度不够，优先补充更具体的主体/场景词或换同义说法，不要乱加 tags 硬过滤。"
+        "weak_items 只是弱相关参考（最多 5 条，不计入 total/zero_hit），不是正常命中。"
+        "支持 media_type、category、tags、exclude_tags、status、owner、batch_id、"
+        "duration_min/max、limit、offset、sort。"
         "不写库（仅记录用量）。",
         _contract_schema("search_request.json"),
     )

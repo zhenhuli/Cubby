@@ -186,6 +186,17 @@ class AssetService:
             row = self._require_row(conn, asset_id)
         return resolve_variant(row, variant)
 
+    def record_download(self, principal: Principal, asset_id: str, variant: str) -> None:
+        """记录一次真实下载用量（event_type='download'），供重排 usage 特征与统计面板使用。"""
+        with self._connection() as conn, transaction(conn):
+            record_usage(
+                conn,
+                "download",
+                asset_id=asset_id,
+                actor=principal.actor,
+                meta={"variant": variant},
+            )
+
     def find_duplicate(self, *, file_hash: str | None = None, asset_key: str | None = None) -> dict[str, Any]:
         if not file_hash and not asset_key:
             _inline_invalid("$", "required", "至少提供 file_hash 或 asset_key", "传文件 SHA-256 或 asset_key")

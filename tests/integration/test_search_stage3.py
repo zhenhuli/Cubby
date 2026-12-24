@@ -118,7 +118,7 @@ def test_search_query_routes_reasons_and_degradation(tmp_path: Path) -> None:
         reason = item["match_reason"]
         assert "tag" in reason["routes"] and "fulltext" in reason["routes"]
         assert set(reason["tags"]) == {"海边", "日落"}
-        assert "海边日落" in reason["fulltext_terms"]
+        assert {"海边", "日落"} <= set(reason["fulltext_terms"])
         assert reason["exact"] == "caption"
         assert result["notes"] == ["vector: unavailable", "visual: unavailable"]
         assert "向量模型当前不可用" in result["hint"]

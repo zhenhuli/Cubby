@@ -7,7 +7,7 @@ import importlib
 import os
 import sqlite3
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,7 +16,7 @@ from typing import Any, BinaryIO
 
 from cubby_library.errors import CubbyError
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 _PRAGMAS = (
     "PRAGMA busy_timeout=5000",
     "PRAGMA journal_mode=WAL",
@@ -75,6 +75,7 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
 class Migration:
     version: int
     statements: tuple[str, ...]
+    handler: Callable[[sqlite3.Connection], None] | None = None
 
 
 _VECTOR_FAILURES_STATEMENTS: tuple[str, ...] = (
@@ -140,12 +141,29 @@ _VISUAL_HASH_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_asset_visual_hashes_alg_hash ON asset_visual_hashes(algorithm, hash)",
 )
 
+_TOKEN_FTS_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE VIRTUAL TABLE IF NOT EXISTS assets_token_fts USING fts5("
+        "asset_id UNINDEXED, caption, tags, extra_keywords, description, filename, "
+        "category_text, attributes_text, transcript, tokenize='unicode61')"
+    ),
+)
+
+
+def _backfill_fts_v6(conn: sqlite3.Connection) -> None:
+    """迁移 6 同事务回填两张 FTS 表并修正 tags 列双倍计权（延迟导入避免模块环）。"""
+    from cubby_library.storage.search import rebuild_all_fts
+
+    rebuild_all_fts(conn)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, _SCHEMA_STATEMENTS),
     Migration(2, _VECTOR_FAILURES_STATEMENTS),
     Migration(3, _TERM_SEARCH_STATEMENTS),
     Migration(4, _HOST_TOKEN_STATEMENTS),
     Migration(5, _VISUAL_HASH_STATEMENTS),
+    Migration(6, _TOKEN_FTS_STATEMENTS, handler=_backfill_fts_v6),
 )
 
 
@@ -305,6 +323,8 @@ def _apply_migrations(conn: sqlite3.Connection, pending: Sequence[Migration]) ->
         for migration in pending:
             for statement in migration.statements:
                 conn.execute(statement)
+            if migration.handler is not None:
+                migration.handler(conn)
         _set_schema_version(conn, pending[-1].version)
         conn.execute("COMMIT")
     except Exception as exc:

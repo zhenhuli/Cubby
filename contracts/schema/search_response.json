@@ -3,54 +3,194 @@
   "$id": "https://cubby.local/schema/search_response.json",
   "title": "SearchResponse",
   "type": "object",
-  "required": ["items", "total", "limit", "offset", "notes", "zero_hit", "hint"],
+  "required": [
+    "items",
+    "total",
+    "limit",
+    "offset",
+    "notes",
+    "zero_hit",
+    "hint"
+  ],
   "properties": {
     "items": {
       "type": "array",
-      "items": { "$ref": "#/$defs/search_item" }
+      "items": {
+        "$ref": "#/$defs/search_item"
+      }
     },
-    "total": { "type": "integer", "minimum": 0 },
-    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
-    "offset": { "type": "integer", "minimum": 0 },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
     "notes": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
     },
-    "zero_hit": { "type": "boolean" },
-    "hint": { "type": "string", "maxLength": 1000 },
+    "zero_hit": {
+      "type": "boolean"
+    },
+    "hint": {
+      "type": "string",
+      "maxLength": 1000
+    },
     "weak_items": {
       "type": "array",
       "maxItems": 5,
-      "items": { "$ref": "#/$defs/search_item" }
+      "items": {
+        "$ref": "#/$defs/search_item"
+      }
+    },
+    "zero_hit_stage": {
+      "type": "string",
+      "enum": [
+        "none",
+        "hard_filter_empty",
+        "vector_not_ready",
+        "no_candidate",
+        "admission_rejected"
+      ],
+      "description": "零命中原因阶段（非零命中时为 none）：hard_filter_empty=硬过滤后候选池为 0；vector_not_ready=向量检索不可用；no_candidate=四路未召回到候选；admission_rejected=有候选但未通过相关度门槛。仅文本查询与列表返回时附带。"
+    },
+    "stage_counts": {
+      "type": "object",
+      "required": [
+        "hard_filter_pool",
+        "tag_route",
+        "fulltext_route",
+        "text_route",
+        "visual_route",
+        "fused",
+        "admitted"
+      ],
+      "properties": {
+        "hard_filter_pool": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "当前硬过滤条件命中的资产总数（未受文本相关性限制）。"
+        },
+        "tag_route": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "标签路召回候选数。"
+        },
+        "fulltext_route": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "全文路召回候选数。"
+        },
+        "text_route": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "文本语义路召回候选数。"
+        },
+        "visual_route": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "视觉语义路召回候选数。"
+        },
+        "fused": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "四路合并去重后的候选池数量。"
+        },
+        "admitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "通过相关度准入与截断的最终结果数（等于 total）。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "检索各阶段数量统计，便于区分是被过滤挡光、召回为空还是门槛拒光。"
     }
   },
   "additionalProperties": false,
   "$defs": {
     "match_reason": {
       "type": "object",
-      "required": ["routes"],
+      "required": [
+        "routes"
+      ],
       "properties": {
         "routes": {
           "type": "array",
-          "items": { "type": "string", "enum": ["tag", "fulltext", "text", "visual"] }
+          "items": {
+            "type": "string",
+            "enum": [
+              "tag",
+              "fulltext",
+              "text",
+              "visual"
+            ]
+          }
         },
         "tags": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
         },
         "keywords": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
         },
         "fulltext_terms": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
         },
-        "text_sim": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "visual_sim": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "text_sim": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "visual_sim": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
         "exact": {
-          "type": ["string", "null"],
-          "enum": ["caption", "extra_keywords", "attributes", null]
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "caption",
+            "extra_keywords",
+            "attributes",
+            "filename",
+            "asset_id",
+            null
+          ],
+          "description": "精确字段命中类型：caption=标题、extra_keywords=补充关键词、attributes=属性、filename=原文件名、asset_id=资产编号直达。"
         }
       },
       "additionalProperties": false
@@ -83,87 +223,230 @@
         "match_reason"
       ],
       "properties": {
-        "asset_id": { "type": "string", "pattern": "^as_[0-9a-f]{12}$" },
+        "asset_id": {
+          "type": "string",
+          "pattern": "^as_[0-9a-f]{12}$"
+        },
         "asset_key": {
           "type": "string",
           "pattern": "^(images|videos|audios)/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
         },
-        "file_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "media_type": { "type": "string", "enum": ["image", "video", "audio"] },
-        "category": { "type": "string", "maxLength": 16 },
-        "caption": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "description": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "file_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "media_type": {
+          "type": "string",
+          "enum": [
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 4000
+        },
         "tags": {
           "type": "array",
           "minItems": 1,
           "maxItems": 20,
-          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
         },
         "extra_keywords": {
           "type": "array",
           "maxItems": 20,
-          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
         },
         "attributes": {
           "type": "object",
           "maxProperties": 20,
-          "propertyNames": { "type": "string", "minLength": 1, "maxLength": 40 },
-          "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
         },
-        "transcript": { "type": "string", "maxLength": 20000 },
-        "technical": { "type": "object" },
+        "transcript": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "technical": {
+          "type": "object"
+        },
         "preview_key": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^previews/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
         },
         "proxy_key": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^proxies/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
         },
-        "owner": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "batch_id": { "type": "string", "maxLength": 64 },
-        "status": { "type": "string", "enum": ["active", "archived"] },
-        "revision": { "type": "integer", "minimum": 1 },
-        "created_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
-        "updated_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "batch_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "archived"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
+        "updated_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
         "archived_at": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
         },
         "vector_status": {
           "type": "object",
-          "required": ["text", "image"],
+          "required": [
+            "text",
+            "image"
+          ],
           "properties": {
-            "text": { "type": "string", "enum": ["pending", "ready", "failed", "unavailable"] },
-            "image": { "type": "string", "enum": ["pending", "ready", "failed", "unavailable"] }
+            "text": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "ready",
+                "failed",
+                "unavailable"
+              ]
+            },
+            "image": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "ready",
+                "failed",
+                "unavailable"
+              ]
+            }
           },
           "additionalProperties": false
         },
-        "match_reason": { "$ref": "#/$defs/match_reason" }
+        "match_reason": {
+          "$ref": "#/$defs/match_reason"
+        }
       },
       "additionalProperties": false,
       "allOf": [
         {
-          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "image" } } },
+          "if": {
+            "required": [
+              "media_type"
+            ],
+            "properties": {
+              "media_type": {
+                "const": "image"
+              }
+            }
+          },
           "then": {
             "properties": {
               "asset_key": {
                 "type": "string",
                 "pattern": "^images/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
               },
-              "category": { "const": "" },
-              "transcript": { "const": "" },
-              "preview_key": { "type": "null" },
-              "proxy_key": { "type": "null" },
+              "category": {
+                "const": ""
+              },
+              "transcript": {
+                "const": ""
+              },
+              "preview_key": {
+                "type": "null"
+              },
+              "proxy_key": {
+                "type": "null"
+              },
               "technical": {
                 "type": "object",
-                "required": ["mime", "size_bytes", "source_filename", "width", "height"],
+                "required": [
+                  "mime",
+                  "size_bytes",
+                  "source_filename",
+                  "width",
+                  "height"
+                ],
                 "properties": {
-                  "mime": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
-                  "size_bytes": { "type": "integer", "minimum": 1 },
-                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
-                  "width": { "type": "integer", "minimum": 1 },
-                  "height": { "type": "integer", "minimum": 1 }
+                  "mime": {
+                    "type": "string",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp"
+                    ]
+                  },
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "source_filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
                 },
                 "additionalProperties": false
               }
@@ -171,31 +454,73 @@
           }
         },
         {
-          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "video" } } },
+          "if": {
+            "required": [
+              "media_type"
+            ],
+            "properties": {
+              "media_type": {
+                "const": "video"
+              }
+            }
+          },
           "then": {
             "properties": {
               "asset_key": {
                 "type": "string",
                 "pattern": "^videos/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
               },
-              "category": { "type": "string", "enum": ["clip", "raw"] },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "raw"
+                ]
+              },
               "preview_key": {
                 "type": "string",
                 "pattern": "^previews/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
               },
               "technical": {
                 "type": "object",
-                "required": ["mime", "size_bytes", "source_filename", "duration", "width", "height"],
+                "required": [
+                  "mime",
+                  "size_bytes",
+                  "source_filename",
+                  "duration",
+                  "width",
+                  "height"
+                ],
                 "properties": {
                   "mime": {
                     "type": "string",
-                    "enum": ["video/mp4", "video/webm", "video/quicktime"]
+                    "enum": [
+                      "video/mp4",
+                      "video/webm",
+                      "video/quicktime"
+                    ]
                   },
-                  "size_bytes": { "type": "integer", "minimum": 1 },
-                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
-                  "duration": { "type": "number", "exclusiveMinimum": 0 },
-                  "width": { "type": "integer", "minimum": 1 },
-                  "height": { "type": "integer", "minimum": 1 }
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "source_filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "duration": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
                 },
                 "additionalProperties": false
               }
@@ -203,25 +528,62 @@
           }
         },
         {
-          "if": { "required": ["media_type"], "properties": { "media_type": { "const": "audio" } } },
+          "if": {
+            "required": [
+              "media_type"
+            ],
+            "properties": {
+              "media_type": {
+                "const": "audio"
+              }
+            }
+          },
           "then": {
             "properties": {
               "asset_key": {
                 "type": "string",
                 "pattern": "^audios/\\d{4}/\\d{2}/[0-9a-f]{12}\\.[a-z0-9]{2,5}$"
               },
-              "category": { "type": "string", "enum": ["bgm", "voice", "sfx"] },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "bgm",
+                  "voice",
+                  "sfx"
+                ]
+              },
               "technical": {
                 "type": "object",
-                "required": ["mime", "size_bytes", "source_filename", "duration"],
+                "required": [
+                  "mime",
+                  "size_bytes",
+                  "source_filename",
+                  "duration"
+                ],
                 "properties": {
                   "mime": {
                     "type": "string",
-                    "enum": ["audio/mpeg", "audio/wav", "audio/mp4", "audio/flac", "audio/ogg"]
+                    "enum": [
+                      "audio/mpeg",
+                      "audio/wav",
+                      "audio/mp4",
+                      "audio/flac",
+                      "audio/ogg"
+                    ]
                   },
-                  "size_bytes": { "type": "integer", "minimum": 1 },
-                  "source_filename": { "type": "string", "minLength": 1, "maxLength": 120 },
-                  "duration": { "type": "number", "exclusiveMinimum": 0 }
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "source_filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "duration": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
                 },
                 "additionalProperties": false
               }

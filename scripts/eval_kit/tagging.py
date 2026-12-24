@@ -326,7 +326,72 @@ def _row_issues(row: Mapping[str, Any]) -> list[str]:
     return issues
 
 
+def metadata_completeness(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """只检查字段丰富度与非空率，不做金标对照；所有对照准确率指标固定为 None（防自比假象）。"""
+    n = len(rows)
+
+    def rate(pred: Any) -> float | None:
+        return round(sum(1 for row in rows if pred(row)) / n, 4) if n else None
+
+    voice_rows = [row for row in rows if str(row.get("category") or "") == "voice"]
+    voice_rate = (
+        round(sum(1 for row in voice_rows if str(row.get("transcript") or "").strip()) / len(voice_rows), 4)
+        if voice_rows
+        else None
+    )
+    return {
+        "mode_label": "metadata_quality",
+        "n": n,
+        "description_min_chars": 80,
+        "description_ge_80_rate": rate(lambda row: len(str(row.get("description") or "").strip()) >= 80),
+        "tags_ge_3_rate": rate(lambda row: len(row.get("tags") or []) >= 3),
+        "extra_keywords_nonempty_rate": rate(lambda row: bool(row.get("extra_keywords"))),
+        "attributes_nonempty_rate": rate(lambda row: bool(row.get("attributes"))),
+        "voice_transcript_nonempty_rate": voice_rate,
+        "voice_cases": len(voice_rows),
+        "tag_precision": None,
+        "tag_recall": None,
+        "tag_f1": None,
+        "category_accuracy": None,
+        "attribute_recall": None,
+        "note": "仅元数据完整度检查，未对照独立打标结果，不代表打标准确率",
+    }
+
+
+def self_export_ratio(
+    metadata: Mapping[str, Mapping[str, Any]], actual_rows: Sequence[Mapping[str, Any]]
+) -> tuple[int, float]:
+    """返回 (能匹配到库内资产的 actual 行数, 其中 tags/caption/description 与当前库完全相同的比例)。"""
+    lookup: dict[str, Mapping[str, Any]] = {}
+    for key, meta in metadata.items():
+        lookup[str(key)] = meta
+        if meta.get("asset_id"):
+            lookup[str(meta["asset_id"])] = meta
+    matched = 0
+    identical = 0
+    for row in actual_rows:
+        meta = None
+        for candidate in (row.get("asset_id"), row.get("asset_ref"), row.get("case_id")):
+            if candidate is not None and str(candidate) in lookup:
+                meta = lookup[str(candidate)]
+                break
+        if meta is None:
+            continue
+        matched += 1
+        tags_equal = sorted(str(t) for t in (row.get("tags") or [])) == sorted(str(t) for t in (meta.get("tags") or []))
+        if (
+            tags_equal
+            and str(row.get("caption") or "") == str(meta.get("caption") or "")
+            and str(row.get("description") or "") == str(meta.get("description") or "")
+        ):
+            identical += 1
+    ratio = identical / matched if matched else 0.0
+    return matched, round(ratio, 4)
+
+
 def render_tagging_markdown(report: Mapping[str, Any], *, verdict: Mapping[str, Any]) -> str:
+    if report.get("mode_label") == "metadata_quality":
+        return _render_completeness_markdown(report, verdict=verdict)
     groups = report.get("groups", {})
     summary = report.get("summary", {})
     lines = [
@@ -360,4 +425,33 @@ def render_tagging_markdown(report: Mapping[str, Any], *, verdict: Mapping[str, 
             if not row.get("passed"):
                 issues = _row_issues(row)
                 lines.append(f"- {row['case_id']}（{row['review_status']}）：{'；'.join(issues) or '未通过'}")
+    return "\n".join(lines).strip() + "\n"
+
+
+def _render_completeness_markdown(report: Mapping[str, Any], *, verdict: Mapping[str, Any]) -> str:
+    def pct(value: Any) -> str:
+        return f"{float(value):.2%}" if isinstance(value, (int, float)) else "-"
+
+    lines = [
+        "# Cubby 元数据完整度检查报告",
+        "",
+        "> 本报告只检查元数据字段完整度与非空率，未对照独立打标结果，**不代表打标准确率**。",
+        "",
+        f"- 生成时间：{report.get('created_at')}",
+        f"- 结论：`{verdict.get('label')}`（exit={verdict.get('code')}）",
+        f"- 活跃检查样本数：{report.get('n', 0)}",
+        "",
+        "| 指标 | 结果 |",
+        "| --- | ---: |",
+        f"| 描述 ≥80 字比例 | {pct(report.get('description_ge_80_rate'))} |",
+        f"| 标签 ≥3 个比例 | {pct(report.get('tags_ge_3_rate'))} |",
+        f"| 补充关键词非空比例 | {pct(report.get('extra_keywords_nonempty_rate'))} |",
+        f"| 属性非空比例 | {pct(report.get('attributes_nonempty_rate'))} |",
+        f"| voice 逐字稿非空比例（n={report.get('voice_cases', 0)}） | "
+        f"{pct(report.get('voice_transcript_nonempty_rate'))} |",
+        "",
+        "对照指标 tag_precision / tag_recall / tag_f1 / category_accuracy / attribute_recall 均为 null（未计算）。",
+    ]
+    for warning in (report.get("checks") or {}).get("warnings", []):
+        lines.append(f"- 提示：{warning}")
     return "\n".join(lines).strip() + "\n"

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.eval_kit.dataset import read_json, write_json
+from scripts.eval_kit.metrics import per_case_metrics_map
 
 REPORT_SCHEMA = "cubby-eval-report-1"
 BASELINE_SCHEMA = "cubby-eval-baseline-1"
@@ -33,6 +34,25 @@ def _metric_table(groups: dict[str, dict[str, Any]]) -> list[str]:
             f"| {name} | {group.get('n', 0)} | {_fmt(group.get('hit_rate_at_5'))} | "
             f"{_fmt(group.get('recall_at_10'))} | {_fmt(group.get('mrr_at_10'))} | "
             f"{_fmt(group.get('ndcg_at_10'))} | {_fmt(group.get('negative_pass_rate'))} | {_fmt(group.get('p95_ms'))} |"
+        )
+    return lines
+
+
+def _precision_table(groups: dict[str, dict[str, Any]]) -> list[str]:
+    lines = [
+        "",
+        "### 精确度与漏召诊断（D-097；部分金标下 P@5 须结合未判定率解读）",
+        "",
+        "| 分组 | 正例数 | Hit@1 | P@5 | 漏召零命中率（miss_zero_rate） | 未判定@10 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, group in groups.items():
+        if not group.get("positive_n"):
+            continue
+        lines.append(
+            f"| {name} | {group.get('positive_n', 0)} | {_fmt(group.get('hit_at_1'))} | "
+            f"{_fmt(group.get('precision_at_5'))} | {_fmt(group.get('miss_zero_rate'))} | "
+            f"{_fmt(group.get('unjudged_at_10'))} |"
         )
     return lines
 
@@ -66,6 +86,34 @@ def _failure_lines(failures: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _vector_and_stale_lines(report: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    readiness = report.get("vector_readiness")
+    if readiness:
+        lines.extend(
+            [
+                "",
+                "## 向量就绪校验",
+                "",
+                f"- 文本新鲜向量：{readiness.get('text_ready')}/{readiness.get('text_total')}"
+                f"（{readiness.get('text_coverage')}）；视觉新鲜向量：{readiness.get('visual_ready')}/"
+                f"{readiness.get('visual_total')}（{readiness.get('visual_coverage')}）",
+            ]
+        )
+    stale = report.get("stale") or {}
+    if stale.get("count"):
+        lines.extend(
+            [
+                "",
+                "## Stale zero_hit 观测区（不入门禁）",
+                "",
+                f"- 共 {stale.get('count')} 条用例因显式绑定的冻结库签名与当前库不一致转入观测区；"
+                f"其中 {stale.get('nonzero_now', 0)} 条在当前库返回非零，请人工复核后更新签名或修订标签。",
+            ]
+        )
+    return lines
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     dataset = report.get("dataset", {})
     verdict = report.get("verdict", {})
@@ -90,6 +138,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("- 全部通过。")
     lines.extend(["", "## 指标", ""])
     lines.extend(_metric_table(report.get("groups", {})))
+    lines.extend(_precision_table(report.get("groups", {})))
+    lines.extend(_vector_and_stale_lines(report))
     baseline = report.get("baseline")
     lines.extend(["", "## 基线对比", ""])
     if not baseline:
@@ -109,6 +159,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     if not snapshot or not snapshot.get("enabled"):
         lines.append("未启用快照对比。")
     elif snapshot.get("changed") or snapshot.get("added") or snapshot.get("removed"):
+        lines.append("- （快照仅作报告参考，不阻断评测；D-097）")
         lines.append(f"- 变化用例：{', '.join(snapshot.get('changed', [])) or '-'}")
         lines.append(f"- 新增用例：{', '.join(snapshot.get('added', [])) or '-'}")
         lines.append(f"- 移除用例：{', '.join(snapshot.get('removed', [])) or '-'}")
@@ -151,6 +202,7 @@ def compact_baseline(report: dict[str, Any]) -> dict[str, Any]:
         "library_signature": report.get("library_signature"),
         "models": report.get("models"),
         "groups": report.get("groups", {}),
+        "per_case": per_case_metrics_map(report.get("results") or []),
     }
 
 

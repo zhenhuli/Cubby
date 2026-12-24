@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -10,7 +11,10 @@ from scripts.eval_kit.dataset import FilterCase, QueryCase
 
 REGRESSION_GROUP_MIN_CASES = 5
 DEFAULT_REGRESSION_THRESHOLD = 0.05
-POSITIVE_METRICS = ("hit_rate_at_5", "recall_at_10", "mrr_at_10", "ndcg_at_10")
+POSITIVE_METRICS = ("hit_rate_at_5", "recall_at_10", "mrr_at_10", "ndcg_at_10", "hit_at_1", "precision_at_5")
+BOOTSTRAP_SEED = 20261224
+BOOTSTRAP_SAMPLES = 1000
+BOOTSTRAP_MIN_PAIRS = 10
 
 
 def case_field(item: Mapping[str, Any], name: str) -> Any:
@@ -36,14 +40,35 @@ def _ndcg_at_10(relevant: Mapping[str, int], ranked: Sequence[str]) -> float:
     return dcg / idcg if idcg > 0 else 0.0
 
 
-def case_metrics(case: QueryCase, item_ids: Sequence[str], total: int) -> dict[str, Any]:
-    """单条查询指标：must_hit=2 级、should_hit=1 级；负例看 zero_hit 与 must_not。"""
-    top10 = list(item_ids[:10])
+def _relevant_map(case: QueryCase) -> dict[str, int]:
     relevant: dict[str, int] = {}
     for asset_id in case.should_hit:
         relevant[asset_id] = 1
     for asset_id in case.must_hit:
         relevant[asset_id] = 2
+    for asset_id, grade in getattr(case, "relevance_grades", ()) or ():
+        if grade > 0:
+            relevant[asset_id] = int(grade)
+        else:
+            relevant.pop(asset_id, None)
+    return relevant
+
+
+def _unjudged_ratio(case: QueryCase, top10: Sequence[str], relevant: Mapping[str, int]) -> tuple[float, bool]:
+    judged_pool = tuple(getattr(case, "judged_pool", ()) or ())
+    if judged_pool:
+        pool = set(judged_pool)
+        unjudged = sum(1 for asset_id in top10[:10] if asset_id not in pool)
+        return round(unjudged / 10.0, 4), False
+    labeled = set(relevant) | set(case.must_not)
+    unjudged = sum(1 for asset_id in top10[:10] if asset_id not in labeled)
+    return round(unjudged / 10.0, 4), True
+
+
+def case_metrics(case: QueryCase, item_ids: Sequence[str], total: int) -> dict[str, Any]:
+    """单条查询指标：must_hit=2 级、should_hit=1 级（relevance_grades 可覆盖）；负例看 zero_hit 与 must_not。"""
+    top10 = list(item_ids[:10])
+    relevant = _relevant_map(case)
     must_not_hits = [asset_id for asset_id in top10 if asset_id in set(case.must_not)]
     if case.difficulty == "negative":
         zero_hit_ok = (total == 0 and not item_ids) if case.zero_hit else True
@@ -53,6 +78,11 @@ def case_metrics(case: QueryCase, item_ids: Sequence[str], total: int) -> dict[s
             "recall_at_10": None,
             "mrr_at_10": None,
             "ndcg_at_10": None,
+            "hit_at_1": None,
+            "precision_at_5": None,
+            "unjudged_at_10": None,
+            "miss_zero": None,
+            "partial_judgments": None,
             "zero_hit_ok": zero_hit_ok,
             "must_not_violations": must_not_hits,
             "passed": passed,
@@ -64,11 +94,18 @@ def case_metrics(case: QueryCase, item_ids: Sequence[str], total: int) -> dict[s
     mrr = 1.0 / first_rank if first_rank is not None else 0.0
     ndcg = _ndcg_at_10(relevant, top10)
     passed = recall >= 1.0 - 1e-9 and not must_not_hits
+    hits_p5 = sum(1 for asset_id in top10[:5] if asset_id in relevant)
+    unjudged_ratio, partial = _unjudged_ratio(case, top10, relevant)
     return {
         "hit_rate_at_5": round(hit_at_5, 6),
         "recall_at_10": round(recall, 6),
         "mrr_at_10": round(mrr, 6),
         "ndcg_at_10": round(ndcg, 6),
+        "hit_at_1": round(1.0 if (top10 and top10[0] in relevant) else 0.0, 6),
+        "precision_at_5": round(hits_p5 / 5.0, 6),
+        "unjudged_at_10": unjudged_ratio,
+        "miss_zero": 1 if (total == 0 and not item_ids) else 0,
+        "partial_judgments": partial,
         "zero_hit_ok": None,
         "must_not_violations": must_not_hits,
         "passed": passed,
@@ -91,7 +128,7 @@ def aggregate_results(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """对一组单条查询结果聚合指标；正负例分开统计，不把负例通过率混入平均召回。"""
     positive = [item for item in results if case_field(item, "difficulty") != "negative"]
     negative = [item for item in results if case_field(item, "difficulty") == "negative"]
-    latencies = [float(item["elapsed_ms"]) for item in results]
+    latencies = [float(item.get("elapsed_ms") or 0.0) for item in results]
     data: dict[str, Any] = {"n": len(results), "p95_ms": round(p95(latencies), 2)}
     if positive:
         data.update(
@@ -101,13 +138,25 @@ def aggregate_results(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "recall_at_10": round(_mean([float(item["metrics"]["recall_at_10"]) for item in positive]), 4),
                 "mrr_at_10": round(_mean([float(item["metrics"]["mrr_at_10"]) for item in positive]), 4),
                 "ndcg_at_10": round(_mean([float(item["metrics"]["ndcg_at_10"]) for item in positive]), 4),
+                "hit_at_1": round(_mean([float(item["metrics"].get("hit_at_1") or 0.0) for item in positive]), 4),
+                "precision_at_5": round(
+                    _mean([float(item["metrics"].get("precision_at_5") or 0.0) for item in positive]), 4
+                ),
+                "miss_zero_rate": round(_mean([float(item["metrics"].get("miss_zero") or 0) for item in positive]), 4),
+                "miss_zero_count": sum(int(item["metrics"].get("miss_zero") or 0) for item in positive),
+                "unjudged_at_10": round(
+                    _mean([float(item["metrics"].get("unjudged_at_10") or 0.0) for item in positive]), 4
+                ),
+                "partial_judgments": any(bool(item["metrics"].get("partial_judgments")) for item in positive),
                 "must_not_violations": sum(len(item["metrics"]["must_not_violations"]) for item in positive),
             }
         )
     else:
         data["positive_n"] = 0
-        for metric in POSITIVE_METRICS:
+        for metric in (*POSITIVE_METRICS, "miss_zero_rate", "unjudged_at_10"):
             data[metric] = None
+        data["miss_zero_count"] = 0
+        data["partial_judgments"] = False
     if negative:
         data.update(
             {
@@ -181,6 +230,107 @@ def compare_groups(
     return {"deltas": deltas, "regressions": regressions, "threshold": threshold}
 
 
+def _case_group_names(item: Mapping[str, Any]) -> list[str]:
+    difficulty = str(case_field(item, "difficulty"))
+    names = ["overall", f"difficulty:{difficulty}"]
+    if difficulty == "negative":
+        names.append("negative")
+    else:
+        names.append("positive")
+        media = case_field(item, "media")
+        names.append(f"media:{media}")
+    return names
+
+
+def _bootstrap_ci_upper(diffs: Sequence[float], *, seed: int, samples: int) -> tuple[float, float]:
+    if not diffs:
+        return 0.0, 0.0
+    if all(abs(value) < 1e-12 for value in diffs):
+        return 0.0, 0.0
+    rng = random.Random(seed)
+    size = len(diffs)
+    means: list[float] = []
+    for _ in range(samples):
+        means.append(sum(diffs[rng.randrange(size)] for _ in range(size)) / size)
+    means.sort()
+    low = means[max(0, int(0.025 * samples))]
+    high = means[min(len(means) - 1, int(0.975 * samples))]
+    return round(low, 6), round(high, 6)
+
+
+def _per_case_metric_values(metrics: Mapping[str, Any], difficulty: str) -> dict[str, float]:
+    if difficulty == "negative":
+        return {"passed": 1.0 if metrics.get("passed") else 0.0}
+    return {name: float(metrics[name]) for name in POSITIVE_METRICS if isinstance(metrics.get(name), (int, float))}
+
+
+def paired_bootstrap_regressions(
+    current_results: Sequence[Mapping[str, Any]],
+    baseline_per_case: Mapping[str, Any],
+    *,
+    seed: int = BOOTSTRAP_SEED,
+    samples: int = BOOTSTRAP_SAMPLES,
+    min_pairs: int = BOOTSTRAP_MIN_PAIRS,
+) -> dict[str, Any]:
+    """按 case_id 配对比较逐条指标，仅当均值差 95% CI 上界 < 0 时判显著回归。"""
+    pairs_by_group: dict[str, dict[str, list[tuple[float, float]]]] = {}
+    for item in current_results:
+        case_id = str(case_field(item, "case_id"))
+        saved = baseline_per_case.get(case_id)
+        if not isinstance(saved, Mapping):
+            continue
+        difficulty = str(case_field(item, "difficulty"))
+        cur_values = _per_case_metric_values(item["metrics"], difficulty)
+        for metric, cur_val in cur_values.items():
+            base_val = saved.get(metric)
+            if not isinstance(base_val, (int, float)) or isinstance(base_val, bool):
+                continue
+            for group in _case_group_names(item):
+                pairs_by_group.setdefault(group, {}).setdefault(metric, []).append((float(cur_val), float(base_val)))
+    deltas: list[dict[str, Any]] = []
+    regressions: list[dict[str, Any]] = []
+    for group in sorted(pairs_by_group):
+        for metric in sorted(pairs_by_group[group]):
+            pairs = pairs_by_group[group][metric]
+            n = len(pairs)
+            if not n:
+                continue
+            cur_mean = sum(p[0] for p in pairs) / n
+            base_mean = sum(p[1] for p in pairs) / n
+            low, high = _bootstrap_ci_upper([p[0] - p[1] for p in pairs], seed=seed, samples=samples)
+            entry = {
+                "group": group,
+                "metric": metric,
+                "baseline": round(base_mean, 4),
+                "current": round(cur_mean, 4),
+                "delta": round(cur_mean - base_mean, 4),
+                "ci_low": low,
+                "ci_high": high,
+                "paired_n": n,
+            }
+            deltas.append(entry)
+            if n >= min_pairs and high < 0:
+                regressions.append(entry)
+    return {
+        "method": "paired_bootstrap",
+        "ci_level": 0.95,
+        "samples": samples,
+        "min_pairs": min_pairs,
+        "deltas": deltas,
+        "regressions": regressions,
+    }
+
+
+def per_case_metrics_map(results: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
+    """为紧凑基线提取逐用例数值指标，供配对 bootstrap 使用。"""
+    output: dict[str, dict[str, float]] = {}
+    for item in results:
+        case_id = str(case_field(item, "case_id"))
+        difficulty = str(case_field(item, "difficulty"))
+        output[case_id] = _per_case_metric_values(item["metrics"], difficulty)
+    return output
+
+
 def _check_value(item: Mapping[str, Any], key: str, expected: Any, violations: list[dict[str, Any]]) -> None:
     actual = item.get(key)
     if actual != expected:
@@ -250,9 +400,6 @@ def _page_violations(
     min_items = case.expect.get("min_items")
     if isinstance(min_items, int) and total < min_items:
         violations.append({"rule": "min_items", "asset_id": None, "message": f"total={total} < min_items={min_items}"})
-    expected_total = case.expect.get("expected_total")
-    if isinstance(expected_total, int) and total != expected_total:
-        violations.append({"rule": "expected_total", "asset_id": None, "message": f"total={total} != {expected_total}"})
     if isinstance(case.expect.get("forbid_ids"), list):
         forbidden = {str(item) for item in case.expect["forbid_ids"]}
         found = sorted(forbidden & set(ids))
@@ -266,8 +413,11 @@ def filter_case_violations(
     items: Sequence[Mapping[str, Any]],
     total: int,
     meta: Mapping[str, Any] | None = None,
+    *,
+    expected_total_override: int | None = None,
+    check_frozen_total: bool = True,
 ) -> list[dict[str, Any]]:
-    """检查硬过滤零泄漏、分页一致性与最小样量。"""
+    """检查硬过滤零泄漏、分页一致性与最小样量；支持动态 SQL 期望总数或严格冻结期望总数。"""
     del meta
     violations: list[dict[str, Any]] = []
     if "media_type" in case.expect:
@@ -280,4 +430,19 @@ def filter_case_violations(
         violations.extend(_item_filter_violations(item, case.filters))
     ids = [str(item.get("asset_id")) for item in items]
     violations.extend(_page_violations(case, items, total, ids))
+    if expected_total_override is not None:
+        if total != expected_total_override:
+            violations.append(
+                {
+                    "rule": "expected_total",
+                    "asset_id": None,
+                    "message": f"total={total} != 动态 SQL 期望总数 {expected_total_override}",
+                }
+            )
+    elif check_frozen_total:
+        expected_total = case.expect.get("expected_total")
+        if isinstance(expected_total, int) and total != expected_total:
+            violations.append(
+                {"rule": "expected_total", "asset_id": None, "message": f"total={total} != {expected_total}"}
+            )
     return violations

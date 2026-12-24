@@ -4,27 +4,163 @@
   "title": "SearchRequest",
   "type": "object",
   "properties": {
-    "query": { "type": "string", "maxLength": 1000 },
-    "media_type": { "type": "string", "enum": ["image", "video", "audio"] },
-    "category": { "type": "string", "enum": ["clip", "raw", "bgm", "voice", "sfx"] },
+    "query": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "自由文本查询：支持自然语言、关键词、单字、同义词口语、否定说法（如“不要人声”）、原文件名或其片段、资产编号（as_ 开头）或文件哈希前缀。留空或不传时按硬过滤条件列出资产。注意：不要把标签名硬塞进 tags，不确定标签名的词直接写在这里。",
+      "examples": [
+        "窗台上晒太阳的橘猫",
+        "无人声的背景音乐",
+        "海边 日落 航拍"
+      ]
+    },
+    "media_type": {
+      "type": "string",
+      "enum": [
+        "image",
+        "video",
+        "audio"
+      ],
+      "description": "媒体类型硬过滤（精确匹配）：image=图片、video=视频、audio=音频。仅在用户明确限定类型时传入；不会根据 query 文字自动推断或修改。",
+      "examples": [
+        "video"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "clip",
+        "raw",
+        "bgm",
+        "voice",
+        "sfx"
+      ],
+      "description": "内容分类硬过滤（精确匹配）：clip=视频片段、raw=原始素材、bgm=背景音乐、voice=语音、sfx=音效。仅在用户明确指定分类时传入。",
+      "examples": [
+        "bgm"
+      ]
+    },
     "tags": {
       "type": "array",
       "maxItems": 20,
-      "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "description": "精确标签 AND 硬过滤：传入的每个标签都必须在资产标签中精确存在（区分规范化后的精确匹配，不做模糊扩展），多标签之间是“且”的关系，标签名拿不准会导致零命中。只在用户明确指定标签筛选或已确认标签名时传入；一般关键词请放 query。",
+      "examples": [
+        [
+          "城市"
+        ],
+        [
+          "室内",
+          "暖光"
+        ]
+      ]
     },
     "exclude_tags": {
       "type": "array",
       "maxItems": 20,
-      "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "description": "排除标签硬过滤：含有这些标签中任意一个的资产不返回。仅在明确排除某已知标签时使用。",
+      "examples": [
+        [
+          "水印"
+        ]
+      ]
     },
-    "status": { "type": "string", "enum": ["active", "archived"] },
-    "owner": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "batch_id": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "duration_min": { "type": "number", "minimum": 0 },
-    "duration_max": { "type": "number", "minimum": 0 },
-    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
-    "offset": { "type": "integer", "minimum": 0 },
-    "sort": { "type": "string", "enum": ["relevance", "created_at_desc", "created_at_asc"] }
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "archived"
+      ],
+      "description": "资产状态硬过滤：active=仅活跃素材（默认）、archived=仅已归档素材。",
+      "examples": [
+        "active"
+      ]
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "按归属令牌名称（owner 字段）精确硬过滤。一般无需传入。",
+      "examples": [
+        "我的Agent令牌"
+      ]
+    },
+    "batch_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "按入库批次号精确硬过滤。一般无需传入。",
+      "examples": [
+        "batch-20261201"
+      ]
+    },
+    "duration_min": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最短时长下限（秒，含边界），仅匹配 technical.duration 满足条件的素材。",
+      "examples": [
+        15
+      ]
+    },
+    "duration_max": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最长时长上限（秒，含边界），仅匹配 technical.duration 满足条件的素材。",
+      "examples": [
+        60
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "每页返回条数（1–100，默认由服务决定为 20）。注意 total 只统计通过相关度门槛的结果数。",
+      "examples": [
+        20
+      ]
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "分页偏移量（从 0 开始）。",
+      "examples": [
+        0
+      ]
+    },
+    "sort": {
+      "type": "string",
+      "enum": [
+        "relevance",
+        "created_at_desc",
+        "created_at_asc"
+      ],
+      "description": "排序方式：relevance=按相关度排序（默认，非空查询推荐）、created_at_desc=按入库时间从新到旧、created_at_asc=按入库时间从旧到新。",
+      "examples": [
+        "relevance"
+      ]
+    },
+    "diversity": {
+      "type": "string",
+      "enum": [
+        "off",
+        "light"
+      ],
+      "default": "off",
+      "description": "轻量多样性重排（MMR，D-100）：off=关闭（默认，严格按相关度或指定 sort 排序返回，结果与未传该参数完全一致）；light=仅在 sort=relevance 且 query 非空时，对已准入的前 50 个候选做轻度打散（λ=0.85），减少高度相似镜头扎堆。不改变 total、zero_hit、weak_items 与 match_reason，分页在重排后的完整列表上切片，跨页无重复无遗漏；sort 非 relevance 或空查询时不生效。传图搜图不支持此参数。",
+      "examples": [
+        "off",
+        "light"
+      ]
+    }
   },
   "additionalProperties": false
 }

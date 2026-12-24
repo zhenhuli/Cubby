@@ -1,12 +1,15 @@
-"""资产标签/关键词词项索引匹配与 SQL 聚合（docs/05 §3.1）。"""
+"""资产标签/关键词词项索引匹配与 SQL 聚合（docs/05 §3.1，D-098）。"""
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 
 from cubby_library.storage.assets import _storage_error, candidate_filter_sql
+from cubby_library.storage.token_index import is_ascii_word, term_weight
 
-_MAX_SUBSTRING_QUERY_LENGTH = 20
+_MAX_TERMS = 32
+_IN_CHUNK = 400
 
 
 def load_query_lexicon(conn: sqlite3.Connection, query_norm: str) -> tuple[str, ...]:
@@ -23,56 +26,56 @@ def load_query_lexicon(conn: sqlite3.Connection, query_norm: str) -> tuple[str, 
     return tuple(str(row["term"]) for row in rows)
 
 
-def _query_substrings(query_norm: str) -> list[str]:
-    """枚举查询的非空子串，用于命中 `instr(query_norm, term) > 0` 的索引查询。"""
-    if not query_norm or len(query_norm) > _MAX_SUBSTRING_QUERY_LENGTH:
-        return []
-    seen: set[str] = set()
-    substrings: list[str] = []
-    for start in range(len(query_norm)):
-        for end in range(start + 1, len(query_norm) + 1):
-            part = query_norm[start:end]
-            if part not in seen:
-                seen.add(part)
-                substrings.append(part)
-    return substrings
+def _term_condition(term: str) -> tuple[str, list[str]]:
+    """单个词项在 asset_terms.term 上的匹配条件：纯 ASCII 精确等值，中文等值或子串包含。"""
+    if is_ascii_word(term):
+        return "t.term = ?", [term]
+    return "(t.term = ? OR instr(t.term, ?) > 0)", [term, term]
 
 
-def _term_match_clause(column: str, query_norm: str, terms: list[str]) -> tuple[str, list[str]]:
+def _exists_clause(kind: str, cond: str) -> str:
+    return (
+        f"EXISTS (SELECT 1 FROM asset_terms AS t WHERE t.asset_id = assets.asset_id AND t.kind = '{kind}' AND {cond})"
+    )
+
+
+def _score_expression(
+    query_norm: str,
+    terms: Sequence[str],
+    tag_weight: float,
+    keyword_weight: float,
+) -> tuple[str, list[object]]:
     parts: list[str] = []
-    params: list[str] = []
-    substrings = _query_substrings(query_norm)
-    if substrings:
-        placeholders = ",".join("?" for _ in substrings)
-        parts.append(f"{column} IN ({placeholders})")
-        params.extend(substrings)
-    elif query_norm:
-        parts.append(f"instr(?, {column}) > 0")
-        params.append(query_norm)
-    for term in terms:
-        parts.append(f"({column} = ? OR instr({column}, ?) > 0)")
-        params.extend([term, term])
-    return ("(" + " OR ".join(parts) + ")") if parts else "0", params
+    params: list[object] = []
+    seen: set[str] = set()
+    for raw in terms:
+        term = str(raw).strip().casefold()
+        if not term or term in seen:
+            continue
+        seen.add(term)
+        cond, cond_params = _term_condition(term)
+        weight = term_weight(term)
+        parts.append(f"(? * {_exists_clause('tag', cond)} + ? * {_exists_clause('keyword', cond)})")
+        params.extend([tag_weight * weight, *cond_params, keyword_weight * weight, *cond_params])
+        if len(seen) >= _MAX_TERMS:
+            break
+    clean_query = query_norm.strip().casefold()
+    if clean_query:
+        parts.append(f"(? * {_exists_clause('tag', 't.term = ?')})")
+        params.extend([tag_weight, clean_query])
+    return (" + ".join(parts) if parts else "0"), params
 
 
-def _rank_tag_sql(where: str, match_cond: str) -> str:
-    return (
-        "SELECT t.asset_id AS asset_id, SUM(CASE t.kind WHEN 'tag' THEN ? ELSE ? END) AS score "
-        "FROM asset_terms AS t JOIN assets ON assets.asset_id = t.asset_id "
-        f"WHERE {where} AND {match_cond} "
-        "GROUP BY t.asset_id ORDER BY score DESC, t.asset_id ASC LIMIT ?"
-    )
-
-
-def _rank_terms_sql(match_cond: str, excluded_count: int) -> str:
-    exclusion = (
-        " AND t.asset_id NOT IN (" + ",".join("?" for _ in range(excluded_count)) + ")" if excluded_count else ""
-    )
-    return (
-        "SELECT t.asset_id AS asset_id, SUM(CASE t.kind WHEN 'tag' THEN ? ELSE ? END) AS score "
-        f"FROM asset_terms AS t WHERE {match_cond}{exclusion} "
-        "GROUP BY t.asset_id ORDER BY score DESC, t.asset_id ASC LIMIT ?"
-    )
+def _not_in_clauses(exclude_asset_ids: Sequence[str]) -> tuple[str, list[object]]:
+    unique = list(dict.fromkeys(str(item) for item in exclude_asset_ids if item))
+    clauses: list[str] = []
+    params: list[object] = []
+    for start in range(0, len(unique), _IN_CHUNK):
+        chunk = unique[start : start + _IN_CHUNK]
+        placeholders = ",".join("?" for _ in chunk)
+        clauses.append(f"assets.asset_id NOT IN ({placeholders})")
+        params.extend(chunk)
+    return "".join(f" AND {clause}" for clause in clauses), params
 
 
 def rank_tag_matches(
@@ -94,31 +97,31 @@ def rank_tag_matches(
     k: int,
     exclude_asset_ids: list[str] | None = None,
 ) -> list[tuple[str, float]]:
-    """SQL 侧借助 asset_terms 覆盖索引完成匹配、聚合并只返回 Top K。"""
-    match_cond, match_params = _term_match_clause("t.term", query_norm.casefold(), [term.casefold() for term in terms])
-    if exclude_asset_ids is not None and len(exclude_asset_ids) <= 400:
-        sql = _rank_terms_sql(match_cond, len(exclude_asset_ids))
-        sql_params: list[object] = [
-            tag_weight,
-            keyword_weight,
-            *match_params,
-            *exclude_asset_ids,
-            k,
-        ]
-    else:
-        where, params = candidate_filter_sql(
-            status=status,
-            media_type=media_type,
-            category=category,
-            owner=owner,
-            batch_id=batch_id,
-            include_tags=include_tags,
-            exclude_tags=exclude_tags,
-            duration_min=duration_min,
-            duration_max=duration_max,
-        )
-        sql = _rank_tag_sql(where, match_cond)
-        sql_params = [tag_weight, keyword_weight, *params, *match_params, k]
+    """按查询词去重 EXISTS 加权计标签/关键词分：每词每资产最多计一次，SQL 内排序取 Top K。"""
+    if k <= 0:
+        return []
+    score_sql, score_params = _score_expression(query_norm, terms, tag_weight, keyword_weight)
+    if score_sql == "0":
+        return []
+    where_sql, filter_params = candidate_filter_sql(
+        status=status,
+        media_type=media_type,
+        category=category,
+        owner=owner,
+        batch_id=batch_id,
+        include_tags=include_tags,
+        exclude_tags=exclude_tags,
+        duration_min=duration_min,
+        duration_max=duration_max,
+    )
+    excl_sql, excl_params = _not_in_clauses(exclude_asset_ids or [])
+    sql = (
+        f"SELECT asset_id, score FROM ("
+        f"SELECT assets.asset_id AS asset_id, ({score_sql}) AS score FROM assets "
+        f"WHERE {where_sql}{excl_sql}"
+        f") WHERE score > 0 ORDER BY score DESC, asset_id ASC LIMIT ?"
+    )
+    sql_params: list[object] = [*score_params, *filter_params, *excl_params, k]
     try:
         rows = conn.execute(sql, sql_params).fetchall()
     except sqlite3.Error as exc:

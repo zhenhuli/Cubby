@@ -63,7 +63,24 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-stability", action="store_true", help="跳过每条查询重跑一致性检查")
     parser.add_argument("--report-dir", default=None, help="输出 JSON+Markdown 报告的目录")
     parser.add_argument("--report-prefix", default="eval", help="报告文件名前缀")
-    parser.add_argument("--threshold", type=float, default=0.05, help="基线回归判定阈值（指标下降超过该值才判回归）")
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=0.05,
+        help="旧格式基线（无 per_case）回归判定阈值；新基线默认用配对 bootstrap 95% CI",
+    )
+    parser.add_argument(
+        "--slice",
+        action="store_true",
+        dest="slice_mode",
+        help="专项切片模式（如文件名盲测/字面切片）：缺少负例或未覆盖全库媒体类型仅警告，其余门禁照常",
+    )
+    parser.add_argument(
+        "--vector-coverage-min",
+        type=float,
+        default=0.995,
+        help="所选模型新鲜向量最低覆盖率（默认 0.995，不足则报错退出，拒绝纯词法冒充语义评测）",
+    )
     parser.add_argument("--limit", type=int, default=10, help="每个查询取前 K 条（默认 10）")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 结果（不打印过程与摘要）")
     parser.add_argument("--quiet", action="store_true", help="不打印逐条过程")
@@ -148,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             threshold=args.threshold,
             limit=args.limit,
             verbose=not (args.json or args.quiet),
+            slice_mode=bool(args.slice_mode),
+            vector_coverage_min=args.vector_coverage_min,
         )
         report_data = run_evaluation(options)
     except (DatasetError, FileNotFoundError, RuntimeError, ValueError) as exc:

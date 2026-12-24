@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -270,3 +271,146 @@ def export_tagging_actual(
             }
         )
     return rows
+
+
+def backup_sqlite_snapshot(source_db: Path, dest_db: Path) -> None:
+    """用 SQLite backup API 从只读源连接复制一致性快照（WAL 未 checkpoint 数据不丢），不修改源库。"""
+    dest_db.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(f"file:{source_db}?mode=ro", uri=True)
+    try:
+        target = sqlite3.connect(dest_db)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def count_hard_filtered_assets(db_path: Path, filters: Mapping[str, Any]) -> int:
+    """用生产 normalize_filters + candidate_filter_sql 计算硬过滤 SQL 精确总数（不带文本相关性门槛）。"""
+    from cubby_library.services.search_filters import filter_args, normalize_filters
+    from cubby_library.storage.assets import candidate_filter_sql
+    from cubby_library.storage.db import connect
+
+    normalized = normalize_filters(dict(filters))
+    where_sql, params = candidate_filter_sql(**filter_args(normalized))
+    conn = connect(db_path)
+    try:
+        row = conn.execute(f"SELECT COUNT(*) FROM assets WHERE {where_sql}", params).fetchone()
+        return int(row[0]) if row is not None else 0
+    finally:
+        conn.close()
+
+
+def _sync_missing_vectors(ctx: Any, source_objects_root: Path | None) -> None:
+    from cubby_library.storage.objects import ObjectStore
+
+    worker = ctx.services.vectors.worker
+    original_objects = worker.objects
+    try:
+        if source_objects_root is not None and Path(source_objects_root).is_dir():
+            # 仅从来源 objects 只读读取图片字节，写入目标是临时 home 的数据库；不建目录链接、不起后台线程。
+            worker.objects = ObjectStore(Path(source_objects_root))
+        worker._scan_pending()
+    finally:
+        worker.objects = original_objects
+    ctx.services.vectors.invalidate()
+
+
+def _model_vector_coverage(conn: sqlite3.Connection, encoder: Any, modality: str) -> tuple[int, int]:
+    from cubby_library.embedding.compose import compose_text, image_source_hash, image_source_key, text_hash
+    from cubby_library.embedding.encoders import encoder_hash_key
+    from cubby_library.storage.assets import get_asset_row, get_asset_tags
+    from cubby_library.storage.embeddings import get_embedding_meta
+
+    ready = 0
+    total = 0
+    hash_key = encoder_hash_key(encoder)
+    active_ids = [str(row[0]) for row in conn.execute("SELECT asset_id FROM assets WHERE status='active'").fetchall()]
+    for asset_id in active_ids:
+        row = get_asset_row(conn, asset_id)
+        if row is None:
+            continue
+        if modality == "text":
+            values = {
+                "media_type": row.media_type,
+                "category": row.category,
+                "caption": row.caption,
+                "description": row.description,
+                "extra_keywords": row.extra_keywords,
+                "attributes": row.attributes,
+                "transcript": row.transcript,
+            }
+            digest = text_hash(hash_key, compose_text(values, get_asset_tags(conn, asset_id)))
+        else:
+            if row.media_type == "audio":
+                continue
+            source_key = image_source_key(row.media_type, row.asset_key, row.preview_key)
+            if source_key is None:
+                continue
+            digest = image_source_hash(hash_key, source_key)
+        total += 1
+        meta = get_embedding_meta(conn, asset_id, modality)
+        if _meta_fresh(meta, encoder.model_name, digest):
+            ready += 1
+    return ready, total
+
+
+def _meta_fresh(meta: tuple[str, int, str, int] | None, model: str, digest: str) -> bool:
+    if meta is None:
+        return False
+    return meta[0] == model and meta[2] == digest and meta[1] > 0 and meta[3] == meta[1] * 4
+
+
+def ensure_selected_vectors_ready(
+    ctx: Any,
+    *,
+    source_objects_root: Path | None = None,
+    min_coverage: float = 0.995,
+) -> dict[str, Any]:
+    """同步补齐所选模型向量并校验新鲜度覆盖率，未达标直接抛 RuntimeError，拒绝空矩阵冒充模型评测。"""
+    from cubby_library.storage.db import connect
+
+    _sync_missing_vectors(ctx, source_objects_root)
+    provider = ctx.services.vectors.provider
+    text_encoder = provider.text_encoder()
+    image_encoder = provider.image_encoder()
+    if text_encoder is None or image_encoder is None:
+        raise RuntimeError("所选文本或图像模型编码器不可用，无法保证向量路评测有效性")
+
+    conn = connect(ctx.db_path)
+    try:
+        conn.row_factory = sqlite3.Row
+        text_ready, text_total = _model_vector_coverage(conn, text_encoder, "text")
+        visual_ready, visual_total = _model_vector_coverage(conn, image_encoder, "image")
+        model_names = [text_encoder.model_name, image_encoder.model_name]
+        fail_rows = conn.execute(
+            "SELECT modality, model, COUNT(*) AS c FROM vector_failures WHERE model IN (?, ?) GROUP BY modality, model",
+            model_names,
+        ).fetchall()
+    finally:
+        conn.close()
+    failures = {f"{row['modality']}:{row['model']}": int(row["c"]) for row in fail_rows}
+    text_cov = text_ready / text_total if text_total else 1.0
+    visual_cov = visual_ready / visual_total if visual_total else 1.0
+    summary = {
+        "text_model": text_encoder.model_name,
+        "image_model": image_encoder.model_name,
+        "text_ready": text_ready,
+        "text_total": text_total,
+        "text_coverage": round(text_cov, 6),
+        "visual_ready": visual_ready,
+        "visual_total": visual_total,
+        "visual_coverage": round(visual_cov, 6),
+        "model_failures": failures,
+        "min_coverage": min_coverage,
+    }
+    if text_cov < min_coverage - 1e-9 or visual_cov < min_coverage - 1e-9:
+        raise RuntimeError(
+            "评测向量未就绪：文本新鲜向量覆盖率 "
+            f"{text_cov:.2%}（{text_ready}/{text_total}），视觉 {visual_cov:.2%}（{visual_ready}/{visual_total}），"
+            f"阈值 {min_coverage:.2%}；当前模型编码失败记录 {failures or '无'}。"
+            "请确认来源 data/objects 原图可读且模型文件完整；拒绝在向量未就绪时按纯词法冒充语义评测。"
+        )
+    return summary

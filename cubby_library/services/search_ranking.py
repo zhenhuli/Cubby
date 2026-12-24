@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -25,6 +25,7 @@ from cubby_library.retrieval.gate import (
     semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
+    weak_audio_text_relevance_floor,
     weak_text_relevance_floor,
     weak_visual_relevance_floor,
 )
@@ -60,6 +61,8 @@ def _fulltext_coverage(row: ScoringRow, tags: Sequence[str], terms: Sequence[str
         transcript=row.transcript,
         attributes=row.attributes,
         terms=terms,
+        source_filename=row.source_filename,
+        media_type=row.media_type,
     )
 
 
@@ -111,6 +114,7 @@ def _feature_input(row: ScoringRow, tags: Sequence[str], ctx: ScoringContext) ->
         usage_count=ctx.usage_counts.get(row.asset_id, 0),
         max_usage=ctx.max_usage,
         now=ctx.now,
+        source_filename=row.source_filename,
     )
 
 
@@ -118,30 +122,23 @@ def _scoring_context(
     conn: sqlite3.Connection,
     scoring_rows: Mapping[str, ScoringRow],
     tags_map: Mapping[str, list[str]],
-    *,
-    query_norm: str,
-    terms: Sequence[str],
-    fulltext_result: FulltextRouteResult,
-    text_scores: Mapping[str, float],
-    visual_scores: Mapping[str, float],
-    notes: Sequence[str],
+    inputs: RankingInputs,
     presence: VectorPresence,
-    image_model: str,
 ) -> ScoringContext:
     usage_counts = count_usage_by_asset(conn)
     return ScoringContext(
-        query_norm=query_norm,
-        terms=terms,
-        bm25=bm25_normalized(fulltext_result, scoring_rows, tags_map, terms),
-        text_scores=text_scores,
-        visual_scores=visual_scores,
+        query_norm=inputs.query_norm,
+        terms=inputs.terms,
+        bm25=bm25_normalized(inputs.fulltext_result, scoring_rows, tags_map, inputs.terms),
+        text_scores=inputs.text_scores,
+        visual_scores=inputs.visual_scores,
         usage_counts=usage_counts,
         max_usage=max(usage_counts.values(), default=0),
         now=datetime.now(UTC),
-        text_unavailable="vector: unavailable" in notes,
-        visual_unavailable="visual: unavailable" in notes,
+        text_unavailable="vector: unavailable" in inputs.notes,
+        visual_unavailable="visual: unavailable" in inputs.notes,
         presence=presence,
-        visual_gain=visual_semantic_gain(image_model),
+        visual_gain=visual_semantic_gain(inputs.image_model),
     )
 
 
@@ -185,43 +182,25 @@ def _order_rows(scored: Sequence[tuple[float, ScoringRow]], sort: str) -> list[S
 def _admitted_fused(
     conn: sqlite3.Connection,
     scoring_rows: Mapping[str, ScoringRow],
-    fused: Mapping[str, float],
-    *,
-    query_norm: str,
-    terms: Sequence[str],
     tags_map: Mapping[str, list[str]],
-    tag_ids: Sequence[str],
-    fulltext_result: FulltextRouteResult,
-    text_scores: Mapping[str, float],
-    visual_scores: Mapping[str, float],
-    text_model: str,
-    image_model: str,
+    inputs: RankingInputs,
 ) -> tuple[dict[str, float], VectorPresence]:
-    presence = load_presence_for_assets(conn, list(scoring_rows), text_model=text_model, image_model=image_model)
-    evidence_map = _gate_evidence_map(
-        scoring_rows,
-        tags_map,
-        query_norm=query_norm,
-        terms=terms,
-        tag_ids=tag_ids,
-        fulltext_result=fulltext_result,
-        text_scores=text_scores,
-        visual_scores=visual_scores,
-        text_model=text_model,
-        image_model=image_model,
+    presence = load_presence_for_assets(
+        conn, list(scoring_rows), text_model=inputs.text_model, image_model=inputs.image_model
     )
+    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
     admitted: dict[str, float] = {}
     semantic_by_id: dict[str, float | None] = {}
-    visual_gain = visual_semantic_gain(image_model)
-    for asset_id, score in fused.items():
+    visual_gain = visual_semantic_gain(inputs.image_model)
+    for asset_id, score in inputs.fused.items():
         row = scoring_rows.get(asset_id)
         evidence = evidence_map.get(asset_id)
         if row is None or evidence is None or not evidence.admitted:
             continue
         admitted[asset_id] = score
         semantic_by_id[asset_id] = semantic_similarity(
-            text_scores.get(asset_id),
-            visual_scores.get(asset_id),
+            inputs.text_scores.get(asset_id),
+            inputs.visual_scores.get(asset_id),
             visual_gain,
         )
     return _relative_cutoff_fused(admitted, evidence_map, semantic_by_id), presence
@@ -247,35 +226,29 @@ def _relative_cutoff_fused(
 def _gate_evidence_map(
     scoring_rows: Mapping[str, ScoringRow],
     tags_map: Mapping[str, list[str]],
-    *,
-    query_norm: str,
-    terms: Sequence[str],
-    tag_ids: Sequence[str],
-    fulltext_result: FulltextRouteResult,
-    text_scores: Mapping[str, float],
-    visual_scores: Mapping[str, float],
-    text_model: str,
-    image_model: str,
+    inputs: RankingInputs,
 ) -> dict[str, AdmissionEvidence]:
-    tag_set = set(tag_ids)
-    fulltext_set = set(fulltext_result.ids)
-    text_floor = text_relevance_floor(text_model)
-    audio_text_floor = audio_text_relevance_floor(text_model)
-    visual_floor = visual_relevance_floor(image_model)
+    tag_set = set(inputs.tag_ids)
+    fulltext_set = set(inputs.fulltext_result.ids)
+    text_floor = text_relevance_floor(inputs.text_model)
+    audio_text_floor = audio_text_relevance_floor(inputs.text_model)
+    visual_floor = visual_relevance_floor(inputs.image_model)
     result: dict[str, AdmissionEvidence] = {}
     for row in scoring_rows.values():
         result[row.asset_id] = admission_evidence(
             row,
-            query_norm=query_norm,
-            terms=terms,
+            query_norm=inputs.query_norm,
+            terms=inputs.terms,
             tags=tags_map.get(row.asset_id, ()),
             tag_hit=row.asset_id in tag_set,
             fulltext_hit=row.asset_id in fulltext_set,
-            text_score=text_scores.get(row.asset_id),
-            visual_score=visual_scores.get(row.asset_id),
+            text_score=inputs.text_scores.get(row.asset_id),
+            visual_score=inputs.visual_scores.get(row.asset_id),
             text_floor=text_floor,
             visual_floor=visual_floor,
             audio_text_floor=audio_text_floor,
+            neg_terms=inputs.neg_terms,
+            direct_hit=row.asset_id in inputs.direct_hit_ids,
         )
     return result
 
@@ -323,6 +296,8 @@ class RankingInputs:
     text_model: str
     image_model: str
     route_ids: Mapping[str, Sequence[str]] | None = None
+    neg_terms: Sequence[str] = ()
+    direct_hit_ids: Collection[str] = frozenset()
 
 
 def _explain_ranking(
@@ -334,18 +309,7 @@ def _explain_ranking(
     details: Mapping[str, CandidateScore],
     ordered: Sequence[ScoringRow],
 ) -> dict[str, Any]:
-    evidence_map = _gate_evidence_map(
-        scoring_rows,
-        tags_map,
-        query_norm=inputs.query_norm,
-        terms=inputs.terms,
-        tag_ids=inputs.tag_ids,
-        fulltext_result=inputs.fulltext_result,
-        text_scores=inputs.text_scores,
-        visual_scores=inputs.visual_scores,
-        text_model=inputs.text_model,
-        image_model=inputs.image_model,
-    )
+    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
     rank_maps = _route_rank_maps(
         tag_ids=inputs.tag_ids,
         fulltext_result=inputs.fulltext_result,
@@ -377,34 +341,17 @@ def _rank_context(
     tags_map: Mapping[str, list[str]],
     inputs: RankingInputs,
 ) -> tuple[dict[str, float], VectorPresence, ScoringContext]:
-    admitted_fused, presence = _admitted_fused(
-        conn,
-        scoring_rows,
-        inputs.fused,
-        query_norm=inputs.query_norm,
-        terms=inputs.terms,
-        tags_map=tags_map,
-        tag_ids=inputs.tag_ids,
-        fulltext_result=inputs.fulltext_result,
-        text_scores=inputs.text_scores,
-        visual_scores=inputs.visual_scores,
-        text_model=inputs.text_model,
-        image_model=inputs.image_model,
-    )
-    ctx = _scoring_context(
-        conn,
-        scoring_rows,
-        tags_map,
-        query_norm=inputs.query_norm,
-        terms=inputs.terms,
-        fulltext_result=inputs.fulltext_result,
-        text_scores=inputs.text_scores,
-        visual_scores=inputs.visual_scores,
-        notes=inputs.notes,
-        presence=presence,
-        image_model=inputs.image_model,
-    )
+    admitted_fused, presence = _admitted_fused(conn, scoring_rows, tags_map, inputs)
+    ctx = _scoring_context(conn, scoring_rows, tags_map, inputs, presence)
     return admitted_fused, presence, ctx
+
+
+def _weak_semantic_value(row: ScoringRow, evidence: AdmissionEvidence) -> float:
+    text_sim = evidence.text_sim if evidence.text_sim is not None else 0.0
+    if row.media_type == "audio":
+        return text_sim
+    visual_sim = evidence.visual_sim if evidence.visual_sim is not None else 0.0
+    return max(text_sim, visual_sim)
 
 
 def _weak_rows(
@@ -413,35 +360,26 @@ def _weak_rows(
     inputs: RankingInputs,
     ctx: ScoringContext,
 ) -> list[ScoringRow]:
-    """零命中时筛出被准入门槛拒绝、但语义接近的候选，按重排总分降序，最多 5 条。"""
-    evidence_map = _gate_evidence_map(
-        scoring_rows,
-        tags_map,
-        query_norm=inputs.query_norm,
-        terms=inputs.terms,
-        tag_ids=inputs.tag_ids,
-        fulltext_result=inputs.fulltext_result,
-        text_scores=inputs.text_scores,
-        visual_scores=inputs.visual_scores,
-        text_model=inputs.text_model,
-        image_model=inputs.image_model,
-    )
+    """零命中弱参考：排除否定阻断项，按音频独立弱门槛筛选并按语义接近度降序取最多 5 条。"""
+    del ctx
+    evidence_map = _gate_evidence_map(scoring_rows, tags_map, inputs)
     text_floor = weak_text_relevance_floor(inputs.text_model)
+    audio_floor = weak_audio_text_relevance_floor(inputs.text_model)
     visual_floor = weak_visual_relevance_floor(inputs.image_model)
-    weak_ids = {
-        asset_id
-        for asset_id, evidence in evidence_map.items()
-        if not evidence.admitted
-        and (
-            (evidence.text_sim is not None and evidence.text_sim >= text_floor)
-            or (evidence.visual_sim is not None and evidence.visual_sim >= visual_floor)
+    candidates: list[tuple[float, str]] = []
+    for asset_id, evidence in evidence_map.items():
+        row = scoring_rows.get(asset_id)
+        if row is None or evidence.admitted or evidence.negated:
+            continue
+        t_floor = audio_floor if row.media_type == "audio" else text_floor
+        text_ok = evidence.text_sim is not None and evidence.text_sim >= t_floor
+        visual_ok = (
+            row.media_type != "audio" and evidence.visual_sim is not None and evidence.visual_sim >= visual_floor
         )
-    }
-    if not weak_ids:
-        return []
-    weak_fused = {asset_id: score for asset_id, score in inputs.fused.items() if asset_id in weak_ids}
-    scored, _details = _score_fused(scoring_rows, tags_map, weak_fused, ctx, explain=False)
-    return _order_rows(scored, "relevance")[:WEAK_FALLBACK_MAX_ITEMS]
+        if text_ok or visual_ok:
+            candidates.append((-_weak_semantic_value(row, evidence), asset_id))
+    candidates.sort()
+    return [scoring_rows[asset_id] for _neg_score, asset_id in candidates[:WEAK_FALLBACK_MAX_ITEMS]]
 
 
 def rank_query_candidates(

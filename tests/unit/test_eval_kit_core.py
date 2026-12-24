@@ -462,12 +462,20 @@ def test_report_markdown_baseline_and_summary(tmp_path: Path) -> None:
 
 
 def test_real_eval_workdir_copies_vocabulary(tmp_path: Path) -> None:
+    import sqlite3
+
     from scripts.eval_kit.runner import EvalOptions, _prepare_workdir
 
     library_home = tmp_path / "library"
     (library_home / "data").mkdir(parents=True)
     (library_home / "config").mkdir(parents=True)
-    (library_home / "data" / "library.db").write_bytes(b"db")
+    source_db = library_home / "data" / "library.db"
+    # WAL 模式提交后不 checkpoint、保持源连接打开：数据只在 -wal 文件中，普通文件复制会丢失该行。
+    source_conn = sqlite3.connect(source_db)
+    source_conn.execute("PRAGMA journal_mode=WAL")
+    source_conn.execute("CREATE TABLE probe (v TEXT)")
+    source_conn.execute("INSERT INTO probe VALUES ('wal-row')")
+    source_conn.commit()
     vocabulary = {"version": 3, "groups": [], "aliases": {"白兔": "兔子"}, "forbidden": []}
     (library_home / "config" / "vocabulary.json").write_text(__import__("json").dumps(vocabulary), encoding="utf-8")
     options = EvalOptions(
@@ -478,7 +486,12 @@ def test_real_eval_workdir_copies_vocabulary(tmp_path: Path) -> None:
     )
     temp, home = _prepare_workdir(options)
     try:
-        assert (home / "data" / "library.db").read_bytes() == b"db"
+        snapshot_conn = sqlite3.connect(home / "data" / "library.db")
+        try:
+            assert snapshot_conn.execute("SELECT v FROM probe").fetchall() == [("wal-row",)]
+        finally:
+            snapshot_conn.close()
         assert __import__("json").loads((home / "config" / "vocabulary.json").read_text(encoding="utf-8")) == vocabulary
     finally:
         temp.cleanup()
+        source_conn.close()

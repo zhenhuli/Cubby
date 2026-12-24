@@ -48,6 +48,9 @@ WEAK_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.47}
 DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR = 0.47
 WEAK_VISUAL_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.42}
 DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR = 0.42
+# 音频弱参考单独阈值（D-098）：低于音频正常准入 0.59，避免弱参考噪音过高。
+WEAK_AUDIO_TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.50}
+DEFAULT_WEAK_AUDIO_TEXT_RELEVANCE_FLOOR = 0.50
 WEAK_FALLBACK_MAX_ITEMS = 5
 
 # 音频只有文本语义证据（没有视觉模态做补充），D-089 起语义准入使用更高的文本门槛；

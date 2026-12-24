@@ -11,7 +11,7 @@ from typing import Any
 DIFFICULTIES: tuple[str, ...] = ("easy", "medium", "hard", "negative")
 MEDIA_GROUPS: tuple[str, ...] = ("image", "video", "audio", "mixed", "negative")
 REVIEW_STATUSES: tuple[str, ...] = ("confirmed", "draft")
-SOURCES: tuple[str, ...] = ("fixture", "usage", "failure", "variant", "manual")
+SOURCES: tuple[str, ...] = ("fixture", "usage", "failure", "variant", "manual", "filename")
 
 
 class DatasetError(ValueError):
@@ -31,6 +31,9 @@ class QueryCase:
     should_hit: tuple[str, ...]
     must_not: tuple[str, ...]
     zero_hit: bool
+    library_signature: str = ""
+    judged_pool: tuple[str, ...] = ()
+    relevance_grades: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,29 @@ def _check_enum(value: str, allowed: tuple[str, ...], label: str, line_label: st
         raise DatasetError(f"{line_label} 的 {label} 非法：{value}（可选：{', '.join(allowed)}）")
 
 
+def _relevance_grades(raw: Any, label: str) -> tuple[tuple[str, int], ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict):
+        raise DatasetError(f"{label} 的 relevance_grades 必须是对象（引用 → 0/1/2）")
+    pairs: list[tuple[str, int]] = []
+    for key, value in raw.items():
+        name = str(key).strip()
+        if not name or isinstance(value, bool) or not isinstance(value, int) or value not in (0, 1, 2):
+            raise DatasetError(f"{label} 的 relevance_grades 键必须为非空引用，值只能为 0/1/2：{key!r}={value!r}")
+        pairs.append((name, value))
+    return tuple(sorted(pairs))
+
+
+def _optional_str_field(row: dict[str, Any], name: str, label: str) -> str:
+    raw = row.get(name)
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise DatasetError(f"{label} 的 {name} 必须是字符串")
+    return raw.strip()
+
+
 def load_query_cases(path: Path) -> list[QueryCase]:
     cases: list[QueryCase] = []
     for index, row in enumerate(read_jsonl(path), 1):
@@ -151,6 +177,9 @@ def load_query_cases(path: Path) -> list[QueryCase]:
                 should_hit=_str_tuple(expected.get("should_hit"), "should_hit", label),
                 must_not=_str_tuple(expected.get("must_not"), "must_not", label),
                 zero_hit=bool(expected.get("zero_hit", False)),
+                library_signature=_optional_str_field(row, "library_signature", label),
+                judged_pool=_str_tuple(expected.get("judged_pool"), "judged_pool", label),
+                relevance_grades=_relevance_grades(expected.get("relevance_grades"), label),
             )
         )
     return cases
@@ -191,6 +220,11 @@ def load_tagging_cases(path: Path) -> list[TaggingCase]:
         gold = _dict_field(row, "gold", label)
         if not isinstance(gold.get("tags"), list) or not gold["tags"]:
             raise DatasetError(f"{label} 的 gold.tags 必须是非空数组")
+        if review_status == "confirmed" and gold.get("derived_from") == "current_metadata":
+            raise DatasetError(
+                f"{label} 的 gold.derived_from=current_metadata 只是当前元数据快照，"
+                "只能作为 draft 保存，标为 confirmed 会构成自己比自己的恒等假指标"
+            )
         cases.append(
             TaggingCase(
                 case_id=_str_field(row, "case_id", label),

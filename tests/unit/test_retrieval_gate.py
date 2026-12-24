@@ -109,10 +109,19 @@ def test_gate_rejects_weak_partial_lexical_hits() -> None:
         tags_map={"weak_tag": ["城市"]},
         tag_ids=["weak_tag"],
         fulltext_ids=["weak_fulltext", "strong_fulltext"],
-        text_scores={"weak_tag": 0.3, "weak_fulltext": 0.3, "weak_exact": 0.35},
+        text_scores={"weak_tag": 0.3, "weak_fulltext": 0.3, "weak_exact": 0.35, "strong_fulltext": 0.5},
         visual_scores={"weak_tag": 0.3, "weak_fulltext": 0.3, "weak_exact": 0.3},
     )
+    # strong_fulltext 有部分覆盖 2/3 且有语义支撑（0.5 ≥ 0.44）故准入；若无语义支撑，D-099 下部分覆盖不予豁免
     assert admitted == {"strong_fulltext"}
+    without_sem = _admitted(
+        [_scoring_row("partial_only", description="城市 马拉松")],
+        query_norm="城市 马拉松 比赛",
+        terms=["城市", "马拉松", "比赛"],
+        fulltext_ids=["partial_only"],
+        text_scores={"partial_only": 0.3},
+    )
+    assert without_sem == set()
 
     long_query_admitted = _admitted(
         [_scoring_row("short_keyword", extra_keywords=["阳光"])],
@@ -152,6 +161,7 @@ def test_semantic_cutoff_keeps_lexical_exempt_and_prunes_weak_semantic() -> None
     assert semantic_cutoff_allows("tag_coverage", 0.1, 0.9) is True
     assert semantic_cutoff_allows("fulltext_coverage", None, 0.9) is True
     assert semantic_cutoff_allows("field_exact", 0.1, 0.9) is True
-    assert semantic_cutoff_allows("text_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF, 0.9) is True
-    assert semantic_cutoff_allows("text_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF - 1e-6, 0.9) is False
+    assert semantic_cutoff_allows("text_sim", 0.1, 0.9) is True
+    assert semantic_cutoff_allows("visual_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF, 0.9) is True
+    assert semantic_cutoff_allows("visual_sim", 0.9 * constants.SEMANTIC_RELATIVE_CUTOFF - 1e-6, 0.9) is False
     assert semantic_cutoff_allows("visual_sim", None, 0.9) is True

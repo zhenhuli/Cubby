@@ -167,7 +167,7 @@ def test_four_routes_match_reason_and_status(tmp_path: Path) -> None:
         assert item["asset_id"] == assets["cat"]["asset_id"]
         assert item["match_reason"]["routes"] == ["text"]
         assert item["match_reason"]["text_sim"] == 1.0
-        assert item["match_reason"]["visual_sim"] is None
+        assert item["match_reason"]["visual_sim"] is not None
         assert item["vector_status"] == {"text": "ready", "image": "ready"}
 
         audio_semantic = tool_ok(main, "search_assets", {"query": "雨滴"})
@@ -183,7 +183,7 @@ def test_four_routes_match_reason_and_status(tmp_path: Path) -> None:
         assert blue_item["asset_id"] == assets["blue"]["asset_id"]
         assert blue_item["match_reason"]["routes"] == ["visual"]
         assert blue_item["match_reason"]["visual_sim"] == 1.0
-        assert blue_item["match_reason"]["text_sim"] is None
+        assert blue_item["match_reason"]["text_sim"] is not None
 
         visual_green = tool_ok(main, "search_assets", {"query": "绿色"})
         assert visual_green["total"] == 1
@@ -211,7 +211,8 @@ def test_four_routes_match_reason_and_status(tmp_path: Path) -> None:
         )
         assert filtered["total"] == 0 and filtered["zero_hit"] is True
         assert filtered["notes"] == []
-        assert "未找到匹配" in filtered["hint"]
+        assert filtered["zero_hit_stage"] == "no_candidate"
+        assert "未召回到候选素材" in filtered["hint"]
 
         by_tag = tool_ok(
             main,
@@ -240,7 +241,8 @@ def test_fulltext_unique_term_and_archived_semantic_keep_vectors(tmp_path: Path)
         assert result["total"] >= 1
         unique_item = next(item for item in result["items"] if item["asset_id"] == unique["asset_id"])
         assert "fulltext" in unique_item["match_reason"]["routes"]
-        assert "琥珀色玻璃瓶" in unique_item["match_reason"]["fulltext_terms"]
+        matched_terms = set(unique_item["match_reason"]["fulltext_terms"])
+        assert {"琥珀", "色玻", "璃瓶"} <= matched_terms
 
         tool_ok(main, "archive_asset", {"asset_id": assets["cat"]["asset_id"]})
         active = tool_ok(main, "search_assets", {"query": "喵星人"})
@@ -418,35 +420,49 @@ class _CrossModalImage:
 def test_cross_modal_semantic_ranking_does_not_double_count_visual(tmp_path: Path) -> None:
     home = make_home(tmp_path)
     encoders = EncoderSet(text=_CrossModalText(), image=_CrossModalImage())
+    common_description = "用于跨模态语义权重校验的固定样本描述内容保持等长处理"
     with harness(home, encoders=encoders) as (ctx, main, files):
-        create_audio(
+        audio_id = create_audio(
             main,
             files,
             "bgm",
             caption="音频 清晨钢琴纯音乐",
+            description=common_description,
             tags=["素材", "测试"],
             extra_keywords=["备注"],
             attributes={"说明": "测试"},
-        )
-        create_video(
+        )["asset"]["asset_id"]
+        video_id = create_video(
             main,
             files,
             preview_bytes=image_bytes("JPEG", color=(220, 80, 40)),
             caption="视频 清晨钢琴纯音乐",
+            description=common_description,
             tags=["素材", "测试"],
             extra_keywords=["备注"],
             attributes={"说明": "测试"},
-        )
-        create_image(
+        )["asset"]["asset_id"]
+        image_id = create_image(
             main,
             files,
             data=image_bytes(color=(220, 80, 40)),
             caption="图片 清晨钢琴纯音乐",
+            description=common_description,
             tags=["素材", "测试"],
             extra_keywords=["备注"],
             attributes={"说明": "测试"},
-        )
+        )["asset"]["asset_id"]
         assert ctx.services.vectors.wait_idle(5.0)
+        # 对齐非目标索引列的 token 数，避免文件名/分类词 dl 差异经 BM25 min-max 放大，专测跨模态语义权重。
+        raw_conn = sqlite3.connect(home / "data" / "library.db")
+        try:
+            raw_conn.execute(
+                "UPDATE assets_token_fts SET category_text='测试分类', filename='sample' WHERE asset_id IN (?, ?, ?)",
+                (audio_id, video_id, image_id),
+            )
+            raw_conn.commit()
+        finally:
+            raw_conn.close()
         result = tool_ok(main, "search_assets", {"query": "清晨钢琴纯音乐"})
         assert result["total"] == 3
         assert result["items"][0]["media_type"] == "audio"

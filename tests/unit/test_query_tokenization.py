@@ -5,40 +5,37 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from cubby_library.retrieval.routes import fulltext_route_index, tokenize_query
+from cubby_library.retrieval.routes import fulltext_route_index, parse_query_plan, tokenize_query
 from cubby_library.storage.asset_terms import load_query_lexicon
+from cubby_library.storage.assets import get_asset_row, insert_fts_row
 from cubby_library.storage.db import connect, migrate, utc_now_iso
 
 
-def test_tokenize_query_uses_longest_library_terms_and_keeps_phrase_anchor() -> None:
+def test_parse_query_plan_non_overlap_and_phrase_separation() -> None:
     lexicon = ("城市", "旅游", "敲击", "笔记本电脑", "键盘", "打字声", "窗台", "橘猫")
-    assert tokenize_query("适合城市旅游vlog的视频素材", lexicon) == [
-        "适合城市旅游",
-        "城市",
-        "旅游",
-        "vlog",
-        "的视频素材",
-        "视频",
-        "素材",
-    ]
+    plan = parse_query_plan("适合城市旅游vlog的视频素材", lexicon)
+    assert list(plan.terms) == ["城市", "旅游", "vlog"]
+    assert "城市旅游" in plan.phrases
+    assert "适合城市旅游" not in plan.terms and "的视频素材" not in plan.terms
     assert tokenize_query("敲击笔记本电脑键盘的打字声", lexicon) == [
-        "敲击笔记本电脑键盘的打字声",
         "敲击",
         "笔记本电脑",
         "键盘",
         "打字声",
     ]
-    assert tokenize_query("窗台上的橘猫", lexicon) == ["窗台上的橘猫", "窗台", "橘猫"]
+    assert tokenize_query("窗台上的橘猫", lexicon) == ["窗台", "上", "橘猫"]
+    neg_plan = parse_query_plan("无人声的背景音乐", ("背景音乐", "人声"))
+    assert neg_plan.terms == ("背景音乐",) and neg_plan.neg_terms == ("人声",)
+    assert tokenize_query("船") == ["船"]
 
 
 def test_tokenize_query_falls_back_to_stable_chunks_for_unknown_cjk() -> None:
-    assert tokenize_query("老式打字机的敲击声", ["敲击"]) == ["老式打字机的敲击声", "老式", "打字机", "敲击"]
-    assert tokenize_query("窗台上的橘猫") == ["窗台上的橘猫", "窗台上", "橘猫"]
+    assert tokenize_query("老式打字机的敲击声", ["敲击"]) == ["老式", "打字机", "敲击", "声"]
+    assert tokenize_query("窗台上的橘猫") == ["窗台上", "橘猫"]
     assert tokenize_query("给海边旅行视频配的轻快背景音乐", ["海边", "旅行", "轻快"]) == [
-        "给海边旅行视频配的轻快背景音乐",
+        "给",
         "海边",
         "旅行",
-        "视频",
         "轻快",
         "背景",
         "音乐",
@@ -92,11 +89,24 @@ def test_short_fulltext_terms_match_description_and_transcript(tmp_path: Any) ->
     migrate(db_path)
     conn = connect(db_path)
     try:
+        stamp = utc_now_iso()
         conn.execute(
-            "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, "
-            "attributes_text) VALUES(?, ?, ?, '', '', ?, '')",
-            ("as_cccccccccccc", "静物画面", "琥珀色玻璃瓶放在木桌上", "旁白提到雨伞"),
+            "INSERT INTO assets(asset_id, asset_key, file_hash, media_type, caption, description, transcript, "
+            "status, created_at, updated_at) VALUES(?, ?, ?, 'image', ?, ?, ?, 'active', ?, ?)",
+            (
+                "as_cccccccccccc",
+                "images/2026/12/as_cccccccccccc.png",
+                "c" * 64,
+                "静物画面",
+                "琥珀色玻璃瓶放在木桌上",
+                "旁白提到雨伞",
+                stamp,
+                stamp,
+            ),
         )
+        row = get_asset_row(conn, "as_cccccccccccc")
+        assert row is not None
+        insert_fts_row(conn, row, [])
         conn.commit()
         result = fulltext_route_index(conn, None, ["琥珀", "璃瓶"], k=5)
         assert result.ids == ("as_cccccccccccc",)

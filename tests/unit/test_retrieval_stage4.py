@@ -28,7 +28,7 @@ from cubby_library.retrieval.routes import (
     tokenize_query,
 )
 from cubby_library.storage.asset_terms import rank_tag_matches
-from cubby_library.storage.assets import AssetRow, candidate_filter_sql
+from cubby_library.storage.assets import AssetRow, candidate_filter_sql, get_asset_row, insert_fts_row
 from cubby_library.storage.db import connect, migrate, utc_now_iso
 
 
@@ -284,6 +284,7 @@ def test_fulltext_route_legacy_ranks_verifies_and_index_filters(tmp_path: Any) -
     migrate(db_path)
     conn = connect(db_path)
     try:
+        stamp = utc_now_iso()
         for asset_id, caption in (
             ("as_aaaaaaaaaaaa", "海边日落风景"),
             ("as_bbbbbbbbbbbb", "海边日落人像"),
@@ -291,10 +292,13 @@ def test_fulltext_route_legacy_ranks_verifies_and_index_filters(tmp_path: Any) -
             ("as_dddddddddddd", "其他风景"),
         ):
             conn.execute(
-                "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, "
-                "attributes_text) VALUES(?, ?, '', '', '', '', '')",
-                (asset_id, caption),
+                "INSERT INTO assets(asset_id, asset_key, file_hash, media_type, caption, status, "
+                "created_at, updated_at) VALUES(?, ?, ?, 'image', ?, 'active', ?, ?)",
+                (asset_id, f"images/2026/12/{asset_id}.png", asset_id[-1] * 64, caption, stamp, stamp),
             )
+            row = get_asset_row(conn, asset_id)
+            assert row is not None
+            insert_fts_row(conn, row, [])
         conn.commit()
         rows = [
             _row("as_aaaaaaaaaaaa", caption="海边日落风景"),
@@ -303,9 +307,10 @@ def test_fulltext_route_legacy_ranks_verifies_and_index_filters(tmp_path: Any) -
         long_result = fulltext_route(conn, rows, {}, ["海边日落"], k=5)
         assert long_result.ids == ("as_aaaaaaaaaaaa",)
         assert long_result.details == {"as_aaaaaaaaaaaa": ["海边日落"]}
-        assert long_result.bm25_raw
+        assert long_result.bm25_raw == {}
+        assert fulltext_route_index(conn, None, ["海边日落"], k=5).bm25_raw
         short_allowed = fulltext_route_index(conn, {"as_aaaaaaaaaaaa", "as_bbbbbbbbbbbb"}, ["海边"], k=5)
-        assert set(short_allowed.ids) <= {"as_aaaaaaaaaaaa", "as_bbbbbbbbbbbb"}
+        assert short_allowed.ids and set(short_allowed.ids) <= {"as_aaaaaaaaaaaa", "as_bbbbbbbbbbbb"}
         excluded = fulltext_route_index(
             conn, None, ["海边"], excluded_ids={"as_aaaaaaaaaaaa", "as_bbbbbbbbbbbb", "as_cccccccccccc"}, k=5
         )
@@ -336,11 +341,9 @@ def test_fulltext_route_index_applies_hard_filter_before_limit(tmp_path: Any) ->
                 "created_at, updated_at) VALUES(?, ?, ?, 'image', ?, ?, ?, ?)",
                 (asset_id, f"images/2026/12/{asset_id}.png", asset_id[-1] * 64, caption, status, stamp, stamp),
             )
-            conn.execute(
-                "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, "
-                "attributes_text) VALUES(?, ?, '', '', '', '', '')",
-                (asset_id, caption),
-            )
+            asset_row = get_asset_row(conn, asset_id)
+            assert asset_row is not None
+            insert_fts_row(conn, asset_row, [])
         conn.commit()
         filter_sql, filter_params = candidate_filter_sql(
             status="active",
@@ -429,7 +432,7 @@ def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path
                 conn,
                 status="active",
                 query_norm=query,
-                terms=[query],
+                terms=tokenize_query(query),
                 tag_weight=constants.TAG_WEIGHT,
                 keyword_weight=constants.KEYWORD_WEIGHT,
                 k=12,
@@ -438,12 +441,12 @@ def test_tag_rank_substrings_exclusions_filters_and_long_query_fallback(tmp_path
             return dict(rows)
 
         assert ranked("海边日落晚霞", exclude_asset_ids=[]) == {"as_aaaaaaaaaaaa": 1.5}
-        assert ranked("Cosplay", exclude_asset_ids=[]) == {"as_eeeeeeeeeeee": 1.0}
+        assert ranked("Cosplay", exclude_asset_ids=[]) == {"as_eeeeeeeeeeee": 2.0}
         assert ranked("连衣裙", exclude_asset_ids=[]) == {"as_bbbbbbbbbbbb": 1.0}
         long_query = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉超长查询词尾缀"
-        assert ranked(long_query, exclude_asset_ids=["as_cccccccccccc"]) == {"as_dddddddddddd": 1.0}
+        assert ranked(long_query, exclude_asset_ids=["as_cccccccccccc"]) == {"as_dddddddddddd": 3.0}
         assert ranked("海边", exclude_asset_ids=["as_aaaaaaaaaaaa"]) == {}
-        assert ranked("海边", include_tags=["海边"], exclude_asset_ids=None) == {"as_aaaaaaaaaaaa": 1.0}
+        assert ranked("海边", include_tags=["海边"], exclude_asset_ids=None) == {"as_aaaaaaaaaaaa": 2.0}
         fallback_excludes = [f"as_x{index:08d}" for index in range(401)]
         assert ranked("尾缀", exclude_asset_ids=fallback_excludes) == {"as_dddddddddddd": 1.0}
     finally:

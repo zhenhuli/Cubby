@@ -169,7 +169,9 @@ def test_zero_hit_returns_separate_weak_items_and_respects_hard_filters(tmp_path
         tag_filtered = tool_ok(main, "search_assets", {"query": "小镇街头", "tags": ["不存在"]})
         assert tag_filtered["total"] == 0 and tag_filtered["weak_items"] == []
         empty_query = tool_ok(main, "search_assets", {"limit": 10})
-        assert "weak_items" not in empty_query
+        assert empty_query["weak_items"] == []
+        assert empty_query["zero_hit_stage"] == "none"
+        assert empty_query["stage_counts"]["admitted"] == empty_query["total"]
         assert empty_query["total"] == 3
 
 

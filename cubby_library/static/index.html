@@ -1556,6 +1556,8 @@ async function loadLibrary() {
 }
 function matchSummary(reason) {
   if (!reason) { return ""; }
+  if (reason.exact === "asset_id") { return "资产编号直达"; }
+  if (reason.exact === "filename") { return "原文件名匹配"; }
   const imageMode = hasImageQuery();
   const routeNames = { tag: "标签", fulltext: "全文", text: "语义", visual: imageMode ? "画面相似" : "画面语义" };
   const routes = (reason.routes || []).map((item) => routeNames[item] || item);
@@ -2040,7 +2042,7 @@ function renderDetail() {
   const downloadBtn = el("button", { type: "button", class: "btn", text: "下载原文件" });
   downloadBtn.addEventListener("click", () => {
     const link = document.createElement("a");
-    link.href = mediaUrl(asset.asset_id, "original");
+    link.href = mediaUrl(asset.asset_id, "original") + "&download=1";
     link.download = asset.caption || asset.asset_id;
     document.body.appendChild(link);
     link.click();
@@ -3342,16 +3344,28 @@ function bindEvents() {
     if (file) { setImageQueryFile(file); }
   });
   let searchDebounce = 0;
-  byId("filter-q").addEventListener("input", () => {
+  let filterQComposing = false;
+  const applyFilterQValue = () => {
+    const value = byId("filter-q").value.trim();
+    const hadImage = hasImageQuery();
+    if (hadImage) { clearImageQuery(true); }
+    if (state.filters.q === value && !hadImage) { return; }
+    state.filters.q = value;
+    applyLibraryFilters();
+  };
+  byId("filter-q").addEventListener("compositionstart", () => {
+    filterQComposing = true;
     window.clearTimeout(searchDebounce);
-    searchDebounce = window.setTimeout(() => {
-      const value = byId("filter-q").value.trim();
-      const hadImage = hasImageQuery();
-      if (hadImage) { clearImageQuery(true); }
-      if (state.filters.q === value && !hadImage) { return; }
-      state.filters.q = value;
-      applyLibraryFilters();
-    }, 320);
+  });
+  byId("filter-q").addEventListener("compositionend", () => {
+    filterQComposing = false;
+    window.clearTimeout(searchDebounce);
+    applyFilterQValue();
+  });
+  byId("filter-q").addEventListener("input", (event) => {
+    window.clearTimeout(searchDebounce);
+    if (filterQComposing || (event && event.isComposing)) { return; }
+    searchDebounce = window.setTimeout(applyFilterQValue, 320);
   });
   byId("filter-q").addEventListener("search", () => {
     if (!byId("filter-q").value) {

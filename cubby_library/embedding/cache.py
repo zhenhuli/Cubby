@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
@@ -69,6 +69,18 @@ class LoadedVectors:
             if len(result) >= k:
                 break
         return result
+
+    def scores_for(self, query_vector: FloatArray, asset_ids: Iterable[str]) -> dict[str, float]:
+        """对指定资产子集在已加载矩阵上补算余弦相似度（不重新编码查询）。"""
+        wanted = list(dict.fromkeys(str(asset_id) for asset_id in asset_ids if asset_id in self._index))
+        if not wanted or self.matrix.size == 0:
+            return {}
+        query = np.asarray(query_vector, dtype=np.float32).reshape(-1)
+        if query.shape[0] != self.matrix.shape[1]:
+            raise CubbyError("STORAGE_ERROR", "查询向量维度与缓存不一致", hint="执行 /api/vector/reindex 重算向量")
+        positions = [self._index[asset_id] for asset_id in wanted]
+        scores = self.matrix[positions] @ query
+        return {asset_id: float(scores[index]) for index, asset_id in enumerate(wanted)}
 
 
 class VectorCache:

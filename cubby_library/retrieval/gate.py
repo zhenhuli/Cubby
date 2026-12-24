@@ -12,14 +12,15 @@ from cubby_library.retrieval.constants import (
     DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
+    DEFAULT_WEAK_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR,
     IMAGE_QUERY_RELEVANCE_FLOORS,
-    LEXICAL_ADMISSION_RULES,
     LEXICAL_COVERAGE_FLOOR,
     SEMANTIC_RELATIVE_CUTOFF,
     TEXT_RELEVANCE_FLOORS,
     VISUAL_RELEVANCE_FLOORS,
+    WEAK_AUDIO_TEXT_RELEVANCE_FLOORS,
     WEAK_TEXT_RELEVANCE_FLOORS,
     WEAK_VISUAL_RELEVANCE_FLOORS,
 )
@@ -44,6 +45,7 @@ class AdmissionEvidence:
     text_floor: float
     visual_floor: float
     lexical_floor: float
+    negated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +62,7 @@ class AdmissionEvidence:
             "text_floor": self.text_floor,
             "visual_floor": self.visual_floor,
             "lexical_floor": self.lexical_floor,
+            "negated": self.negated,
         }
 
 
@@ -87,8 +90,19 @@ def weak_visual_relevance_floor(model_name: str) -> float:
     return WEAK_VISUAL_RELEVANCE_FLOORS.get(model_name, DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR)
 
 
+def weak_audio_text_relevance_floor(model_name: str) -> float:
+    return WEAK_AUDIO_TEXT_RELEVANCE_FLOORS.get(model_name, DEFAULT_WEAK_AUDIO_TEXT_RELEVANCE_FLOOR)
+
+
 def image_query_relevance_floor(model_name: str) -> float:
     return IMAGE_QUERY_RELEVANCE_FLOORS.get(model_name, DEFAULT_IMAGE_QUERY_RELEVANCE_FLOOR)
+
+
+def _lexical_rule_allows(cov: float, lexical_floor: float, semantic_supported: bool) -> bool:
+    """词法豁免一致性条件（D-099）：须达覆盖门槛，且完全覆盖（≥1.0）或有语义支撑才豁免。"""
+    if cov < lexical_floor:
+        return False
+    return cov >= 1.0 - 1e-9 or semantic_supported
 
 
 def _matched_rule(
@@ -104,11 +118,14 @@ def _matched_rule(
     visual_floor: float,
     lexical_floor: float,
 ) -> str | None:
+    semantic_supported = (text_score is not None and text_score >= text_floor) or (
+        visual_score is not None and visual_score >= visual_floor
+    )
     if exact >= lexical_floor:
         return "field_exact"
-    if tag_hit and tag_cov >= lexical_floor:
+    if tag_hit and _lexical_rule_allows(tag_cov, lexical_floor, semantic_supported):
         return "tag_coverage"
-    if fulltext_hit and fulltext_cov >= lexical_floor:
+    if fulltext_hit and _lexical_rule_allows(fulltext_cov, lexical_floor, semantic_supported):
         return "fulltext_coverage"
     if text_score is not None and text_score >= text_floor:
         return "text_sim"
@@ -117,10 +134,38 @@ def _matched_rule(
     return None
 
 
+_NEGATION_PREFIXES = ("无", "非", "不", "未")
+
+
+def _negation_value_matches(value: str, term: str) -> bool:
+    folded_value = value.strip().casefold()
+    folded_term = term.strip().casefold()
+    if not folded_value or not folded_term:
+        return False
+    if folded_value == folded_term:
+        return True
+    if len(folded_term) <= 1 or folded_value.startswith(_NEGATION_PREFIXES):
+        return False
+    return folded_term in folded_value
+
+
+def is_negated_hit(tags: Sequence[str], keywords: Sequence[str], neg_terms: Sequence[str]) -> bool:
+    """否定词只匹配标签与补充关键词，不误伤描述里的正常提及（如「无人声的背景音乐」）。"""
+    values = [value for value in (*tags, *keywords) if value]
+    return any(_negation_value_matches(value, term) for term in neg_terms for value in values)
+
+
+def effective_neg_terms(neg_terms: Sequence[str], include_tags: Sequence[str]) -> tuple[str, ...]:
+    """显式 include_tags 与否定词冲突时以显式标签参数优先，移除对应否定词（D-098）。"""
+    return tuple(term for term in neg_terms if not is_negated_hit(include_tags, (), (term,)))
+
+
 def _coverage_values(
     row: ScoringRow, query_norm: str, terms: Sequence[str], tags: Sequence[str]
 ) -> tuple[float, str | None, float, float]:
-    exact, exact_field = exact_match_score(row.caption, row.extra_keywords, row.attributes, query_norm)
+    exact, exact_field = exact_match_score(
+        row.caption, row.extra_keywords, row.attributes, query_norm, row.source_filename
+    )
     tag_cov = tag_coverage(tags, row.extra_keywords, query_norm, terms)
     fulltext_cov = fulltext_coverage(
         caption=row.caption,
@@ -130,8 +175,43 @@ def _coverage_values(
         transcript=row.transcript,
         attributes=row.attributes,
         terms=terms,
+        source_filename=row.source_filename,
+        media_type=row.media_type,
     )
     return exact, exact_field, tag_cov, fulltext_cov
+
+
+def _resolve_matched_by(
+    *,
+    negated: bool,
+    direct_hit: bool,
+    exact: float,
+    tag_cov: float,
+    fulltext_cov: float,
+    tag_hit: bool,
+    fulltext_hit: bool,
+    text_score: float | None,
+    visual_score: float | None,
+    effective_text_floor: float,
+    visual_floor: float,
+    lexical_floor: float,
+) -> str | None:
+    if negated:
+        return None
+    if direct_hit:
+        return "field_exact"
+    return _matched_rule(
+        exact=exact,
+        tag_cov=tag_cov,
+        fulltext_cov=fulltext_cov,
+        tag_hit=tag_hit,
+        fulltext_hit=fulltext_hit,
+        text_score=text_score,
+        visual_score=visual_score,
+        text_floor=effective_text_floor,
+        visual_floor=visual_floor,
+        lexical_floor=lexical_floor,
+    )
 
 
 def admission_evidence(
@@ -148,13 +228,50 @@ def admission_evidence(
     visual_floor: float,
     lexical_floor: float = LEXICAL_COVERAGE_FLOOR,
     audio_text_floor: float | None = None,
+    neg_terms: Sequence[str] = (),
+    direct_hit: bool = False,
 ) -> AdmissionEvidence:
-    """计算准入证据；词法豁免优先级与 D-078 一致，并保留全部原始证据供排障。"""
-    exact, exact_field, tag_cov, fulltext_cov = _coverage_values(row, query_norm, terms, tags)
+    """计算准入证据：否定阻断优先于直达与词法/语义豁免，并保留全部原始证据供排障。"""
     effective_text_floor = (
         audio_text_floor if row.media_type == "audio" and audio_text_floor is not None else text_floor
     )
-    matched_by = _matched_rule(
+    return _gate_outcome(
+        row,
+        query_norm,
+        terms,
+        tags,
+        tag_hit,
+        fulltext_hit,
+        text_score,
+        visual_score,
+        effective_text_floor,
+        visual_floor,
+        lexical_floor,
+        neg_terms,
+        direct_hit,
+    )
+
+
+def _gate_outcome(
+    row: ScoringRow,
+    query_norm: str,
+    terms: Sequence[str],
+    tags: Sequence[str],
+    tag_hit: bool,
+    fulltext_hit: bool,
+    text_score: float | None,
+    visual_score: float | None,
+    effective_text_floor: float,
+    visual_floor: float,
+    lexical_floor: float,
+    neg_terms: Sequence[str],
+    direct_hit: bool,
+) -> AdmissionEvidence:
+    exact, exact_field, tag_cov, fulltext_cov = _coverage_values(row, query_norm, terms, tags)
+    negated = is_negated_hit(tags, row.extra_keywords, neg_terms)
+    matched_by = _resolve_matched_by(
+        negated=negated,
+        direct_hit=direct_hit,
         exact=exact,
         tag_cov=tag_cov,
         fulltext_cov=fulltext_cov,
@@ -162,12 +279,12 @@ def admission_evidence(
         fulltext_hit=fulltext_hit,
         text_score=text_score,
         visual_score=visual_score,
-        text_floor=effective_text_floor,
+        effective_text_floor=effective_text_floor,
         visual_floor=visual_floor,
         lexical_floor=lexical_floor,
     )
     return AdmissionEvidence(
-        admitted=matched_by is not None,
+        admitted=matched_by is not None and not negated,
         matched_by=matched_by,
         field_exact=exact,
         exact_field=exact_field,
@@ -180,6 +297,7 @@ def admission_evidence(
         text_floor=effective_text_floor,
         visual_floor=visual_floor,
         lexical_floor=lexical_floor,
+        negated=negated,
     )
 
 
@@ -189,8 +307,8 @@ def semantic_cutoff_allows(
     top_semantic: float | None,
     ratio: float = SEMANTIC_RELATIVE_CUTOFF,
 ) -> bool:
-    """词法豁免候选始终保留；仅语义准入候选需达到本次最高语义相似度的相对比例。"""
-    if matched_by in LEXICAL_ADMISSION_RULES:
+    """词法豁免与 text_sim（已达文本绝对门槛）始终保留；只对 visual_sim 候选做相对比例截断（D-098）。"""
+    if matched_by != "visual_sim":
         return True
     if semantic is None or top_semantic is None or top_semantic <= 0.0:
         return True
@@ -211,6 +329,7 @@ def admitted_asset_ids(
     visual_floor: float,
     lexical_floor: float = LEXICAL_COVERAGE_FLOOR,
     audio_text_floor: float | None = None,
+    neg_terms: Sequence[str] = (),
 ) -> set[str]:
     """返回通过准入门槛的资产：覆盖率足够的词法命中，或语义相似度达到对应模型阈值。"""
     tag_hit_ids = set(tag_ids)
@@ -230,6 +349,7 @@ def admitted_asset_ids(
             visual_floor=visual_floor,
             lexical_floor=lexical_floor,
             audio_text_floor=audio_text_floor,
+            neg_terms=neg_terms,
         )
         if evidence.admitted:
             admitted.add(row.asset_id)

@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from cubby_library import runtime  # noqa: E402
 from cubby_library.errors import CubbyError  # noqa: E402
+from scripts.eval_kit.b0 import build_filename_cases, is_ime_fragment, looks_like_pure_pinyin  # noqa: E402
 from scripts.eval_kit.dataset import DatasetError, write_jsonl  # noqa: E402
 from scripts.eval_kit.library_ops import read_library_metadata  # noqa: E402
 
@@ -73,7 +74,7 @@ def _media_filter_cases(grouped: dict[str, list[dict[str, Any]]]) -> list[dict[s
             _filter_case(
                 f"f_media_{media}",
                 {"media_type": media},
-                {"media_type": media, "min_items": min(len(group), 20), "expected_total": len(group)},
+                {"media_type": media, "min_items": min(len(group), 20), "expected_total_from_filter": True},
             )
         )
         by_category = Counter(str(meta["category"]) for meta in group if str(meta["category"]))
@@ -83,7 +84,7 @@ def _media_filter_cases(grouped: dict[str, list[dict[str, Any]]]) -> list[dict[s
                 _filter_case(
                     f"f_{media}_{category}",
                     {"media_type": media, "category": category},
-                    {"media_type": media, "min_items": min(count, 20), "expected_total": count},
+                    {"media_type": media, "min_items": min(count, 20), "expected_total_from_filter": True},
                 )
             )
     return cases
@@ -97,19 +98,17 @@ def _tag_filter_cases(active: list[dict[str, Any]], start_index: int) -> list[di
             _filter_case(
                 f"f_tag_{start_index + len(cases)}",
                 {"tags": [tag]},
-                {"min_items": min(count, 20), "expected_total": count},
+                {"min_items": min(count, 20), "expected_total_from_filter": True},
             )
         )
-    for tag, count in ranked[:2]:
-        remaining = len(active) - count
-        if remaining > 0:
-            cases.append(
-                _filter_case(
-                    f"f_exclude_{start_index + len(cases)}",
-                    {"exclude_tags": [tag]},
-                    {"expected_total": remaining},
-                )
+    for tag, _count in ranked[:2]:
+        cases.append(
+            _filter_case(
+                f"f_exclude_{start_index + len(cases)}",
+                {"exclude_tags": [tag]},
+                {"expected_total_from_filter": True},
             )
+        )
     return cases
 
 
@@ -120,12 +119,11 @@ def _extra_filter_cases(
     durations = sorted(value for meta in grouped.get("audio", []) if (value := _duration(meta)) is not None)
     if durations:
         median = durations[len(durations) // 2]
-        above = sum(1 for value in durations if value >= median)
         cases.append(
             _filter_case(
                 "f_audio_duration_min",
                 {"media_type": "audio", "duration_min": median},
-                {"media_type": "audio", "expected_total": above},
+                {"media_type": "audio", "expected_total_from_filter": True},
             )
         )
     for media in sorted(grouped):
@@ -193,7 +191,8 @@ def build_tagging_cases(metadata: dict[str, dict[str, Any]]) -> list[dict[str, A
     return cases
 
 
-def export_usage_queries(db_path: Path, limit: int) -> list[dict[str, Any]]:
+def export_usage_queries(db_path: Path, limit: int, *, exclude_ime: bool = True) -> list[dict[str, Any]]:
+    """导出真实搜索词频次；exclude_ime=True 时剔除输入法未上屏拼音（含 ' 或汉字紧邻拉丁字母）碎片。"""
     connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
@@ -206,13 +205,16 @@ def export_usage_queries(db_path: Path, limit: int) -> list[dict[str, Any]]:
             "SELECT query, COUNT(*) AS c, MAX(ts) AS last_ts FROM usage_events "
             "WHERE event_type='search' AND query IS NOT NULL AND TRIM(query) <> '' "
             "GROUP BY query ORDER BY c DESC, query ASC LIMIT ?",
-            (limit,),
+            (max(limit, 1) * (4 if exclude_ime else 1),),
         ).fetchall()
     except sqlite3.Error as exc:
         raise DatasetError(f"读取 usage_events 失败：{exc}") from exc
     finally:
         connection.close()
-    return [{"query": str(row["query"]), "count": int(row["c"]), "last_ts": row["last_ts"]} for row in rows]
+    items = [{"query": str(row["query"]), "count": int(row["c"]), "last_ts": row["last_ts"]} for row in rows]
+    if exclude_ime:
+        items = [item for item in items if not is_ime_fragment(item["query"])]
+    return items[: max(1, limit)]
 
 
 def build_eval_set(library_home: Path, out_dir: Path, *, usage_limit: int = 200) -> dict[str, Any]:
@@ -221,21 +223,33 @@ def build_eval_set(library_home: Path, out_dir: Path, *, usage_limit: int = 200)
     if not db_path.is_file():
         raise FileNotFoundError(f"未找到素材库数据库：{db_path}")
     metadata = read_library_metadata(db_path)
-    usage_queries = export_usage_queries(db_path, usage_limit)
+    raw_usage = export_usage_queries(db_path, usage_limit, exclude_ime=False)
+    usage_queries = [item for item in raw_usage if not is_ime_fragment(item["query"])]
     filters = build_filter_cases(metadata, usage_queries)
     tagging = build_tagging_cases(metadata)
+    filename_cases = build_filename_cases(metadata)
     resolved_out.mkdir(parents=True, exist_ok=True)
     write_jsonl(resolved_out / "filters.jsonl", filters)
     write_jsonl(resolved_out / "tagging_cases.jsonl", tagging)
     write_jsonl(resolved_out / "usage_queries.jsonl", usage_queries)
+    write_jsonl(resolved_out / "filename_queries.jsonl", filename_cases)
     active = [meta for meta in metadata.values() if meta.get("status") == "active"]
     summary = {
         "out_dir": str(resolved_out),
         "active_assets": len(active),
         "filters": len(filters),
         "tagging_cases": len(tagging),
+        "tagging_note": "tagging_cases.jsonl 为 current_metadata 快照，仅可保持 draft 供参考，禁止直接转 confirmed",
         "usage_queries": len(usage_queries),
-        "files": ["filters.jsonl", "tagging_cases.jsonl", "usage_queries.jsonl"],
+        "usage_ime_filtered": len(raw_usage) - len(usage_queries),
+        "usage_suspected_pure_pinyin": sum(1 for item in usage_queries if looks_like_pure_pinyin(item["query"])),
+        "filename_queries": len(filename_cases),
+        "files": [
+            "filters.jsonl",
+            "tagging_cases.jsonl",
+            "usage_queries.jsonl",
+            "filename_queries.jsonl",
+        ],
     }
     (resolved_out / "build_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

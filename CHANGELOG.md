@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+### Changed
+
+### Added
+
+- **Phase 2 检索进阶设计规格与契约（D-100，当前为已落档规格，代码实现待规格与候选负例清单经用户确认后推进）**：
+  - 规划 Schema 迁移 v7：`asset_embeddings` 增加 `view` 列（默认 `'full'`），主键扩为 `(asset_id, modality, model, view)`，迁移前备份、事务内复制存量主视图向量；规划文本多视图（`full`/`summary`/`keyword`/`detail:0`/`detail:1`）增量编码与哈希域隔离，主 `full` 视图哈希公式不变、存量向量不重编码。
+  - 规划模型擂台硬预算（量化 ONNX ≤600 MB、单查询 CPU 编码 p95 ≤150 ms）与 A（纯模型）/B（多视图）/C（排序器）归因实验矩阵；默认 `vector.text_model` 未经用户确认不切换。
+  - 规划纯 numpy LTR+Platt 逻辑回归（16 维固定特征顺序、JSON 参数随包发布、簇隔离 5 折外层 + 3 折内层 OOF 选参，未标注候选不作负例）：保留否定阻断、`direct_hit` 与 `field_exact` 直通，参数损坏回退规则栈并写 `notes="ranker: fallback_rule"`；只有 OOF 在 ≥50 条 confirmed 负例上达 1.00 通过率且正向下限、独立文件名/单字切片与过滤全达标才切默认，未达标保持规则栈。
+  - **已更新公开检索契约 `search_request.json`**：新增第 14 个可选入参 `diversity`（枚举 `off`/`light`，默认 `off`），规格规定仅 `sort="relevance"` 非空查询对已准入前 50 候选做轻度 MMR（λ=0.85）打散，不改 `total`/`weak_items`、跨页无重漏；传图搜图不支持该参数。同步更新 `guides/search.md`、`docs/design/03`–`05`、`07` 与 `tests/unit/test_phase1_retrieval.py` 的参数数/默认值 Schema 断言（保持全量测试绿）；**MMR 运行时逻辑待实现阶段编码后才生效**（在此之前生产代码忽略该参数）。
+  - 候选难负例清单（48 条精选 + 12 条备选，全部经只读核验核心主体词在活跃资产文本域零出现）已生成在仓库外开发目录供用户过目；未经用户确认不写入 confirmed 金标，本阶段不自动执行 `git commit`。
+
+- **检索确定性硬伤清零（D-098，Phase 1，Schema 迁移 v6）**：
+  - 新增词项 FTS 表 `assets_token_fts`（FTS5 `tokenize='unicode61'`，索引写中文单字+连续重叠二字 token、英文小写整词，查询端中文 ≥2 字走连续二字短语、英文走 `"w"*` 前缀匹配，不依赖表级 prefix 索引以保证跨环境兼容），全文路改为单条 SQL 全局 BM25 排序并将硬过滤下推后再 `LIMIT`，消除短词按 `asset_id` 截 200 抽样与无 BM25 问题；`assets_fts.tags` 不再混入 `extra_keywords`（消除关键词 2.0 双倍 BM25 权重）；原文件名 `source_filename`、媒体/分类中文通用词与含属性键/布尔双语义的属性文本入索引，支持文件名片段、单字词、分类词与 `asset_id`/文件哈希前缀直达。
+  - 标签路 SQL 改为按查询非重叠词项 `EXISTS` 去重计权，消除单字标签子串 SUM 累加挤占精确标签。
+  - 查询计划 `parse_query_plan`：保留 1 字中文词（权重 0.5 加权覆盖），非重叠实义词项进覆盖分母（短语锚点只作补充），剥离虚词与泛词并防空集回退；支持否定解析（`不要X`/`无人声的X`），否定对象不加分且命中其标签的候选被准入阻断（不改显式 `tags` 硬过滤，显式参数冲突时优先）。英文词覆盖按词边界匹配。
+  - 文件名/文件名片段命中给高 `field_exact`；融合候选补全未进语义 Top200 的真实向量余弦分；修订相对语义截断仅作用于 `visual_sim` 准入候选（不再因视觉放大分淘汰已达文本门槛候选）。
+  - 词法豁免一致性约束（D-099，经真实 B0 首轮复测验证）：`tag_coverage`/`fulltext_coverage` 须达到 0.5 覆盖门槛且满足“完全覆盖（≥1.0）或具备语义支撑（达文本/视觉门槛）”才可豁免；部分覆盖且无语义支撑时顺延走 `text_sim`/`visual_sim` 规则（`field_exact` 文件名/标题精确与 `asset_id`/哈希直达不受限，冻结门槛 0.51/0.59/0.44/0.5 与权重数值不变）；`'里'` 归入虚词边界、`'声音'` 模态泛词退出分母（单搜回退保留）。
+  - 文本检索响应新增可选 `zero_hit_stage` 与 `stage_counts`，`hint` 按真实阶段生成针对性提示；`weak_items` 改为按语义接近度排序并排除否定候选；`match_reason.exact` 支持 `filename`/`asset_id`。
+  - Web 搜索框增加输入法组合态保护（`compositionstart/end` 与 `isComposing` 期间不发请求、上屏即搜）；「下载原文件」带 `download=1` 记录真实下载用量（预览播放不计）；检索请求 13 个参数全部补 `description`/`examples`，MCP 指令明确 `section=all` 只含摘要、要求按需拉取 `guides` 正文，工具描述去除内部术语并给出零命中处理指引。
+
+- **评测与门禁可信度治理（D-097，Phase 0，不改线上检索代码）**：真实库评测改用 SQLite backup API 取一致性快照（防 WAL 丢数据），评测前自动补齐所选模型文本/图像向量并强制校验新鲜向量覆盖率 ≥99.5%（不足即报错，不再拿纯词法冒充新模型评测）；3-gram 泄漏自检按来源分级（`usage` 真实查询豁免，`fixture`/`variant` 阻断阈值升至 0.85、0.6–0.85 转警告并覆盖标签/关键词）；confirmed 负例通过率目标线由 0.95 提至 **1.00**，新增 confirmed 正例 `must_hit` Top10 全漏单条阻断；Top10 快照改为只报告不阻断；基线回归支持配对 bootstrap 95% 置信区间（兼容旧基线阈值法）；指标新增 `hit_at_1`、`precision_at_5`、`miss_zero_rate`、`unjudged_at_10` 与可选 `relevance_grades`/`judged_pool`；real 空查询过滤用例改用生产过滤 SQL 动态计算期望总数（冻结 `expected_total` 过期只提示不冤判，可显式 `strict_expected_total`），支持显式绑定库签名的 `zero_hit` 负例跨库漂移转入 `stale` 观测区；废除打标自比（拒绝 `current_metadata` confirmed 金标，`eval_tagging --mode real` 仅在传入非库导出复制的独立 `--actual` 时计算 P/R/F1，未传时仅输出元数据完整度检查且对照指标为 `null`）；离线校准默认按素材簇确定性切分 train/validation，并补齐 `_simulate_item` 返回的 `result.top` 使模拟门禁与线上同口径；`build_eval_set.py` 去输入法拼音碎片并派生文件名盲测集，新增 `scripts/build_b0_eval.py` 在仓库外构建 B0 基线包。按用户全局规则本阶段不自动执行 `git commit`。
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

@@ -463,7 +463,8 @@ def test_runner_baseline_snapshot_diagnostics_and_gates(tmp_path: Path) -> None:
     snap, reasons, warnings = runner._evaluate_snapshot({"q1": ["a1"]}, options, "abc", "fixture")
     assert snap["changed"] == [] and not reasons and not warnings
     snap, reasons, warnings = runner._evaluate_snapshot({"q1": ["a2"], "q2": ["b1"]}, options, "abc", "fixture")
-    assert reasons and warnings and snap["changed"] == ["q1"]
+    # D-097：Top10 快照变化只写 warnings 作报告，不再产生阻断 reasons。
+    assert not reasons and warnings and snap["changed"] == ["q1"]
     snap, reasons, warnings = runner._evaluate_snapshot({"q1": ["a1"]}, options, "abc", "fixture")
     options_missing = runner.EvalOptions(
         mode="fixture",

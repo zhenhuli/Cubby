@@ -9,6 +9,7 @@ from typing import Any
 
 from cubby_library.errors import CubbyError
 from cubby_library.storage.db import utc_now_iso
+from cubby_library.storage.search import delete_fts_pair, insert_fts_pair
 
 ASSET_COLUMNS = (
     "asset_id, asset_key, file_hash, media_type, category, caption, description, "
@@ -56,6 +57,7 @@ class ScoringRow:
     transcript: str
     preview_key: str | None
     created_at: str
+    source_filename: str = ""
 
 
 def _storage_error(message: str, hint: str = "检查数据库完整性") -> CubbyError:
@@ -230,43 +232,25 @@ def replace_asset_tags(
 
 
 def delete_fts_row(conn: sqlite3.Connection, asset_id: str) -> None:
-    try:
-        conn.execute("DELETE FROM assets_fts WHERE asset_id=?", (asset_id,))
-    except sqlite3.Error as exc:
-        raise _storage_error("删除全文索引失败") from exc
-
-
-def _attributes_text(attributes: dict[str, Any]) -> str:
-    parts: list[str] = []
-    for value in attributes.values():
-        if value is None:
-            continue
-        if isinstance(value, bool):
-            parts.append("true" if value else "false")
-        else:
-            parts.append(str(value))
-    return " ".join(parts)
+    delete_fts_pair(conn, asset_id)
 
 
 def insert_fts_row(conn: sqlite3.Connection, row: AssetRow, tags: list[str]) -> None:
-    """写入 FTS 行：tags 列同时拼接标签与补充关键词，attributes_text 为属性值。"""
-    tag_text = " ".join([*tags, *row.extra_keywords])
-    try:
-        conn.execute(
-            "INSERT INTO assets_fts(asset_id, caption, description, tags, extra_keywords, transcript, attributes_text) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?)",
-            (
-                row.asset_id,
-                row.caption,
-                row.description,
-                tag_text,
-                " ".join(row.extra_keywords),
-                row.transcript,
-                _attributes_text(row.attributes),
-            ),
-        )
-    except sqlite3.Error as exc:
-        raise _storage_error("写入全文索引失败") from exc
+    """写入全文索引（assets_fts 与词项表 assets_token_fts），tags 列只含标签避免关键词双倍计权。"""
+    raw_source = row.technical.get("source_filename")
+    insert_fts_pair(
+        conn,
+        asset_id=row.asset_id,
+        caption=row.caption,
+        description=row.description,
+        tags=tags,
+        extra_keywords=row.extra_keywords,
+        attributes=row.attributes,
+        transcript=row.transcript,
+        source_filename=str(raw_source) if raw_source is not None else "",
+        media_type=row.media_type,
+        category=row.category,
+    )
 
 
 def rebuild_fts_row(conn: sqlite3.Connection, row: AssetRow, tags: list[str]) -> None:
@@ -445,7 +429,8 @@ def load_assets_by_ids(conn: sqlite3.Connection, asset_ids: list[str]) -> dict[s
 
 _SCORING_COLUMNS = (
     "asset_id, media_type, caption, description, extra_keywords_json, attributes_json, transcript, preview_key, "
-    "created_at, CASE WHEN json_valid(technical_json) THEN json_type(technical_json) ELSE 'invalid' END AS "
+    "created_at, COALESCE(json_extract(technical_json, '$.source_filename'), '') AS source_filename, "
+    "CASE WHEN json_valid(technical_json) THEN json_type(technical_json) ELSE 'invalid' END AS "
     "technical_type"
 )
 
@@ -474,6 +459,11 @@ def scoring_row_from_row(row: sqlite3.Row) -> ScoringRow:
         transcript=str(row["transcript"]),
         preview_key=str(raw_preview) if raw_preview is not None else None,
         created_at=str(row["created_at"]),
+        source_filename=(
+            str(row["source_filename"])
+            if "source_filename" in tuple(row.keys()) and row["source_filename"] is not None
+            else ""
+        ),
     )
 
 

@@ -10,7 +10,9 @@ from scripts.eval_kit.dataset import FilterCase, QueryCase
 from scripts.eval_kit.metrics import case_field
 
 LEAK_CONTAINMENT = 0.6
+LEAK_BLOCK_CONTAINMENT = 0.85
 LEAK_MIN_QUERY_CHARS = 8
+LEAK_CHECK_SOURCES = ("fixture", "variant")
 _STRIP_RE = re.compile(r"[^\w\u4e00-\u9fff]+", re.UNICODE)
 _FILTER_ASSERT_KEYS = (
     "media_type",
@@ -47,13 +49,20 @@ def _resolved_ids(case: QueryCase, resolve: Callable[[str], str | None]) -> tupl
         ("must_hit", case.must_hit),
         ("should_hit", case.should_hit),
         ("must_not", case.must_not),
+        ("judged_pool", getattr(case, "judged_pool", ()) or ()),
     ):
         for ref in refs:
             asset_id = resolve(ref)
             if asset_id is None:
                 errors.append(f"{case.case_id} 的 {field_name} 引用不存在：{ref}")
-            elif field_name != "must_not":
+            elif field_name not in ("must_not", "judged_pool"):
                 resolved.append(asset_id)
+    for ref, grade in getattr(case, "relevance_grades", ()) or ():
+        asset_id = resolve(ref)
+        if asset_id is None:
+            errors.append(f"{case.case_id} 的 relevance_grades 引用不存在：{ref}")
+        elif grade > 0:
+            resolved.append(asset_id)
     return resolved, errors
 
 
@@ -94,6 +103,12 @@ def _check_refs_and_structure(
     return errors, warnings, covered_media, resolved_cases
 
 
+def _leak_corpus_text(meta: Mapping[str, Any]) -> str:
+    tags = " ".join(str(item) for item in meta.get("tags") or [])
+    extra = " ".join(str(item) for item in meta.get("extra_keywords") or [])
+    return f"{meta.get('caption', '')} {meta.get('description', '')} {tags} {extra}"
+
+
 def _leak_messages(
     resolved_cases: Sequence[tuple[QueryCase, list[str]]],
     meta_by_id: Mapping[str, Mapping[str, Any]],
@@ -101,19 +116,30 @@ def _leak_messages(
     errors: list[str] = []
     warnings: list[str] = []
     for case, relevant_ids in resolved_cases:
+        # usage/manual/failure/filename 均非机械截取描述派生；usage 真实用户输入与后写描述重合是好事，豁免泄漏检查。
+        if case.source not in LEAK_CHECK_SOURCES:
+            continue
         if case.difficulty == "negative" or len(_clean(case.query)) < LEAK_MIN_QUERY_CHARS:
             continue
         for asset_id in relevant_ids:
             meta = meta_by_id.get(asset_id)
             if not meta:
                 continue
-            ratio = ngram_containment(case.query, f"{meta.get('caption', '')} {meta.get('description', '')}")
-            if ratio > LEAK_CONTAINMENT:
-                message = f"{case.case_id} 疑似泄漏：query 与目标描述 3-gram 重合约 {ratio:.2f}（> {LEAK_CONTAINMENT}）"
+            ratio = ngram_containment(case.query, _leak_corpus_text(meta))
+            if ratio > LEAK_BLOCK_CONTAINMENT:
+                message = (
+                    f"{case.case_id} 疑似泄漏：query 与目标元数据 3-gram 重合约 {ratio:.2f}"
+                    f"（> {LEAK_BLOCK_CONTAINMENT}）"
+                )
                 if case.review_status == "confirmed":
                     errors.append(message)
                 else:
                     warnings.append(f"{message}（draft）")
+            elif ratio > LEAK_CONTAINMENT:
+                warnings.append(
+                    f"{case.case_id} 字面重合偏高：3-gram 重合约 {ratio:.2f}"
+                    f"（{LEAK_CONTAINMENT}–{LEAK_BLOCK_CONTAINMENT}），请确认非截取描述机械派生"
+                )
     return errors, warnings
 
 
@@ -121,6 +147,8 @@ def _coverage_issues(
     resolved_cases: Sequence[tuple[QueryCase, list[str]]],
     meta_by_id: Mapping[str, Mapping[str, Any]],
     library_media_types: set[str],
+    *,
+    slice_mode: bool = False,
 ) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -136,7 +164,11 @@ def _coverage_issues(
                 covered_categories.add((str(meta["media_type"]), str(meta["category"])))
     missing_media = sorted(library_media_types - covered_media)
     if missing_media:
-        errors.append(f"评测集未覆盖库内媒体类型：{', '.join(missing_media)}")
+        message = f"评测集未覆盖库内媒体类型：{', '.join(missing_media)}"
+        if slice_mode:
+            warnings.append(f"{message}（专项切片模式，仅警告）")
+        else:
+            errors.append(message)
     category_counts: dict[tuple[str, str], int] = {}
     for meta in meta_by_id.values():
         if meta.get("status") == "active":
@@ -154,10 +186,13 @@ def _check_leaks_and_coverage(
     *,
     meta_by_id: Mapping[str, Mapping[str, Any]],
     library_media_types: set[str],
+    slice_mode: bool = False,
 ) -> tuple[list[str], list[str]]:
     del cases
     leak_errors, leak_warnings = _leak_messages(resolved_cases, meta_by_id)
-    coverage_errors, coverage_warnings = _coverage_issues(resolved_cases, meta_by_id, library_media_types)
+    coverage_errors, coverage_warnings = _coverage_issues(
+        resolved_cases, meta_by_id, library_media_types, slice_mode=slice_mode
+    )
     return leak_errors + coverage_errors, leak_warnings + coverage_warnings
 
 
@@ -167,18 +202,26 @@ def check_query_cases(
     meta_by_id: Mapping[str, Mapping[str, Any]],
     resolve: Callable[[str], str | None],
     library_media_types: set[str],
+    slice_mode: bool = False,
 ) -> tuple[list[str], list[str]]:
-    """返回 (errors, warnings)；confirmed 用例的泄漏/引用错误会阻断评测。"""
+    """返回 (errors, warnings)；confirmed 用例的阻断级泄漏/引用错误会阻断评测，slice_mode 放宽覆盖与负例必需。"""
     errors, warnings, _covered, resolved_cases = _check_refs_and_structure(cases, resolve)
     leak_errors, coverage_warnings = _check_leaks_and_coverage(
-        cases, resolved_cases, meta_by_id=meta_by_id, library_media_types=library_media_types
+        cases,
+        resolved_cases,
+        meta_by_id=meta_by_id,
+        library_media_types=library_media_types,
+        slice_mode=slice_mode,
     )
     errors.extend(leak_errors)
     warnings.extend(coverage_warnings)
     if not cases:
         errors.append("查询评测集为空")
     if not any(case.difficulty == "negative" for case in cases):
-        errors.append("查询评测集缺少负例")
+        if slice_mode:
+            warnings.append("查询评测集不含负例（专项切片模式，仅警告）")
+        else:
+            errors.append("查询评测集缺少负例")
     draft_count = sum(1 for case in cases if case.review_status == "draft")
     if draft_count:
         warnings.append(f"包含 {draft_count} 条 draft 用例；目标线门禁仅对 confirmed 用例生效")

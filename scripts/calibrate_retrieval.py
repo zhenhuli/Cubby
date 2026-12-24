@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import sys
@@ -271,6 +272,10 @@ def _simulate_item(entry: dict[str, Any], combo: Combo) -> dict[str, Any]:
     metrics = case_metrics(_query_case(case_dict), ranked_ids[:10], len(ranked_ids))
     return {
         "case": case_dict,
+        "result": {
+            "total": len(ranked_ids),
+            "top": [{"asset_id": aid} for aid in ranked_ids[:10]],
+        },
         "metrics": metrics,
         "elapsed_ms": float(entry.get("elapsed_ms", 0.0)),
     }
@@ -326,6 +331,74 @@ def _sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
     return tuple(row["rank_score"])
 
 
+def _cluster_key(case: dict[str, Any]) -> str:
+    expected = case.get("expected") or {}
+    must_hit = expected.get("must_hit") or []
+    if isinstance(must_hit, list) and must_hit:
+        return str(must_hit[0])
+    return str(case.get("case_id", ""))
+
+
+def _split_results(
+    results: list[dict[str, Any]], train_ratio: float, *, min_split_total: int = 20
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+    """按目标素材簇键 SHA-256 确定性切分 train/validation，防止同一素材的改写查询跨折泄漏。"""
+    if not 0 < train_ratio <= 1.0:
+        raise ValueError("--train-ratio 必须在 (0, 1] 区间内")
+    if train_ratio >= 1.0:
+        return results, [], "train_ratio=1.0：未切分，全部样本参与扫参（存在样本内过拟合风险）"
+    if len(results) < min_split_total:
+        return (
+            results,
+            [],
+            f"结果数 {len(results)} < {min_split_total}，自动不切分（小样本仅作观察，存在过拟合风险）",
+        )
+    threshold = train_ratio * 1000.0
+    train: list[dict[str, Any]] = []
+    validation: list[dict[str, Any]] = []
+    for entry in results:
+        case = entry.get("case") or {}
+        digest = hashlib.sha256(_cluster_key(case).encode("utf-8")).hexdigest()
+        bucket = int(digest[:8], 16) % 1000
+        (train if bucket < threshold else validation).append(entry)
+    if not train or not validation:
+        if _move_one_cluster_to_missing(train, validation):
+            return train, validation, f"按素材簇切分后某折为空，已整簇迁移保证验证集非空（train_ratio={train_ratio}）"
+        return results, [], "全部用例属于同一目标素材簇无法按簇切分，已回退为不切分（存在过拟合风险）"
+    return train, validation, f"按素材簇 SHA-256 确定性切分（train_ratio={train_ratio}）"
+
+
+def _move_one_cluster_to_missing(train: list[dict[str, Any]], validation: list[dict[str, Any]]) -> bool:
+    source, target = (train, validation) if train and not validation else (validation, train)
+    if not target and len({_cluster_key(e.get("case") or {}) for e in source}) < 2:
+        return False
+    if not source:
+        return False
+    clusters: dict[str, list[dict[str, Any]]] = {}
+    for entry in source:
+        clusters.setdefault(_cluster_key(entry.get("case") or {}), []).append(entry)
+    if len(clusters) < 2:
+        return False
+    move_key = sorted(clusters, key=lambda key: hashlib.sha256(key.encode("utf-8")).hexdigest())[-1]
+    target.extend(clusters.pop(move_key))
+    source[:] = [entry for cluster_entries in clusters.values() for entry in cluster_entries]
+    return True
+
+
+def _evaluate_grid(
+    train_set: list[dict[str, Any]],
+    val_set: list[dict[str, Any]],
+    combos: list[Combo],
+    top_n: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    paired = [(combo, _evaluate_combo(train_set, combo)) for combo in combos]
+    paired.sort(key=lambda pair: _sort_key(pair[1]), reverse=True)
+    chosen = paired[: max(1, top_n)]
+    train_rows = [row for _combo, row in chosen]
+    val_rows = [_evaluate_combo(val_set, combo) for combo, _row in chosen] if val_set else []
+    return train_rows, val_rows, [row for _combo, row in paired]
+
+
 def _export_failure_cases(report: dict[str, Any], out_path: Path) -> int:
     mode = str(report.get("mode", ""))
     resolved = out_path.expanduser().resolve()
@@ -362,6 +435,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lexical-floors", default=None, help="逗号分隔的词法覆盖率门槛网格")
     parser.add_argument("--visual-gains", default=None, help="逗号分隔的视觉语义校准增益网格")
     parser.add_argument("--weight-grid", default=None, help="权重网格 JSON（[{name, weights:{...}}]）")
+    parser.add_argument(
+        "--train-ratio",
+        type=float,
+        default=0.7,
+        help="按目标素材簇确定性切分训练集比例（默认 0.7，仅 ≥20 条结果时切分；1.0 表示不切分）",
+    )
     parser.add_argument("--top", type=int, default=10, help="输出前 N 个配置（默认 10）")
     parser.add_argument("--out", default=None, help="完整校准结果 JSON 输出路径")
     parser.add_argument("--export-failures", default=None, help="把报告中的失败查询导出为 draft JSONL")
@@ -384,8 +463,15 @@ def main(argv: list[str] | None = None) -> int:
         if not results:
             print("错误：报告中没有逐条评测结果（自检失败的报告无法校准）", file=sys.stderr)
             return 2
-        evaluated = [_evaluate_combo(results, combo) for combo in combos]
-        evaluated.sort(key=_sort_key, reverse=True)
+        train_set, val_set, split_note = _split_results(results, float(args.train_ratio))
+        train_rows, val_rows, evaluated = _evaluate_grid(train_set, val_set, combos, max(1, args.top))
+        split_info = {
+            "train_ratio": float(args.train_ratio),
+            "split_applied": bool(val_set),
+            "note": split_note,
+            "train_n": len(train_set),
+            "validation_n": len(val_set),
+        }
         if args.out:
             out_path = Path(args.out).expanduser()
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -395,12 +481,16 @@ def main(argv: list[str] | None = None) -> int:
                     "source_report": report_path.name,
                     "mode": report.get("mode"),
                     "current": current,
+                    "split": split_info,
                     "combos_tested": len(evaluated),
-                    "top": evaluated[: max(1, args.top)],
+                    "top": train_rows,
+                    "train": train_rows,
+                    "validation": val_rows,
                 },
             )
-        print(f"共评估 {len(evaluated)} 组配置；指标最好的前 {min(args.top, len(evaluated))} 组：")
-        for index, row in enumerate(evaluated[: max(1, args.top)], 1):
+        print(f"{split_note}（train={len(train_set)}，validation={len(val_set)}）")
+        print(f"共评估 {len(evaluated)} 组配置；训练集指标最好的前 {min(args.top, len(train_rows))} 组：")
+        for index, row in enumerate(train_rows, 1):
             positive = row["positive"]
             negative = row["negative"]
             gate_text = "通过" if row["gate_pass"] else f"未通过({len(row['gate_failures'])})"
@@ -412,6 +502,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             for failure in row["gate_failures"]:
                 print(f"      门禁：{failure}")
+        for index, (v_row,) in enumerate(zip(val_rows, strict=True), 1):
+            vp = v_row["positive"]
+            vn = v_row["negative"]
+            print(
+                f"  [独立验证 #{index}] {v_row['label']} | 门禁:{'通过' if v_row['gate_pass'] else '未通过'}"
+                f" | HR@5={vp.get('hit_rate_at_5')} R@10={vp.get('recall_at_10')} nDCG={vp.get('ndcg_at_10')}"
+                f" 负例通过={vn.get('negative_pass_rate')}"
+            )
         if args.export_failures:
             print(f"已导出失败查询 {exported} 条到 {args.export_failures}")
     except (ValueError, FileNotFoundError, json.JSONDecodeError) as exc:

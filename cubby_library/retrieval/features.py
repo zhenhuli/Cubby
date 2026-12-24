@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from cubby_library.retrieval.constants import (
@@ -17,6 +18,7 @@ from cubby_library.retrieval.constants import (
     TAG_WEIGHT,
     VISUAL_SEMANTIC_GAINS,
 )
+from cubby_library.storage.token_index import MEDIA_TYPE_ZH, attributes_search_text, term_weight, text_contains_term
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class FeatureInput:
     usage_count: int = 0
     max_usage: int = 0
     now: datetime | None = None
+    source_filename: str = ""
 
 
 def clamp01(value: float) -> float:
@@ -70,19 +73,21 @@ def _match_credit(value: str, term: str) -> float:
 
 
 def tag_coverage(tags: Sequence[str], extra_keywords: Sequence[str], query_norm: str, terms: Sequence[str]) -> float:
-    """查询切词命中 tags(1.0) 与 extra_keywords(0.5) 的加权覆盖比例，短词包含按字符占比折算。"""
+    """查询词项按 term_weight 加权命中 tags(1.0)/extra_keywords(0.5) 的比例，短词包含按字符占比折算。"""
     del query_norm
-    if not terms:
+    total_weight = sum(term_weight(term) for term in terms)
+    if total_weight <= 0.0:
         return 0.0
     total = 0.0
     for term in terms:
+        weight = term_weight(term)
         tag_credit = max((_match_credit(tag, term) for tag in tags if tag), default=0.0)
         if tag_credit > 0.0:
-            total += TAG_WEIGHT * tag_credit
+            total += weight * TAG_WEIGHT * tag_credit
             continue
         keyword_credit = max((_match_credit(keyword, term) for keyword in extra_keywords if keyword), default=0.0)
-        total += KEYWORD_WEIGHT * keyword_credit
-    return clamp01(total / len(terms))
+        total += weight * KEYWORD_WEIGHT * keyword_credit
+    return clamp01(total / total_weight)
 
 
 def _field_coverage(value: str, query: str) -> float:
@@ -100,14 +105,31 @@ def _field_coverage(value: str, query: str) -> float:
     return 0.0
 
 
+def _filename_match(source_filename: str, query_lower: str) -> tuple[float, str | None]:
+    name = source_filename.strip().casefold()
+    if not name:
+        return 0.0, None
+    stem = Path(name).stem
+    if name == query_lower or stem == query_lower:
+        return 1.0, "filename"
+    if query_lower in name or query_lower in stem:
+        return (0.85, "filename") if len(query_lower) >= 2 else (0.3, "filename")
+    partial = 0.8 * _field_coverage(stem, query_lower)
+    return (partial, "filename") if partial > 0.0 else (0.0, None)
+
+
 def _best_field_match(
     caption: str,
     extra_keywords: Sequence[str],
     attributes: Mapping[str, Any],
     query_lower: str,
+    source_filename: str = "",
 ) -> tuple[float, str | None]:
     caption_coverage = _field_coverage(caption, query_lower)
     best = (1.0 if caption_coverage == 1.0 else 0.8 * caption_coverage, "caption" if caption_coverage else None)
+    filename_score = _filename_match(source_filename, query_lower)
+    if filename_score[0] > best[0]:
+        best = filename_score
     for keyword in extra_keywords:
         score = 0.7 * _field_coverage(keyword, query_lower)
         if score > best[0]:
@@ -125,11 +147,12 @@ def exact_match_score(
     extra_keywords: Sequence[str],
     attributes: Mapping[str, Any],
     query_norm: str,
+    source_filename: str = "",
 ) -> tuple[float, str | None]:
-    """返回 (field_exact 分数, 命中字段名)；部分包含按字符覆盖率折算，避免短关键词拿满分。"""
+    """返回 (field_exact 分数, 命中字段名)；支持文件名匹配（≥2 字子串 0.85、相等 1.0、单字 0.3）。"""
     if not query_norm.strip():
         return 0.0, None
-    return _best_field_match(caption, extra_keywords, attributes, query_norm.strip().casefold())
+    return _best_field_match(caption, extra_keywords, attributes, query_norm.strip().casefold(), source_filename)
 
 
 def fulltext_coverage(
@@ -141,9 +164,12 @@ def fulltext_coverage(
     transcript: str,
     attributes: Mapping[str, Any],
     terms: Sequence[str],
+    source_filename: str = "",
+    media_type: str = "",
 ) -> float:
-    """全文/标签词覆盖查询切词的比例（与 BM25 覆盖率折算共用口径）。"""
-    if not terms:
+    """查询词项按 term_weight 加权在全文域的覆盖比例（中文子串、ASCII 词边界，含媒体类型中文词）。"""
+    total_weight = sum(term_weight(term) for term in terms)
+    if total_weight <= 0.0:
         return 0.0
     parts = [
         caption,
@@ -151,11 +177,13 @@ def fulltext_coverage(
         " ".join(tags),
         " ".join(extra_keywords),
         transcript,
-        " ".join(str(value) for value in attributes.values() if value is not None),
+        attributes_search_text(attributes),
+        source_filename,
+        MEDIA_TYPE_ZH.get(media_type, ""),
     ]
-    text = " ".join(parts).lower()
-    matched = sum(1 for term in terms if term.lower() in text)
-    return matched / len(terms)
+    text = " ".join(parts).casefold()
+    matched = sum(term_weight(term) for term in terms if text_contains_term(text, term))
+    return clamp01(matched / total_weight)
 
 
 def visual_semantic_gain(model_name: str) -> float:
@@ -223,7 +251,9 @@ def usage_score(usage_count: int, max_usage: int) -> float:
 
 def feature_values(data: FeatureInput) -> dict[str, float | None]:
     """计算全部特征；None 表示该特征缺失，计分时区分结构性缺失与临时不可用。"""
-    exact_value, _ = exact_match_score(data.caption, data.extra_keywords, data.attributes, data.query_norm)
+    exact_value, _ = exact_match_score(
+        data.caption, data.extra_keywords, data.attributes, data.query_norm, data.source_filename
+    )
     text_value = clamp01(data.text_sim) if data.text_sim is not None else None
     visual_value = clamp01(data.visual_sim) if data.visual_sim is not None else None
     return {
