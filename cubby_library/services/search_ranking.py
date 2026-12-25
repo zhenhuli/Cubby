@@ -32,6 +32,8 @@ from cubby_library.retrieval.gate import (
     semantic_cutoff_allows,
     text_relevance_floor,
     visual_relevance_floor,
+    visual_strong_relevance_floor,
+    visual_text_corroboration_floor,
     weak_audio_text_relevance_floor,
     weak_text_relevance_floor,
     weak_visual_relevance_floor,
@@ -312,6 +314,8 @@ def _gate_evidence_map(
             neg_terms=inputs.neg_terms,
             direct_hit=row.asset_id in inputs.direct_hit_ids,
             alt_terms=inputs.alt_terms,
+            text_corroboration_floor=visual_text_corroboration_floor(inputs.text_model),
+            strong_visual_floor=visual_strong_relevance_floor(inputs.image_model),
         )
     return result
 

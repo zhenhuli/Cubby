@@ -33,6 +33,12 @@ TEXT_RELEVANCE_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.51}
 VISUAL_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.44}
 DEFAULT_TEXT_RELEVANCE_FLOOR = 0.51
 DEFAULT_VISUAL_RELEVANCE_FLOOR = 0.44
+# 纯视觉弱擦线文本佐证线（D-104）：零词法覆盖且未过文本门槛时，视觉单独准入要求文本塔分数不低于该线。
+VISUAL_TEXT_CORROBORATION_FLOORS: dict[str, float] = {"bge-small-zh-v1.5": 0.40}
+DEFAULT_VISUAL_TEXT_CORROBORATION_FLOOR = 0.40
+# 强视觉豁免线（D-104）：visual_sim 达到该线的强视觉命中允许跨模态独立准入，不受文本佐证线约束。
+VISUAL_STRONG_RELEVANCE_FLOORS: dict[str, float] = {"chinese-clip-vit-b16": 0.50}
+DEFAULT_VISUAL_STRONG_RELEVANCE_FLOOR = 0.50
 
 # 词法豁免（标签/全文/精确字段）需达到的查询覆盖率，避免长查询里单个短词或标签绕过语义门槛。
 LEXICAL_COVERAGE_FLOOR = 0.5

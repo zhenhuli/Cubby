@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from cubby_library.retrieval.constants import (
@@ -13,6 +13,8 @@ from cubby_library.retrieval.constants import (
     DEFAULT_IMAGE_SCENE_RELEVANCE_FLOOR,
     DEFAULT_TEXT_RELEVANCE_FLOOR,
     DEFAULT_VISUAL_RELEVANCE_FLOOR,
+    DEFAULT_VISUAL_STRONG_RELEVANCE_FLOOR,
+    DEFAULT_VISUAL_TEXT_CORROBORATION_FLOOR,
     DEFAULT_WEAK_AUDIO_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_TEXT_RELEVANCE_FLOOR,
     DEFAULT_WEAK_VISUAL_RELEVANCE_FLOOR,
@@ -22,6 +24,8 @@ from cubby_library.retrieval.constants import (
     SEMANTIC_RELATIVE_CUTOFF,
     TEXT_RELEVANCE_FLOORS,
     VISUAL_RELEVANCE_FLOORS,
+    VISUAL_STRONG_RELEVANCE_FLOORS,
+    VISUAL_TEXT_CORROBORATION_FLOORS,
     WEAK_AUDIO_TEXT_RELEVANCE_FLOORS,
     WEAK_TEXT_RELEVANCE_FLOORS,
     WEAK_VISUAL_RELEVANCE_FLOORS,
@@ -84,6 +88,11 @@ def audio_text_relevance_floor(model_name: str) -> float:
 
 def visual_relevance_floor(model_name: str) -> float:
     return VISUAL_RELEVANCE_FLOORS.get(model_name, DEFAULT_VISUAL_RELEVANCE_FLOOR)
+
+
+def visual_text_corroboration_floor(model_name: str) -> float:
+    """按文本模型名解析纯视觉单独准入所需的最低文本佐证分（D-104）。"""
+    return VISUAL_TEXT_CORROBORATION_FLOORS.get(model_name, DEFAULT_VISUAL_TEXT_CORROBORATION_FLOOR)
 
 
 def weak_text_relevance_floor(model_name: str) -> float:
@@ -231,6 +240,22 @@ def _resolve_matched_by(
     )
 
 
+def visual_strong_relevance_floor(model_name: str) -> float:
+    """按视觉模型名解析免文本佐证的强视觉余弦线（D-104）。"""
+    return VISUAL_STRONG_RELEVANCE_FLOORS.get(model_name, DEFAULT_VISUAL_STRONG_RELEVANCE_FLOOR)
+
+
+def _blocked_weak_visual_only(
+    evidence: AdmissionEvidence, corroboration_floor: float, strong_visual_floor: float
+) -> bool:
+    """零词法覆盖的弱视觉擦线且文本塔明确低于佐证线时不单独准入；强视觉或文本降级不拦截。"""
+    if evidence.matched_by != "visual_sim" or evidence.tag_coverage > 0.0 or evidence.fulltext_coverage > 0.0:
+        return False
+    if evidence.visual_sim is None or evidence.visual_sim >= strong_visual_floor:
+        return False
+    return evidence.text_sim is not None and evidence.text_sim < corroboration_floor
+
+
 def admission_evidence(
     row: ScoringRow,
     *,
@@ -248,12 +273,14 @@ def admission_evidence(
     neg_terms: Sequence[str] = (),
     direct_hit: bool = False,
     alt_terms: Sequence[Sequence[str]] = (),
+    text_corroboration_floor: float | None = None,
+    strong_visual_floor: float | None = None,
 ) -> AdmissionEvidence:
-    """计算准入证据：否定阻断优先于直达与词法/语义豁免，并保留全部原始证据供排障。"""
+    """计算准入证据：否定阻断优先于直达与词法/语义豁免，纯视觉擦线需文本佐证，保留原始证据。"""
     effective_text_floor = (
         audio_text_floor if row.media_type == "audio" and audio_text_floor is not None else text_floor
     )
-    return _gate_outcome(
+    evidence = _gate_outcome(
         row,
         query_norm,
         terms,
@@ -269,6 +296,13 @@ def admission_evidence(
         direct_hit,
         alt_terms,
     )
+    corr_floor = (
+        DEFAULT_VISUAL_TEXT_CORROBORATION_FLOOR if text_corroboration_floor is None else text_corroboration_floor
+    )
+    strong_floor = DEFAULT_VISUAL_STRONG_RELEVANCE_FLOOR if strong_visual_floor is None else strong_visual_floor
+    if _blocked_weak_visual_only(evidence, corr_floor, strong_floor):
+        return replace(evidence, admitted=False, matched_by=None)
+    return evidence
 
 
 def _alt_lexical_coverage(

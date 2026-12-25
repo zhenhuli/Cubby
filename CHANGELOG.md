@@ -40,6 +40,7 @@
 
 ### Fixed
 
+- **纯视觉弱擦线负例误报收窄与 Cross-Encoder 离线评估结论（D-104，冻结门槛与 1.00 负例红线均不变）**：规则栈准入门新增“纯视觉弱擦线文本佐证门”——非直达/精确/词法豁免、词法覆盖为零且 `visual_sim` 处于弱擦线区间（`0.44 ≤ visual_sim < 0.50`）时，若文本塔明确给出低于 `0.40` 的分数（`VISUAL_TEXT_CORROBORATION_FLOORS["bge-small-zh-v1.5"]`），则不予单独准入（`visual_sim ≥ 0.50` 强视觉命中与 `text_sim=None` 降级检索不拦截）；被拦候选保留原始 `text_sim`/`visual_sim` 证据，在零命中时照常进入 `weak_items` 弱参考。正式库只读快照官方 CLI 实测：`queries_v2` 负例通过率由 **66/69（0.9565）提升至 67/69（0.9710）**，`exit=1` 唯一原因仍为未达 1.00 负例红线，正向 `Hit@1=Hit@5=1.0`、过滤 19 零泄漏、原 64 条集（仍 20/21）/文件名 190/单字 6/合成 fixture 全部与此前逐项一致，正式源库零写入。剩余 2 个独立近域负例（`rn_jazz`、`hn_ferris_wheel`）处于当前模型正负重叠区，保留 `NEGATIVE_PASS_FLOOR = 1.00` 如实告警，不做牺牲同义召回的窄窗口过拟合；Cross-Encoder 离线验证（`bge-reranker-base` 与 `bge-reranker-v2-m3`）因纯 CPU 复核延迟达每次查询数秒级且窗口脆/误伤单字切片，明确不引入，不新增重排模型或 pip 依赖。
 - **检索参数 Schema 报错的指南指向错误（D-102/D-103）**：`validate_schema` 原固定以 `guide="ingest"` 调 `raise_invalid`，导致 MCP/REST 检索请求参数违反 `search_request.json` 时 `error.details.guide` 误指 `"ingest"`（误导 Agent 去读入库指南）。现 `validate_schema` 新增默认参数 `guide="ingest"`（入库、词表等既有调用完全不变），`normalize_filters` 显式传 `guide="search"`，检索与传图 Schema 报错统一返回 `guide="search"`。
 - **直达结果排序置顶（D-101）**：修复 `asset_id` 精确或 ≥12 位唯一哈希前缀 `direct_hit` 只直通准入但在 `sort="relevance"` 下未固定排最前的问题（测试哈希向量碰撞时直达目标偶发被挤到第 2 名）；现规则栈与 LTR 模式下 `direct_hit` 均排在 `relevance` 结果首位（显式按时间排序不受影响）。
 - **后段描述更新未触发向量重算**：原失效比较只看 `compose_text` 前 220 字描述配额，现改为比较全部多视图拼装文本，后段描述修改会正确失效并重新编码。

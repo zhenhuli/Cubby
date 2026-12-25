@@ -369,7 +369,8 @@ def test_rank_query_candidates_ltr_and_rule_modes(tmp_path: Path, monkeypatch: p
         fused={"as_a": 0.03, "as_v": 0.02, "as_c": 0.01, "as_d": 0.005},
         tag_ids=(),
         fulltext_result=FulltextRouteResult((), {}, {}),
-        text_scores={"as_a": 0.85, "as_v": 0.0, "as_c": 0.30, "as_d": 0.20},
+        # as_v 的 text_sim=0.42 高于 0.40 佐证线（D-104）但低于 0.51 文本门槛，确保它从 visual_sim 进入相对截断流程
+        text_scores={"as_a": 0.85, "as_v": 0.42, "as_c": 0.30, "as_d": 0.20},
         visual_scores={"as_a": 0.10, "as_v": 0.45, "as_c": 0.0, "as_d": 0.0},
         notes=[],
         text_model="bge-small-zh-v1.5",
