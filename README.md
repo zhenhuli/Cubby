@@ -148,7 +148,7 @@ python scripts/verify.py                    # 全量门禁；开发中可用 pyt
 ## 评测与性能
 
 - **检索评测**：`python scripts/eval_retrieval.py` 在真实模型 golden 集合上输出 Recall@10 与 MRR（首轮基线见 [docs/adr/decisions.md](docs/adr/decisions.md) D-046）。
-- **性能基准**：`python scripts/bench.py --mode fake|real --assets 50000`。50,000 资产基线：Windows 热检索 p95 约 109 ms、混合并发检索 p95 约 1180 ms、RSS 约 276 MB；macOS 热检索 p95 约 48 ms、混合并发检索 p95 约 1480 ms、RSS 约 676 MB。
+- **性能基准**：`python scripts/bench.py --mode fake|real --assets 50000`。v0.1 时代历史参考基线（D-051）：Windows 热检索 p95 约 109 ms、混合并发检索 p95 约 1180 ms、RSS 约 276 MB；macOS 热检索 p95 约 48 ms、混合并发检索 p95 约 1480 ms、RSS 约 676 MB。**当前 Phase 3 + D-104 同机实测基线（D-105，Windows i5-12400F）**：硬目标 9/9 全达标、混合错误率 0，`fake` 热检索 p95 约 198–233 ms、混合检索 p95 约 1233–1553 ms、RSS 约 278–279 MB；`real` 热检索 p95 约 324–355 ms、RSS 约 624 MB（同机背靠背相对改造起点 `v0.2.0` 大样本热检索 p95 涨幅 +13.3%，内存变化 ≤0.8%，详见 D-105 与 `docs/design/07` §3）。
 - 性能基准、真实模型评测与人工浏览器验收不进入 `verify.py`；指标目标与验收标准见 [docs/design/07-工程质量与验收.md](docs/design/07-工程质量与验收.md)。
 
 ## 文档索引
