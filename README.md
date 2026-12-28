@@ -2,7 +2,7 @@
 
 中文 | [English](README.en.md)
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -13,7 +13,7 @@
 
 - **Agent 原生（MCP）**：内置 14 个 MCP 工具（`streamable-http`）。Agent 自己取契约（`get_contract`）、查重、申请上传、入库、检索（含传图搜图）与下载；字段不全被拒时按逐字段错误提示自我修正，不需要人手工填表，也不需要读源码。
 - **严格入库校验**：`caption` / `description` / `tags` 必填并有长度限制；视频必传封面与时长/尺寸，音频 `voice` 必传逐字稿；信息不完整直接拒绝，避免“存进去却搜不到”。强制去重，同一内容只存一份。
-- **四路混合检索**：标签 + SQLite FTS5 全文 + 中文文本语义（`bge-small-zh-v1.5`）+ 图像语义（Chinese-CLIP，支持以文搜图、以文搜视频封面），RRF 融合后重排；同时支持传图搜图（上传参考图或 Web UI 选择图片，按画面相似度找回图片与视频封面，查询图不入库）；每条结果带命中原因，模型缺失或向量未就绪时自动降级并在 `notes` 说明。
+- **四路混合检索**：标签 + SQLite FTS5 全文 + 中文文本语义（`bge-small-zh-v1.5`）+ 图像语义（Chinese-CLIP，支持以文搜图、以文搜视频封面），RRF 融合后重排；同时支持传图搜图（上传参考图或 Web UI 选择图片，按画面相似度找回图片与视频封面，查询图不入库；`match_mode` 可选默认同场景 `similar_scene` 或近似同款 `near_duplicate`）。文本检索内置自然语言切词、词表别名原词保留加法扩展与多视图文本向量融合，Agent 可显式传入 `query_variants`（同义改写补充召回，不改硬过滤）、`exclude_terms`（负向词排除）与 `exclude_asset_ids`（排除已看素材）；每条结果带命中原因，模型缺失或向量未就绪时自动降级并在 `notes` 说明。
 - **局域网共享与权限**：只读 / 读写多令牌 + 内置「本机」主人令牌；读写令牌只能修改自己创建的素材；误删默认归档、可恢复，彻底删除仅主人可做且需二次确认；令牌页一键「复制 MCP 配置」发给同事或 Agent。
 - **程序与数据分离**：不设默认数据目录，首次由用户指定；升级或重装程序自动沿用；正式环境与开发环境的数据目录、端口与配置完全隔离，可同时运行。
 - **轻量、自持、可离线**：数据库与对象文件都在本地（SQLite + 对象目录）；单文件 Web UI，无 CDN、无外部字体/脚本、无遥测；仓库与发布包不内置模型，按需拉取或从本地目录复制。
@@ -38,10 +38,10 @@ Cubby 主服务（8765）
 1. 安装（推荐 pipx 独立环境，命令全局可用且不污染系统 Python）：
 
    ```text
-   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.2.0/cubby_library-0.2.0-py3-none-any.whl
+   pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.3.0/cubby_library-0.3.0-py3-none-any.whl
    ```
 
-   没有 pipx 先安装：Windows 执行 `py -m pip install --user pipx`，macOS 执行 `brew install pipx`，然后 `pipx ensurepath` 并重开终端。网络慢时在安装命令末尾加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"`。也可下载 Release 的 `Cubby-0.2.0.zip` 源码包安装（`pipx install <解压目录>`）。
+   没有 pipx 先安装：Windows 执行 `py -m pip install --user pipx`，macOS 执行 `brew install pipx`，然后 `pipx ensurepath` 并重开终端。网络慢时在安装命令末尾加 `--pip-args="-i https://pypi.tuna.tsinghua.edu.cn/simple"`。也可下载 Release 的 `Cubby-0.3.0.zip` 源码包安装（`pipx install <解压目录>`）。
 
 2. 指定数据目录（必须且只需一次）：
 

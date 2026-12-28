@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-[![Version](https://img.shields.io/badge/version-0.2.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)
@@ -23,7 +23,7 @@ English | [中文](README.md)
 Requires Python 3.11+.
 
 ```text
-pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.2.0/cubby_library-0.2.0-py3-none-any.whl
+pipx install https://github.com/zhenhuli/Cubby/releases/download/v0.3.0/cubby_library-0.3.0-py3-none-any.whl
 cubby home set ~/CubbyData
 cubby models pull
 cubby desktop

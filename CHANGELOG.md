@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Changed
 
 - **已知近域负例边界人工放行与性能基线实测确认（D-105，用户 2026-12-25 拍板）**：
@@ -139,6 +141,7 @@
 - 桌面应用模式 `cubby desktop`、模型按需拉取 `cubby models pull` 与缺模型自动降级。
 - 50,000 资产性能基线达标；Windows 与 macOS 发布候选验收通过。
 
-[Unreleased]: https://github.com/zhenhuli/Cubby/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/zhenhuli/Cubby/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/zhenhuli/Cubby/releases/tag/v0.3.0
 [0.2.0]: https://github.com/zhenhuli/Cubby/releases/tag/v0.2.0
 [0.1.0]: https://github.com/zhenhuli/Cubby/releases/tag/v0.1.0
